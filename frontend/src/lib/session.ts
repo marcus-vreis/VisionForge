@@ -276,3 +276,23 @@ export function useOpenStrategies<S extends { value: string }>(
 ): S[] {
   return openStrategies(useSession(), task, strategies);
 }
+
+/** The route each strategy of a custom task submits to; "simple" has none. */
+const STRATEGY_ROUTE: Record<string, string> = {
+  sweep: ROUTE.customTaskSweep,
+  replicates: ROUTE.customTaskReplicates,
+  replicatedComparison: ROUTE.customTaskReplicatedComparison,
+};
+
+/** True when this session can submit a custom task's `strategy`. */
+export function customStrategyOpen(session: Session, strategy: string): boolean {
+  return routeOpen(session, STRATEGY_ROUTE[strategy] ?? null);
+}
+
+/** The strategies this session can submit; "simple" always stays. */
+export function openCustomStrategies<S extends { value: string }>(
+  session: Session,
+  strategies: readonly S[],
+): S[] {
+  return strategies.filter((s) => customStrategyOpen(session, s.value));
+}

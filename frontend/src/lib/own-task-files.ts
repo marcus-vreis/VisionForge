@@ -5,6 +5,7 @@
  * server is certain to refuse.
  */
 import { ApiError, type CustomSources } from "../api/client";
+import type { Dict } from "../i18n/pt";
 
 export const MAX_TASK_FILE_BYTES = 256 * 1024;
 export const MAX_TASK_FILES = 32;
@@ -60,4 +61,42 @@ export async function sendTaskFile(
 /** The file name a stored task file is shown under. */
 export function taskFileLabel(name: string): string {
   return `${name}.py`;
+}
+
+/** What the screen says about a send that did not keep the file. */
+export interface Problem {
+  headline: string;
+  detail: string | null;
+}
+
+const KIB = 1024;
+
+/** The words for a send that was stopped, or that the server refused. */
+export function problemOf(
+  words: Dict["ownTaskFiles"],
+  fileName: string,
+  outcome: Exclude<SendOutcome, { kind: "sent" }>,
+): Problem {
+  if (outcome.kind === "invalid") {
+    const limit = `${MAX_TASK_FILE_BYTES / KIB} KiB`;
+    const headline =
+      outcome.problem === "extension"
+        ? words.invalidExtension(fileName)
+        : outcome.problem === "name"
+          ? words.invalidName(outcome.name)
+          : outcome.problem === "empty"
+            ? words.invalidEmpty(fileName)
+            : words.invalidSize(fileName, limit);
+    return { headline, detail: null };
+  }
+  if (outcome.kind === "failed") return { headline: words.failed, detail: outcome.detail };
+  const headline =
+    outcome.status === 422
+      ? words.rejected
+      : outcome.status === 507
+        ? words.quotaFull
+        : outcome.status === 429
+          ? words.busy
+          : words.failed;
+  return { headline, detail: outcome.detail };
 }

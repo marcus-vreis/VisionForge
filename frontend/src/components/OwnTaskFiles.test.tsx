@@ -7,7 +7,8 @@ import { en } from "../i18n/en";
 import { pt } from "../i18n/pt";
 import { LOCAL_SESSION, setSession, type Session } from "../lib/session";
 import { DatasetsOverlay } from "./DatasetsOverlay";
-import { OwnTaskFilesView, problemOf } from "./OwnTaskFiles";
+import { problemOf } from "../lib/own-task-files";
+import { OwnTaskFilesView } from "./OwnTaskFiles";
 
 const lang = { lang: "pt" as const, t: pt, locale: "pt-BR", setLang: () => {} };
 const noop = () => {};

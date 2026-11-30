@@ -9,13 +9,12 @@ import {
   type CustomSources,
 } from "../api/client";
 import { useI18n } from "../i18n/useT";
-import type { Dict } from "../i18n/pt";
 import type { TaskDescriptor } from "../lib/custom-tasks";
 import {
-  MAX_TASK_FILE_BYTES,
   sendTaskFile,
   taskFileLabel,
-  type SendOutcome,
+  problemOf,
+  type Problem,
 } from "../lib/own-task-files";
 import { setSession } from "../lib/session";
 
@@ -24,10 +23,6 @@ type Load = "loading" | "ready" | "failed";
 /** What the screen says about a send or a delete that did not go through. The
  *  server's `detail` is shown as it came: for a 422 it is the person's own
  *  import error, and rewording it would hide the line they need. */
-export interface Problem {
-  headline: string;
-  detail: string | null;
-}
 
 const BUTTON: CSSProperties = {
   padding: "7px 14px",
@@ -41,38 +36,6 @@ const BUTTON: CSSProperties = {
   textTransform: "uppercase",
   cursor: "pointer",
 };
-
-const KIB = 1024;
-
-/** The words for a send that was stopped, or that the server refused. */
-export function problemOf(
-  words: Dict["ownTaskFiles"],
-  fileName: string,
-  outcome: Exclude<SendOutcome, { kind: "sent" }>,
-): Problem {
-  if (outcome.kind === "invalid") {
-    const limit = `${MAX_TASK_FILE_BYTES / KIB} KiB`;
-    const headline =
-      outcome.problem === "extension"
-        ? words.invalidExtension(fileName)
-        : outcome.problem === "name"
-          ? words.invalidName(outcome.name)
-          : outcome.problem === "empty"
-            ? words.invalidEmpty(fileName)
-            : words.invalidSize(fileName, limit);
-    return { headline, detail: null };
-  }
-  if (outcome.kind === "failed") return { headline: words.failed, detail: outcome.detail };
-  const headline =
-    outcome.status === 422
-      ? words.rejected
-      : outcome.status === 507
-        ? words.quotaFull
-        : outcome.status === 429
-          ? words.busy
-          : words.failed;
-  return { headline, detail: outcome.detail };
-}
 
 interface OwnTaskFilesProps {
   /** Called after a file was kept or deleted, so the app reloads its task tabs. */

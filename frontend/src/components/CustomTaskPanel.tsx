@@ -7,7 +7,7 @@ import {
   metricOptions,
   type CustomTaskDefinition,
 } from "../lib/custom-tasks";
-import { ROUTE, routeOpen, useSession, type Session } from "../lib/session";
+import { customStrategyOpen, openCustomStrategies, useSession } from "../lib/session";
 import { exportConfigToYaml } from "../lib/yaml-config";
 import { suggestCustomTaskName } from "../lib/experiment-name";
 import { resolveSchema, visibleChildren } from "../lib/schema-form";
@@ -90,21 +90,6 @@ const at = (form: Record<string, unknown>, block: string, key: string): unknown 
   const b = form[block];
   return b != null && typeof b === "object" ? (b as Record<string, unknown>)[key] : undefined;
 };
-
-/** The route each strategy of a custom task submits to; "simple" has none. */
-const STRATEGY_ROUTE: Record<string, string> = {
-  sweep: ROUTE.customTaskSweep,
-  replicates: ROUTE.customTaskReplicates,
-  replicatedComparison: ROUTE.customTaskReplicatedComparison,
-};
-
-/** The strategies this session can submit; "simple" always stays. */
-export function openCustomStrategies<S extends { value: string }>(
-  session: Session,
-  strategies: readonly S[],
-): S[] {
-  return strategies.filter((s) => routeOpen(session, STRATEGY_ROUTE[s.value] ?? null));
-}
 
 const stack: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 18 };
 
@@ -218,7 +203,7 @@ export function CustomTaskSteps({
   // a researcher's task is its bare key: the Treinar lock reads that entry.
   const taskKey = task.key;
   const chooseStrategy = (s: PanelStrategy) => {
-    if (!routeOpen(session, STRATEGY_ROUTE[s] ?? null)) s = "simple";
+    if (!customStrategyOpen(session, s)) s = "simple";
     setStrategy(s);
     onStrategyChange?.(s);
   };
