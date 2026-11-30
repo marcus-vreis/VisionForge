@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -100,7 +101,12 @@ def test_flat_images_never_match() -> None:
 def test_the_signature_changes_when_an_image_changes(tmp_path: Path) -> None:
     root = _dataset(tmp_path)
     before = images_signature(list_images(root, "train", "test", "good")[0])
-    _noise(5).save(root / "train/good/n2.png")
+    changed = root / "train/good/n2.png"
+    stat = changed.stat()
+    _noise(5).save(changed)
+    # Noise of the same shape compresses to the same size, and a save within
+    # the clock's tick keeps the time: move it on so the change is on the disk.
+    os.utime(changed, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
     assert images_signature(list_images(root, "train", "test", "good")[0]) != before
 
 

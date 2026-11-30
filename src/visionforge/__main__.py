@@ -12,6 +12,7 @@ from typing import Any
 
 from visionforge import __version__
 from visionforge.cli_export import add_export_parser, run_export_command
+from visionforge.cli_server import add_server_parser, run_server_command
 
 # Map ExperimentConfig.block snake_case literals to BlockRegistry class names.
 # A URL, not `user_tasks/README.md`: that file ships only in the source tree,
@@ -635,6 +636,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     _add_offline_flag(reproduce_parser)
     add_export_parser(subparsers)
+    add_server_parser(subparsers)
     return parser
 
 
@@ -763,10 +765,10 @@ def main() -> None:
     if getattr(args, "offline", False) or offline_requested():
         # Before apply_opt_outs imports ultralytics, which reads YOLO_OFFLINE.
         enable_offline_mode()
-    if args.command != "gui":
+    if args.command not in {"gui", "server"}:
         # Imports ultralytics (~1.7 s) to switch its events off. The GUI imports
         # it only when a run needs it, and each of those imports does this first
-        # (ADR-180, #258).
+        # (ADR-180, #258); the operator commands never import it.
         apply_opt_outs()
 
     if args.command in {"audit-data", "bundle", "verify-bundle"}:
@@ -779,6 +781,10 @@ def main() -> None:
 
     if args.command == "export":
         run_export_command(args, parser)
+        return
+
+    if args.command == "server":
+        run_server_command(args, parser)
         return
 
     setup_logger()
