@@ -163,3 +163,17 @@ trained:
 The reason for the choice is recorded as it was: the datasets were picked for
 being standard, small enough for one GPU, from a different domain and with many
 more classes; no run on either was made or seen before this commit.
+
+*Pilot of the extension, run 2026-11-30 on the same RTX 5060 Ti
+(`results/pilot__pets_flowers102.json`).* The determinism check passed on both
+datasets: resnet18 at seed 0, trained twice in one process, gave identical test
+accuracy (Pet 0.7070 and 0.7070; Flowers 0.7614 and 0.7614). All eight runs
+succeeded. Wall time of one seed (resnet18 is the mean of its two runs):
+
+| Dataset | resnet18 | convnext_tiny | swin_t | Grid |
+|---|---|---|---|---|
+| Oxford-IIIT Pet | 287 s | 362 s | 305 s | ≈ 7.9 h |
+| Oxford 102 Flowers | 141 s | 356 s | 313 s | ≈ 6.7 h |
+
+About 14.7 hours in total, an upper estimate for the reasons given under
+**Pilot**. The grid started after this check.
