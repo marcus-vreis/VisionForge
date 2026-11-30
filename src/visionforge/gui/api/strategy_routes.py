@@ -22,7 +22,7 @@ import importlib
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 
 from visionforge.core.task_runner import TaskRunner
 from visionforge.gui.api import strategies, submission
@@ -54,6 +54,8 @@ from visionforge.gui.api.submission import (
     load_training_stack,
     profile_dependency,
 )
+from visionforge.gui.api.user_task_routes import own_root
+from visionforge.gui.api.user_task_strategies import Strategy, submit_user_strategy
 from visionforge.utils.anomaly_config import AnomalyConfig
 from visionforge.utils.config import ExperimentConfig
 from visionforge.utils.detection_config import DetectionConfig
@@ -110,13 +112,24 @@ async def _start_builtin(
 
 
 async def _start_custom(
-    start: _Starter, req: Any, key: str, profile: Profile
+    start: _Starter,
+    req: Any,
+    key: str,
+    profile: Profile,
+    request: Request,
+    strategy: Strategy,
 ) -> RunResponse:
     """The same for the custom task ``key``, validated against its own Config.
+
+    On a server that allows a person's own code the task is the signed-in
+    person's, and the whole job runs in its child (ADR-255).
 
     Raises:
         HTTPException: 404 for an unknown key.
     """
+    root = own_root(request)
+    if root is not None:
+        return submit_user_strategy(root, key, strategy, req, profile)
     await load_training_stack()
     from visionforge.tasks.runner import CustomTaskRunner
 
@@ -205,7 +218,7 @@ def build_group_router(resolve_profile: ProfileResolver) -> APIRouter:
         "/custom/{key}/sweep", responses=_SEARCH_RESPONSES, tags=[TAG_CUSTOM_TASKS]
     )
     async def sweep_custom_task(
-        key: str, req: SweepRequest, profile: ProfileDep
+        key: str, req: SweepRequest, profile: ProfileDep, request: Request
     ) -> RunResponse:
         """Run a grid/random hyperparameter sweep for a custom task (ADR-045/058).
 
@@ -215,7 +228,8 @@ def build_group_router(resolve_profile: ProfileResolver) -> APIRouter:
         ``model.name``, which ``BaseTaskConfig`` does not guarantee — a one-axis
         sweep over whichever field the task declares covers that use case.
         """
-        return await _start_custom(strategies._start_sweep, req, key, profile)
+        start = strategies._start_sweep
+        return await _start_custom(start, req, key, profile, request, "sweep")
 
     @router.post(
         "/custom/{key}/replicates",
@@ -223,10 +237,11 @@ def build_group_router(resolve_profile: ProfileResolver) -> APIRouter:
         tags=[TAG_CUSTOM_TASKS],
     )
     async def replicates_custom_task(
-        key: str, req: ReplicatesRequest, profile: ProfileDep
+        key: str, req: ReplicatesRequest, profile: ProfileDep, request: Request
     ) -> RunResponse:
         """Train one custom-task config N times under different seeds (ADR-056/058)."""
-        return await _start_custom(strategies._start_replicates, req, key, profile)
+        start = strategies._start_replicates
+        return await _start_custom(start, req, key, profile, request, "replicates")
 
     @router.post("/regression/cv", responses=_PLAIN_RESPONSES, tags=[TAG_REGRESSION])
     async def cv_regression(req: TaskCvRequest, profile: ProfileDep) -> RunResponse:
@@ -380,8 +395,12 @@ def _mount_replicated_comparisons(
         tags=[TAG_CUSTOM_TASKS],
     )
     async def replicated_comparison_custom(
-        key: str, req: ReplicatedComparisonRequest, profile: ProfileDep
+        key: str,
+        req: ReplicatedComparisonRequest,
+        profile: ProfileDep,
+        request: Request,
     ) -> RunResponse:
         """Compare a custom task's variants over shared seeds (ADR-058 + ADR-061)."""
         start = strategies._start_replicated_comparison
-        return await _start_custom(start, req, key, profile)
+        strategy: Strategy = "replicated-comparison"
+        return await _start_custom(start, req, key, profile, request, strategy)

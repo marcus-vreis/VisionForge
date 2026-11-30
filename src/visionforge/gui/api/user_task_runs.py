@@ -87,10 +87,51 @@ def is_own_code_run(run_dir: Path, profile: Profile) -> bool:
     return run_dir.resolve().is_relative_to(own)
 
 
+def own_code_config(root: Path, config: dict[str, Any]) -> dict[str, Any]:
+    """``config`` with its ``output`` forced to the person's own-code folders."""
+    given = config.get("output")
+    return {
+        **config,
+        # Where a run writes is not the browser's to say (ADR-114).
+        "output": {
+            **(given if isinstance(given, dict) else {}),
+            **own_code_outputs(root),
+        },
+    }
+
+
+def own_task_or_404(root: Path, key: str) -> StoredTask:
+    """The signed-in person's stored task ``key``.
+
+    Raises:
+        HTTPException: 404 for a task this person does not have.
+    """
+    task = stored_task(root, key)
+    if task is None:
+        raise HTTPException(404, tr("user_task.unknown", key=key))
+    return task
+
+
 def run_label(config: dict[str, Any], key: str) -> str:
     """The run's name: the config's, when it is a plain name; the task's key otherwise."""
     name = config.get("name")
     return name if isinstance(name, str) and _LABEL_RE.fullmatch(name) else key
+
+
+def inside_folder(path: str, folder: Path) -> bool:
+    """True when ``path``, a string a job's child reported, is inside ``folder``.
+
+    The string is judged before the filesystem sees it: resolving a path the
+    person's code chose would make the server open it, and on Windows a UNC
+    path opens a connection to a host of their choosing.
+    """
+    named = Path(path)
+    if not named.is_absolute() or ".." in named.parts:
+        return False
+    own = folder.resolve()
+    if not (named.is_relative_to(folder.absolute()) or named.is_relative_to(own)):
+        return False
+    return named.resolve().is_relative_to(own)
 
 
 def checked_report(raw: Any, root: Path) -> TaskRunReport:
@@ -105,8 +146,7 @@ def checked_report(raw: Any, root: Path) -> TaskRunReport:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
         raise ValueError(f"{where}: {first['msg']}") from None
-    own = (root / "models" / OWN_RUNS).resolve()
-    if not Path(report.run_dir).resolve().is_relative_to(own):
+    if not inside_folder(report.run_dir, root / "models" / OWN_RUNS):
         raise ValueError("run_dir is outside the person's own runs")
     return report
 
@@ -179,18 +219,8 @@ def submit_user_task(
     Raises:
         HTTPException: 404 for a task this person does not have.
     """
-    task = stored_task(root, key)
-    if task is None:
-        raise HTTPException(404, tr("user_task.unknown", key=key))
-    given = config.get("output")
-    scoped = {
-        **config,
-        # Where a run writes is not the browser's to say (ADR-114).
-        "output": {
-            **(given if isinstance(given, dict) else {}),
-            **own_code_outputs(root),
-        },
-    }
+    task = own_task_or_404(root, key)
+    scoped = own_code_config(root, config)
     label = run_label(config, key)
     run_id = f"{label}_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}"
     return submission._submit_job(
@@ -210,9 +240,12 @@ __all__ = [
     "TaskRunReport",
     "checked_report",
     "execute_user_task",
+    "inside_folder",
     "is_own_code_run",
+    "own_code_config",
     "own_code_folders",
     "own_code_outputs",
+    "own_task_or_404",
     "run_label",
     "submit_user_task",
 ]

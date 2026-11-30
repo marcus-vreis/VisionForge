@@ -130,9 +130,13 @@ def test_code_routes_answer_only_where_the_operator_allowed_it() -> None:
         assert answers(key, user_code=True)
     assert set(CODE_READY) <= set(closed_routes())
     assert not set(CODE_READY) & set(closed_routes(user_code=True))
-    # A person's task has no strategies, tour or hiding yet, whatever the switch.
-    assert not answers("POST /api/custom/{key}/sweep", user_code=True)
+    # Its strategies answer with the switch; the tour and hiding do not yet.
+    for strategy in ("sweep", "replicates", "replicated-comparison"):
+        assert ROUTE_CLASSES[f"POST /api/custom/{{key}}/{strategy}"] == "code"
+        assert answers(f"POST /api/custom/{{key}}/{strategy}", user_code=True)
+        assert not answers(f"POST /api/custom/{{key}}/{strategy}")
     assert not answers("GET /api/custom/{key}/code-tour", user_code=True)
+    assert not answers("POST /api/custom/{key}/hide", user_code=True)
 
 
 def test_the_switch_needs_server_mode() -> None:
@@ -147,6 +151,10 @@ def test_a_server_without_the_switch_takes_no_code(plain: TestClient) -> None:
     assert _put(plain, "leaf", _task()).status_code == 404
     assert plain.get("/api/custom-sources", headers=ANA).status_code == 404
     assert plain.get("/api/custom/leaf/schema", headers=ANA).status_code == 404
+    for strategy in ("sweep", "replicates", "replicated-comparison"):
+        assert f"POST /api/custom/{{key}}/{strategy}" in session["closed"]
+        answer = plain.post(f"/api/custom/leaf/{strategy}", json={}, headers=ANA)
+        assert answer.status_code == 404, strategy
 
 
 def test_a_local_install_has_no_task_files_of_a_person() -> None:
@@ -222,9 +230,9 @@ def test_a_file_sent_becomes_a_task_without_the_server_importing_it(
     # The code ran in the child only.
     assert not [name for name in set(sys.modules) - before if "vf_user_tasks" in name]
     assert "leaf" not in {info.key for info in registered_tasks()}
-    # Its strategies are not open yet.
-    sweep = client.post("/api/custom/leaf/sweep", json={}, headers=ANA)
-    assert sweep.status_code == 404
+    # Its code tour is not open yet.
+    tour = client.get("/api/custom/leaf/code-tour", headers=ANA)
+    assert tour.status_code == 404
 
 
 def test_each_task_names_the_file_that_registers_it(client: TestClient) -> None:
