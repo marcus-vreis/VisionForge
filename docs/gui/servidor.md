@@ -324,8 +324,8 @@ Por padrão um servidor não aceita código de ninguém: as tarefas próprias
 (`user_tasks/`) ficam desligadas. Com `--allow-user-code` cada pessoa passa a
 guardar arquivos de tarefa no próprio perfil, em **Datasets > Minhas tarefas**: a
 tarefa ganha uma aba, o formulário dela carrega e **Treinar** roda um treino
-simples. Sweep, réplicas, comparação replicada, ocultar a aba e a aba Código
-ainda não valem para uma tarefa própria num servidor.
+simples, um sweep, réplicas ou uma comparação replicada. Ocultar a aba e a aba
+Código ainda não valem para uma tarefa própria num servidor.
 
 O que você, operador, precisa saber antes de ligar:
 
@@ -341,6 +341,16 @@ O que você, operador, precisa saber antes de ligar:
   configuração é validada e o treino acontece lá dentro. Uma configuração que
   a tarefa recusa não dá erro no formulário: o treino começa e falha com a
   mensagem do campo.
+- **Sweep, réplicas e comparação replicada rodam inteiros no processo filho**:
+  a validação, todos os treinos, o resumo em `<perfil>/own_code/reports` e a
+  entrada do grupo no Histórico. O servidor só confere o relatório que volta
+  (formato, tamanho e que toda pasta citada é da própria pessoa); um relatório
+  fora disso faz o job falhar. Antes de pôr na fila, o servidor recusa (erro
+  422) um caminho sob `output`, seeds repetidas, um eixo de grade que não é
+  lista, o sweep de uma tarefa que tem o próprio loop e qualquer job que
+  treinaria mais de 100 vezes (grade, `n_trials`, seeds, ou variantes × seeds).
+  Um caminho de busca que a tarefa não tem só aparece no processo filho: o job
+  começa e falha com a mensagem.
 - **Os runs de tarefa própria ficam à parte**, em `<perfil>/models/own_code`,
   e essa é a única pasta de runs que o sandbox desse job pode gravar. Eles
   aparecem no Histórico, mas **Continuar**, **Testar**, Grad-CAM, predição em lote, exportar
@@ -356,9 +366,13 @@ O que você, operador, precisa saber antes de ligar:
 | `PUT /api/custom-sources/{nome}` | Guarda o arquivo (`{"source": "<texto>"}`) e o inspeciona. Erro 422, com o erro do próprio arquivo, se ele não importar ou não registrar nenhuma tarefa; a versão anterior fica. |
 | `DELETE /api/custom-sources/{nome}` | Apaga o arquivo e as tarefas dele. |
 | `POST /api/custom/{tarefa}/run` | Põe na fila um treino da tarefa, com a configuração do formulário. |
+| `POST /api/custom/{tarefa}/sweep` | Põe na fila um sweep da tarefa. |
+| `POST /api/custom/{tarefa}/replicates` | Põe na fila réplicas da tarefa com seeds diferentes. |
+| `POST /api/custom/{tarefa}/replicated-comparison` | Põe na fila a comparação replicada de variantes da tarefa. |
 
 *Verificado:* as rotas contra processos filhos de verdade no Windows e no
-Linux, com a tarefa de exemplo do `visionforge new-task` treinando; e a
+Linux, com a tarefa de exemplo do `visionforge new-task` treinando (sweep,
+réplicas e comparação replicada só no Windows); e a
 importação e o treino dessa tarefa dentro do sandbox de exemplo (Ubuntu 24.04
 no WSL2 e na CI): a pasta de configuração, a pasta de outra pessoa e os runs
 das tarefas embutidas não existiam para ela. *Não verificado:* a GPU dentro do

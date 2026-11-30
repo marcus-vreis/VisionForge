@@ -28,6 +28,7 @@ from visionforge.gui.api.profiles import Profile
 from visionforge.gui.api.user_task_runs import (
     OWN_RUNS,
     checked_report,
+    inside_folder,
     is_own_code_run,
     own_code_folders,
     own_code_outputs,
@@ -326,3 +327,32 @@ def test_the_child_needs_the_source_tree_on_its_path() -> None:
     # A guard for this file's own fixture: the child imports visionforge by path.
     assert (SRC / "visionforge" / "__init__.py").is_file()
     assert os.pathsep not in str(SRC)
+
+
+def test_a_reported_path_is_judged_before_the_filesystem_sees_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A UNC or relative path is refused without being resolved (ADR-255)."""
+    folder = tmp_path / "models" / "own_code"
+    folder.mkdir(parents=True)
+    assert inside_folder(str(folder / "run"), folder)
+
+    resolved: list[str] = []
+    real = Path.resolve
+
+    def spy(self: Path, strict: bool = False) -> Path:
+        resolved.append(str(self))
+        return real(self, strict)
+
+    monkeypatch.setattr(Path, "resolve", spy)
+    refused = [
+        "//attacker.example/share/x",
+        "models/own_code/run",
+        str(folder / ".." / "classification" / "x"),
+        str(tmp_path / "models" / "classification" / "x"),
+        "",
+    ]
+    for path in refused:
+        assert not inside_folder(path, folder), path
+    # Only the server's own folder was resolved, never the reported string.
+    assert set(resolved) <= {str(folder)}

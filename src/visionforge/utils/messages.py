@@ -2194,6 +2194,20 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "to it."
         ),
     },
+    "user_task.too_many_units": {
+        "pt": (
+            "Este job treinaria {units} vezes; uma tarefa própria treina no "
+            "máximo {limit} por job."
+        ),
+        "en": (
+            "This job would train {units} times; a task of your own trains at "
+            "most {limit} per job."
+        ),
+    },
+    "user_task.grid_not_lists": {
+        "pt": "Cada eixo da grade precisa de uma lista de valores, não vazia.",
+        "en": "Every axis of the grid needs a non-empty list of values.",
+    },
     "user_task.inspect_failed": {
         "pt": "O arquivo não pôde ser inspecionado: {error}",
         "en": "The file could not be inspected: {error}",
