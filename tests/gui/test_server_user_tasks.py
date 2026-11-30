@@ -130,8 +130,9 @@ def test_code_routes_answer_only_where_the_operator_allowed_it() -> None:
         assert answers(key, user_code=True)
     assert set(CODE_READY) <= set(closed_routes())
     assert not set(CODE_READY) & set(closed_routes(user_code=True))
-    # Running a person's task is not open yet, whatever the switch says.
-    assert not answers("POST /api/custom/{key}/run", user_code=True)
+    # A person's task has no strategies, tour or hiding yet, whatever the switch.
+    assert not answers("POST /api/custom/{key}/sweep", user_code=True)
+    assert not answers("GET /api/custom/{key}/code-tour", user_code=True)
 
 
 def test_the_switch_needs_server_mode() -> None:
@@ -221,9 +222,9 @@ def test_a_file_sent_becomes_a_task_without_the_server_importing_it(
     # The code ran in the child only.
     assert not [name for name in set(sys.modules) - before if "vf_user_tasks" in name]
     assert "leaf" not in {info.key for info in registered_tasks()}
-    # Running it is the next step of ADR-255; the route is still closed.
-    run = client.post("/api/custom/leaf/run", json={}, headers=ANA)
-    assert run.status_code == 404
+    # Its strategies are not open yet.
+    sweep = client.post("/api/custom/leaf/sweep", json={}, headers=ANA)
+    assert sweep.status_code == 404
 
 
 def test_a_persons_tasks_are_theirs_alone(client: TestClient, tmp_path: Path) -> None:

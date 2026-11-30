@@ -41,6 +41,9 @@ export interface Session {
   /** Whether a saved token is encrypted on the server's disk (ADR-253).
    *  Absent from a local install and from an older server: nothing is said. */
   tokens_encrypted?: boolean;
+  /** Whether this server runs a person's own task files, in an isolated
+   *  process (ADR-255). Null on a local install; absent from an older server. */
+  user_code?: boolean | null;
 }
 
 export const LOCAL_SESSION: Session = {
@@ -74,6 +77,11 @@ export const ROUTE = {
   colab: "GET /api/colab/status",
   customTasks: "GET /api/custom/{key}/schema",
   customTaskManage: "POST /api/custom/{key}/hide",
+  customSources: "PUT /api/custom-sources/{name}",
+  customTaskSweep: "POST /api/custom/{key}/sweep",
+  customTaskReplicates: "POST /api/custom/{key}/replicates",
+  customTaskReplicatedComparison: "POST /api/custom/{key}/replicated-comparison",
+  customTaskCodeTour: "GET /api/custom/{key}/code-tour",
   credentials: "GET /api/credentials",
   profiles: "GET /api/profiles",
   profileCreate: "POST /api/profiles",
@@ -141,6 +149,7 @@ export function parseSession(raw: unknown): Session {
     ...(typeof body.tokens_encrypted === "boolean"
       ? { tokens_encrypted: body.tokens_encrypted }
       : {}),
+    ...(typeof body.user_code === "boolean" ? { user_code: body.user_code } : {}),
   };
 }
 

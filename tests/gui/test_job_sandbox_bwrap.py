@@ -326,3 +326,57 @@ def test_a_persons_task_file_is_imported_inside_the_sandbox(
     assert [task.key for task in tasks] == ["leaf"]
     # Read-only inside: the import left nothing in the person's folder.
     assert sorted(p.name for p in (root / "tasks").iterdir()) == ["leaf.py", "peek.py"]
+
+
+@pytest.mark.slow
+def test_a_persons_task_trains_inside_the_sandbox(
+    sandbox: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-255: the scaffold's task, imported, validated and trained in there."""
+    from visionforge.gui.api.user_task_routes import inspect
+    from visionforge.gui.api.user_task_runs import (
+        OWN_RUNS,
+        execute_user_task,
+        own_code_folders,
+        own_code_outputs,
+    )
+    from visionforge.gui.api.user_task_store import write_source
+    from visionforge.tasks.scaffold import scaffold_task
+
+    monkeypatch.setattr(execution, "_JOB_STATES", {})
+    monkeypatch.setattr(execution, "_latest_run_id", None)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    root = tmp_path / "profiles" / "ana"
+    datasets = root / "datasets"
+    datasets.mkdir(parents=True)
+    trusted = root / "models" / "classification"
+    trusted.mkdir(parents=True)
+    scaffold = scaffold_task("leafdemo", directory=tmp_path / "scaffold")
+    write_source(root, "leafdemo", scaffold.read_text(encoding="utf-8"))
+    (task,), errors = asyncio.run(inspect(root))
+    assert errors == {}
+    config = {
+        "name": "demo",
+        "data": {"base_dir": str(datasets), "num_workers": 0},
+        "training": {"epochs": 2, "batch_size": 16},
+        "device": {"kind": "cpu"},
+        "n_samples": 32,
+        "output": own_code_outputs(root),
+    }
+    scope = DatasetScope(readable=(datasets,), owner="ana", own=datasets)
+    state = _begin("own_1")
+
+    async def scenario() -> None:
+        with job_folders(own_code_folders(root, scope)):
+            await asyncio.wait_for(execute_user_task(root, task, config, "own_1"), 600)
+
+    asyncio.run(scenario())
+
+    assert state.run["status"] == "completed", state.run["error"]
+    run_dir = Path(state.run["run_dir"])
+    assert run_dir.is_relative_to(root / "models" / OWN_RUNS)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert record["status"] == "completed"
+    assert (run_dir / "best_model.pth").is_file()
+    # The runs of the built-in tasks were not there for it to write into.
+    assert list(trusted.iterdir()) == []

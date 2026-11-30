@@ -133,7 +133,7 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "POST /api/custom/{key}/hide": "off",
     "POST /api/custom/{key}/replicated-comparison": "off",
     "POST /api/custom/{key}/replicates": "off",
-    "POST /api/custom/{key}/run": "off",
+    "POST /api/custom/{key}/run": "code",
     "GET /api/custom/{key}/schema": "code",
     "GET /api/custom-sources": "code",
     "DELETE /api/custom-sources/{name}": "code",
@@ -730,10 +730,11 @@ def closed_routes(user_code: bool = False) -> list[str]:
 
 
 # The ``code`` routes that answer where the operator allowed a person's own
-# code (ADR-255): the task files and the form of a task they register. Running
-# one, its strategies, hiding and the code tour are not here yet.
+# code (ADR-255): the task files, the form of a task they register and a run
+# of it. Its strategies, hiding and the code tour are not here yet.
 CODE_READY: frozenset[str] = frozenset(
     {
+        "POST /api/custom/{key}/run",
         "GET /api/custom/{key}/schema",
         "GET /api/custom-sources",
         "DELETE /api/custom-sources/{name}",

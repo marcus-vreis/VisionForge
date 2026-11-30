@@ -1394,6 +1394,7 @@ export default function App() {
       <DatasetsOverlay
         open={showDatasets}
         onClose={() => setShowDatasets(false)}
+        onTasksChanged={reloadTasks}
       />
 
       <QueueOverlay

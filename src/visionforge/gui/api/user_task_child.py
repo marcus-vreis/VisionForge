@@ -1,9 +1,10 @@
-"""What runs in the child process to read a person's task files (ADR-255).
+"""What runs in the child process with a person's task files (ADR-255).
 
-``describe_tasks`` is the only place a server's process tree imports code a
-person brought, and it is called through ``job_process.run_in_child``: behind
-the operator's sandbox command, with the scrubbed environment and the working
-folder of any other job. It returns plain data.
+``describe_tasks`` and ``run_user_task`` are the only places a server's process
+tree imports code a person brought, and both are called through
+``job_process.run_in_child``: behind the operator's sandbox command, with the
+scrubbed environment and the working folder of any other job. They return
+plain data.
 """
 
 from __future__ import annotations
@@ -61,4 +62,40 @@ def _described(info: Any, source: str) -> dict[str, Any]:
     }
 
 
-__all__ = ["describe_tasks"]
+def run_user_task(
+    directory: str,
+    source: str,
+    key: str,
+    config: dict[str, Any],
+    progress_callback: Any = None,
+    cancel_token: Any = None,
+) -> dict[str, Any]:
+    """Import ``source``, validate ``config`` against task ``key`` and train it.
+
+    Raises:
+        RuntimeError: the file no longer imports or no longer registers ``key``.
+        pydantic.ValidationError: the config is not one the task accepts.
+    """
+    from visionforge.tasks.engine import GenericTaskEngine
+
+    clear_task_registry()
+    error = import_task_file(Path(directory) / source)
+    if error is not None:
+        raise RuntimeError(f"{source} could not be imported: {error}")
+    info = next((task for task in registered_tasks() if task.key == key), None)
+    if info is None or info.spec_cls is None:
+        raise RuntimeError(f"{source} does not register the task '{key}'")
+    cfg = info.spec_cls.Config.model_validate(config)
+    result = GenericTaskEngine(info, cfg).run(progress_callback, cancel_token)
+    return {
+        "metrics": result.metrics,
+        "best_epoch": result.best_epoch,
+        "total_epochs": result.total_epochs,
+        "device_used": result.device_used,
+        "run_dir": str(result.run_dir),
+        # True only when the stop cut the training (ADR-111).
+        "stopped": result.stopped,
+    }
+
+
+__all__ = ["describe_tasks", "run_user_task"]

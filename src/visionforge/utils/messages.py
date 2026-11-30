@@ -2182,6 +2182,18 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "A inspeção devolveu uma tarefa inválida ({detail}).",
         "en": "The inspection returned an invalid task ({detail}).",
     },
+    "user_task.no_run_action": {
+        "pt": (
+            "Este run é de uma tarefa própria: continuar, testar, Grad-CAM, "
+            "predição em lote, exportar ONNX e rótulos suspeitos não valem "
+            "para ele."
+        ),
+        "en": (
+            "This run is of a task of your own: continue, test, Grad-CAM, "
+            "batch prediction, ONNX export and label suspects do not apply "
+            "to it."
+        ),
+    },
     "user_task.inspect_failed": {
         "pt": "O arquivo não pôde ser inspecionado: {error}",
         "en": "The file could not be inspected: {error}",

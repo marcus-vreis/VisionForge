@@ -7,6 +7,7 @@ import {
   metricOptions,
   type CustomTaskDefinition,
 } from "../lib/custom-tasks";
+import { ROUTE, routeOpen, useSession, type Session } from "../lib/session";
 import { exportConfigToYaml } from "../lib/yaml-config";
 import { suggestCustomTaskName } from "../lib/experiment-name";
 import { resolveSchema, visibleChildren } from "../lib/schema-form";
@@ -89,6 +90,21 @@ const at = (form: Record<string, unknown>, block: string, key: string): unknown 
   const b = form[block];
   return b != null && typeof b === "object" ? (b as Record<string, unknown>)[key] : undefined;
 };
+
+/** The route each strategy of a custom task submits to; "simple" has none. */
+const STRATEGY_ROUTE: Record<string, string> = {
+  sweep: ROUTE.customTaskSweep,
+  replicates: ROUTE.customTaskReplicates,
+  replicatedComparison: ROUTE.customTaskReplicatedComparison,
+};
+
+/** The strategies this session can submit; "simple" always stays. */
+export function openCustomStrategies<S extends { value: string }>(
+  session: Session,
+  strategies: readonly S[],
+): S[] {
+  return strategies.filter((s) => routeOpen(session, STRATEGY_ROUTE[s.value] ?? null));
+}
 
 const stack: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 18 };
 
@@ -196,11 +212,13 @@ export function CustomTaskSteps({
   onImportApplied,
 }: CustomTaskPanelProps & { schema: JsonSchema }) {
   const t = useT();
-  const [strategy, setStrategy] = useState<PanelStrategy>("simple");
+  const session = useSession();
+  const [chosenStrategy, setStrategy] = useState<PanelStrategy>("simple");
   // App keys the step of every task by its tab key (`activeKey`), which for
   // a researcher's task is its bare key: the Treinar lock reads that entry.
   const taskKey = task.key;
   const chooseStrategy = (s: PanelStrategy) => {
+    if (!routeOpen(session, STRATEGY_ROUTE[s] ?? null)) s = "simple";
     setStrategy(s);
     onStrategyChange?.(s);
   };
@@ -222,12 +240,15 @@ export function CustomTaskSteps({
   });
 
   // Custom tasks have no K-fold endpoint, so the selector offers exactly what the API supports.
-  const strategies: { value: PanelStrategy; label: string }[] = [
+  const allStrategies: { value: PanelStrategy; label: string }[] = [
     { value: "simple", label: t.paramPanel.blocks.simple },
     { value: "sweep", label: t.taskPanel.sweep },
     { value: "replicates", label: t.taskPanel.replicates },
     { value: "replicatedComparison", label: t.taskPanel.replicatedComparison },
   ];
+  const strategies = openCustomStrategies(session, allStrategies);
+  // A strategy chosen before the session said it is closed falls back to simple.
+  const strategy = strategies.some((s) => s.value === chosenStrategy) ? chosenStrategy : "simple";
   const strategyLabel = strategies.find((s) => s.value === strategy)?.label ?? "";
   const metrics = metricOptions(task);
   const name = typeof formData.name === "string" ? formData.name : "";

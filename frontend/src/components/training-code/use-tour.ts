@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchCodeTour, fetchCustomCodeTour, type CodeSection, type CodeSettings } from "../../api/client";
+import { ROUTE, useRouteOpen } from "../../lib/session";
 import { loadTourTasks, tourSupport, unavailableReason } from "../../lib/code-tour";
 
 /** Where the run's code stands: loading, there, or why it is not. */
@@ -31,7 +32,10 @@ export function useTour(taskKey: string, settings: CodeSettings | null, custom =
   const [listFailed, setListFailed] = useState(false);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const query = useMemo(() => JSON.stringify(settings ?? {}), [settings]);
-  const status = tourSupport(taskKey, tasks, custom);
+  // A shared server does not read a person's task file for its tour: no tour,
+  // and no request that would 404.
+  const tourOpen = useRouteOpen(ROUTE.customTaskCodeTour);
+  const status = custom && !tourOpen ? "missing" : tourSupport(taskKey, tasks, custom);
   const request = `${custom ? "custom:" : ""}${taskKey}?${query}`;
 
   useEffect(() => {

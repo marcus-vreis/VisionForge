@@ -60,6 +60,7 @@ from visionforge.gui.api.schemas import (
     RunTestRequest,
     RunTestResponse,
 )
+from visionforge.gui.api.user_task_runs import is_own_code_run
 from visionforge.utils.config import ExperimentConfig
 from visionforge.utils.messages import tr
 
@@ -240,10 +241,38 @@ def _checkpoint_run_dir(
     run_dir = find_run_dir(run_id, profile)
     if run_dir is None:
         raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
+    _reject_own_code_run(run_dir, profile)
     _reject_group_action(run_dir)
     _reject_custom_task_action(run_dir, action)
     _reject_foreign_checkpoint(run_dir, profile)
     return run_dir
+
+
+def _reject_unresumable(run_dir: Path, profile: Profile) -> None:
+    """Refuse to continue a run a person's code wrote, or a replicate group.
+
+    Continuing loads the run's checkpoint in a job whose sandbox writes the
+    whole profile; a forged run folder would carry a person's code there.
+
+    Raises:
+        HTTPException: 400.
+    """
+    _reject_own_code_run(run_dir, profile)
+    _reject_group_action(run_dir)
+
+
+def _reject_own_code_run(run_dir: Path, profile: Profile) -> None:
+    """Refuse a run folder that a person's own code wrote (ADR-255).
+
+    Every file in it, ``run.json`` and the checkpoint included, is whatever
+    that code chose to write, and these actions load the checkpoint in the
+    server's process. The folder decides, not what ``run.json`` says of itself.
+
+    Raises:
+        HTTPException: 400.
+    """
+    if is_own_code_run(run_dir, profile):
+        raise HTTPException(400, tr("user_task.no_run_action"))
 
 
 def _reject_foreign_checkpoint(run_dir: Path, profile: Profile) -> None:

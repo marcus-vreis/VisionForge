@@ -322,9 +322,10 @@ Decisão: ADR-254.
 
 Por padrão um servidor não aceita código de ninguém: as tarefas próprias
 (`user_tasks/`) ficam desligadas. Com `--allow-user-code` cada pessoa passa a
-guardar arquivos de tarefa no próprio perfil. É a primeira etapa: a tarefa
-aparece na lista e o formulário dela carrega, mas **ainda não dá para treinar
-com ela**, e a tela ainda não tem o botão de envio (as rotas existem).
+guardar arquivos de tarefa no próprio perfil, em **Datasets > Minhas tarefas**: a
+tarefa ganha uma aba, o formulário dela carrega e **Treinar** roda um treino
+simples. Sweep, réplicas, comparação replicada, ocultar a aba e a aba Código
+ainda não valem para uma tarefa própria num servidor.
 
 O que você, operador, precisa saber antes de ligar:
 
@@ -336,6 +337,15 @@ O que você, operador, precisa saber antes de ligar:
   processo filho o importa e relata quais tarefas ele registra, as métricas e o
   formulário. O servidor confere esse relato campo a campo e guarda só ele
   (`<perfil>/tasks/.index.json`).
+- **O treino também roda no processo filho.** O arquivo é importado de novo, a
+  configuração é validada e o treino acontece lá dentro. Uma configuração que
+  a tarefa recusa não dá erro no formulário: o treino começa e falha com a
+  mensagem do campo.
+- **Os runs de tarefa própria ficam à parte**, em `<perfil>/models/own_code`,
+  e essa é a única pasta de runs que o sandbox desse job pode gravar. Eles
+  aparecem no Histórico, mas **Continuar**, **Testar**, Grad-CAM, predição em lote, exportar
+  ONNX e rótulos suspeitos não valem para eles: tudo que está na pasta foi
+  escrito pelo código da pessoa.
 - **Cada pessoa vê só as suas.** Os arquivos ficam em `<perfil>/tasks/`, até
   32 arquivos de 256 KiB. Contam na cota, e com a pasta cheia o envio é
   recusado (erro 507).
@@ -345,12 +355,15 @@ O que você, operador, precisa saber antes de ligar:
 | `GET /api/custom-sources` | Lista os arquivos e as tarefas de quem está conectado. |
 | `PUT /api/custom-sources/{nome}` | Guarda o arquivo (`{"source": "<texto>"}`) e o inspeciona. Erro 422, com o erro do próprio arquivo, se ele não importar ou não registrar nenhuma tarefa; a versão anterior fica. |
 | `DELETE /api/custom-sources/{nome}` | Apaga o arquivo e as tarefas dele. |
+| `POST /api/custom/{tarefa}/run` | Põe na fila um treino da tarefa, com a configuração do formulário. |
 
 *Verificado:* as rotas contra processos filhos de verdade no Windows e no
-Linux, e a importação de um arquivo dentro do sandbox de exemplo (Ubuntu 24.04
-no WSL2): a pasta de configuração e a pasta de outra pessoa não existiam para
-ele. *Não verificado:* um servidor de verdade com várias pessoas e um Linux
-fora do WSL e da CI. Decisão: ADR-255.
+Linux, com a tarefa de exemplo do `visionforge new-task` treinando; e a
+importação e o treino dessa tarefa dentro do sandbox de exemplo (Ubuntu 24.04
+no WSL2 e na CI): a pasta de configuração, a pasta de outra pessoa e os runs
+das tarefas embutidas não existiam para ela. *Não verificado:* a GPU dentro do
+sandbox, um servidor de verdade com várias pessoas e uma tarefa que precise de
+um pacote que o ambiente não tem. Decisão: ADR-255.
 
 ## Ações que rodam na hora
 

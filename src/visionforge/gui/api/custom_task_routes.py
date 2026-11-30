@@ -55,6 +55,7 @@ from visionforge.gui.api.submission import (
 from visionforge.gui.api.tracker_exports import exported
 from visionforge.gui.api.user_task_routes import descriptor, own_root
 from visionforge.gui.api.user_task_routes import router as user_task_router
+from visionforge.gui.api.user_task_runs import submit_user_task
 from visionforge.gui.api.user_task_store import read_index, stored_task
 from visionforge.tasks.base import TaskSpec
 from visionforge.tasks.registry import get_task, registered_tasks
@@ -284,7 +285,7 @@ def build_custom_task_run_router(
         tags=[TAG_CUSTOM_TASKS],
     )
     async def run_custom_task(
-        key: str, config: dict[str, Any], profile: ProfileDep
+        key: str, config: dict[str, Any], profile: ProfileDep, request: Request
     ) -> RunResponse:
         """Start a custom-task training run in the background (ADR-058).
 
@@ -295,6 +296,11 @@ def build_custom_task_run_router(
             HTTPException: 404 unknown key.
             RequestValidationError: 422 if the config is invalid for the task.
         """
+        root = own_root(request)
+        if root is not None:
+            # On a server the task is the signed-in person's, and its code
+            # runs only in the job's child (ADR-255).
+            return submit_user_task(root, key, config, profile, trackers_for(profile))
         info = _get_custom_task_or_404(key)
         cfg = _validated_task_config(info, profile.scope_dict(config))
         trackers = trackers_for(profile)
