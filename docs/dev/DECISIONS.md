@@ -9769,6 +9769,7 @@ ships with the next release.
 *Still closed:* a person's task's sweep, replicates and paired comparison, hide and restore, the code tour, and user-supplied checkpoints. *Known limits of this step:* the History and the export routes read `run.json` and the files of such a run as data written by the person's code (they are served to that person only, and an export uses that person's own token). An event the child sends is kept in the run's log as it came, each up to `MAX_LINE_BYTES`.
 
 *Verified:* `tests/gui/test_server_user_task_runs.py` trains the scaffold's task (`visionforge new-task`) through the real routes in a real child, on Windows and Linux: the run lands in `models/own_code` whatever `output` the browser sent, the server's registry never gains the task, another account neither lists the run nor finds the task, a refused config fails the run naming the field, and a forged run folder gets no checkpoint action. `tests/gui/test_job_sandbox_bwrap.py` trains the same task inside the reference bubblewrap sandbox (WSL2 Ubuntu 24.04, root and `nobody`; CI job `sandbox`), with the built-in tasks' run folder absent inside. *Not verified:* a GPU inside the sandbox, a real server with several people, a task that needs a package the read-only environment lacks.
+
 ## ADR-256 — On a server a detection config cannot name a file of the person's that Ultralytics would execute
 
 **Date:** 2026-11-30
