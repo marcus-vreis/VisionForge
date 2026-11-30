@@ -11,6 +11,10 @@ walks every field and refuses:
 - a name inside the dataset that climbs out of it (``train_dir: ../x``);
 - a model name that is a path: ``YOLO("../x.pt")`` would unpickle that file;
 - a custom model, which is code a user brings;
+- for detection, a file Ultralytics runs rather than reads, unless the person
+  could not have written it (ADR-256): a checkpoint (unpickled) outside the
+  runs the server wrote, and a dataset YAML (its ``download`` entry is executed)
+  inside the person's own folder;
 - for classification, the two ``block`` values that are not training
   (``batch_prediction``, ``export_onnx``): they are read with the evaluation.
 
@@ -41,6 +45,7 @@ from pydantic import BaseModel
 
 from visionforge.gui.api.dataset_scope import DatasetScope, current_scope
 from visionforge.gui.api.profiles import Profile
+from visionforge.utils.detection_config import DetectionConfig
 from visionforge.utils.messages import tr
 
 # Text fields that name something inside the dataset folder.
@@ -93,6 +98,11 @@ DATASET_FILES = frozenset({"cross_validation.group_manifest"})
 # Fields no axis may rewrite, whatever they hold: the strategy itself.
 _LOCKED = FORBIDDEN | REWRITING | {"block"}
 
+# Folders under a profile's ``models`` that hold files the person chose: the
+# filtered copies of their datasets (ADR-084), and the runs of a task file of
+# their own, which that file writes.
+_NOT_THE_SERVERS_RUNS = ("_", "own_code")
+
 # The values of classification's ``block`` a server runs. All go through one
 # route, ``/api/experiment/run``, so the gate cannot tell them apart. The two
 # left out are not training: they are read with the evaluation routes.
@@ -138,6 +148,47 @@ def closed_blocks() -> list[str]:
     return sorted(set(every) - OPEN_BLOCKS)
 
 
+def _executed_file(config: BaseModel, own: Path, runs: Path) -> str | None:
+    """Why a detection config names a file the person could have written to be run.
+
+    Ultralytics unpickles ``model.weights_path`` and executes the ``download``
+    entry of ``data.data_yaml``. A person fills their own folder with any file
+    (a dataset upload keeps every file of the archive), so in there only a
+    checkpoint under the runs the server wrote is taken, and no YAML at all.
+    A shared folder is the operator's, and is taken as it is.
+    """
+    if not isinstance(config, DetectionConfig):
+        return None
+    weights = config.model.weights_path
+    if (
+        weights is not None
+        and config.model.backend == "ultralytics"
+        and _within(weights, own)
+        and not _a_run_of_the_server(weights, runs)
+    ):
+        return tr("server.detection_weights")
+    spec = config.data.data_yaml
+    if spec is not None and _within(spec, own):
+        return tr("server.detection_yaml")
+    return None
+
+
+def _within(path: Path, folder: Path) -> bool:
+    try:
+        return path.expanduser().resolve().is_relative_to(folder)
+    except (OSError, RuntimeError):
+        # The walk that follows refuses a path that cannot be resolved.
+        return False
+
+
+def _a_run_of_the_server(path: Path, runs: Path) -> bool:
+    resolved = path.expanduser().resolve()
+    if not resolved.is_relative_to(runs):
+        return False
+    parts = resolved.relative_to(runs).parts
+    return len(parts) > 1 and not parts[0].startswith(_NOT_THE_SERVERS_RUNS)
+
+
 def profile_root(profile: Profile) -> Path:
     """The folder that holds everything of ``profile``: outputs and datasets."""
     root = profile.root if profile.root is not None else profile.models_dir.parent
@@ -157,6 +208,9 @@ def confine_config(config: BaseModel, profile: Profile) -> None:
     if isinstance(block, str) and block not in OPEN_BLOCKS:
         raise HTTPException(422, tr("server.config_block", block=block))
     own = profile_root(profile)
+    executed = _executed_file(config, own, profile.models_dir.resolve())
+    if executed is not None:
+        raise HTTPException(422, executed)
     reads: list[Path] = []
     for field, value in _leaves(config, ""):
         problem = _problem(field, value, scope, own)

@@ -2038,6 +2038,30 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "path or an address: {value}"
         ),
     },
+    "server.detection_weights": {
+        "pt": (
+            "Neste servidor um checkpoint de detecção (model.weights_path) precisa "
+            "ser de um treino seu feito aqui ou estar numa pasta compartilhada: "
+            "o Ultralytics executa o que esse arquivo contém."
+        ),
+        "en": (
+            "On this server a detection checkpoint (model.weights_path) must come "
+            "from a training of yours done here or sit in a shared folder: "
+            "Ultralytics executes what that file holds."
+        ),
+    },
+    "server.detection_yaml": {
+        "pt": (
+            "Neste servidor um data.yaml seu não é aceito (data.data_yaml): o "
+            "Ultralytics executa o que ele manda baixar. Aponte a pasta do "
+            "dataset (data.base_dir) no lugar."
+        ),
+        "en": (
+            "On this server a data.yaml of yours is not taken (data.data_yaml): "
+            "Ultralytics executes what it says to download. Point at the dataset "
+            "folder (data.base_dir) instead."
+        ),
+    },
     "server.config_forbidden": {
         "pt": "O campo {field} não pode ser usado quando o VisionForge roda como servidor.",
         "en": "The field {field} cannot be used when VisionForge runs as a server.",

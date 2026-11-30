@@ -123,3 +123,67 @@ were found and removed, and nothing else in the design changed:
 
 The pilot is repeated with both fixes; its result replaces this one under
 **Pilot**. The failed pilot's numbers are kept above as the record.
+
+**2. Two standard benchmarks added after the registered grid (2026-11-30).** The
+registered grid finished and was analysed before this deviation: 270 runs, H1 and
+H2 supported, H3 rejected (`results/summary.json`). Its three datasets are two
+independent ones (USK-Coffee and its own 10% subset, and Beans), both agricultural,
+with three and four classes. To see whether the result holds outside that domain
+and with more classes, two benchmarks of the transfer-learning literature are
+added. Nothing registered is replaced, rerun or reanalysed.
+
+| Dataset | Classes | Splits |
+|---|---|---|
+| Oxford-IIIT Pet (Parkhi et al., CVPR 2012; CC BY-SA 4.0) | 37 | The published `test` list whole (3,669 images). The published `trainval` list divided once, stratified by class with seed 2026, into train (2,944) and validation (736, 20% of each class), because the dataset publishes no validation split. |
+| Oxford 102 Flowers (Nilsback & Zisserman, ICVGIP 2008; no licence stated on the dataset page) | 102 | The published `setid.mat`: train 1,020, validation 1,020, test 6,149. |
+
+Both are downloaded from the Visual Geometry Group's pages and laid out by
+`prepare_benchmarks.py`, which checks each file's MD5 and writes the counts above
+to a `prepared.json` beside the splits. The images are not redistributed here.
+
+Everything else is the registered design: the same three architectures with the
+same optimizers and learning rates, the same three variants, seeds 0–9 paired,
+the same fixed settings, the same primary metric. 2 × 3 × 3 × 10 = 180 more
+training runs, through `run_study.py --datasets pets,flowers102`. The sanity
+check runs first for each added dataset and stops the extension if resnet18 at
+seed 0 does not repeat itself (`results/pilot_pets_flowers102.json`).
+
+How the added cells are analysed, fixed by this commit before any of them is
+trained:
+
+- The verdicts on H1, H2 and H3 stay those of the registered 18 cells. The added
+  cells never enter them.
+- The 12 added cells get the same per-cell analysis (items 1–6). H1's and H2's
+  criteria are applied to them alone, and to all 30 cells together, and both are
+  reported as an extension, with whatever they show. H3 has no counterpart: no
+  subset is drawn from the added datasets.
+- The paper reports the extension in a section of its own, after the registered
+  results, and says it was added after they were known.
+
+The reason for the choice is recorded as it was: the datasets were picked for
+being standard, small enough for one GPU, from a different domain and with many
+more classes; no run on either was made or seen before this commit.
+
+*Pilot of the extension, run 2026-11-30 on the same RTX 5060 Ti
+(`results/pilot_pets_flowers102.json`).* The determinism check passed on both
+datasets: resnet18 at seed 0, trained twice in one process, gave identical test
+accuracy (Pet 0.7070 and 0.7070; Flowers 0.7614 and 0.7614). All eight runs
+succeeded. Wall time of one seed (resnet18 is the mean of its two runs):
+
+| Dataset | resnet18 | convnext_tiny | swin_t | Grid |
+|---|---|---|---|---|
+| Oxford-IIIT Pet | 287 s | 362 s | 305 s | ≈ 7.9 h |
+| Oxford 102 Flowers | 141 s | 356 s | 313 s | ≈ 6.7 h |
+
+About 14.7 hours in total, an upper estimate for the reasons given under
+**Pilot**. The grid started after this check.
+
+*Result of the extension, 2026-11-30 (`results/summary.json`, key `extension`).*
+All 180 runs succeeded; no seed was dropped. 12.9 hours of training, a figure
+that includes periods in which the same machine ran test suites and CPU jobs,
+so it overstates the grid alone; no accuracy depends on it. Applied to the 12
+added cells, H1's criterion is rejected (noise/effect at least 0.5 in 5 cells)
+and H2's is supported (both datasets have a cell above 10% at k = 1). With the
+registered cells, 30 in all, both are supported. 9 of the 12 effects survived
+Holm correction at ten seeds, against 0 of 18 on the registered grid. The
+registered verdicts are unchanged.

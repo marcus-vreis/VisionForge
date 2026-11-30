@@ -1,0 +1,675 @@
+{
+  "kind": "replicated_comparison",
+  "metric": "accuracy",
+  "metric_direction": "higher",
+  "seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "alpha": 0.05,
+  "variants": {
+    "baseline": {
+      "overrides": {},
+      "aggregates": {
+        "accuracy": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.9430801756383153,
+          "std": 0.003813966303320404,
+          "std_ddof": 1,
+          "min": 0.9372255651325418,
+          "max": 0.9499105545617174,
+          "ci95_low": 0.9403518285040956,
+          "ci95_high": 0.9458085227725349,
+          "ci95_clipped": false,
+          "boot95_low": 0.9409009595056108,
+          "boot95_high": 0.9453894942267034
+        },
+        "f1": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.9435574915883954,
+          "std": 0.004807403519266476,
+          "std_ddof": 1,
+          "min": 0.9349316674404327,
+          "max": 0.9509199152871533,
+          "ci95_low": 0.9401184822811005,
+          "ci95_high": 0.9469965008956903,
+          "ci95_clipped": false,
+          "boot95_low": 0.9407766032455802,
+          "boot95_high": 0.9463623203634779
+        },
+        "auc_roc": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.9992704264854961,
+          "std": 8.832640193527871e-05,
+          "std_ddof": 1,
+          "min": 0.9991733302486218,
+          "max": 0.9994313106284237,
+          "ci95_low": 0.9992072415838922,
+          "ci95_high": 0.9993336113871001,
+          "ci95_clipped": false,
+          "boot95_low": 0.9992202562686173,
+          "boot95_high": 0.9993237066236238
+        }
+      },
+      "trials": [
+        {
+          "seed": 0,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9429175475687104,
+            "f1": 0.9411487854606788,
+            "auc_roc": 0.9992507130171907
+          },
+          "training_time_s": 346.15913599997293,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s0\\20261130_091232_721484"
+        },
+        {
+          "seed": 1,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9442185721255488,
+            "f1": 0.94369018006257,
+            "auc_roc": 0.9991733302486218
+          },
+          "training_time_s": 346.02893139992375,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s1\\20261130_091819_240967"
+        },
+        {
+          "seed": 2,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9372255651325418,
+            "f1": 0.9349316674404327,
+            "auc_roc": 0.9992308222652913
+          },
+          "training_time_s": 387.3538668999681,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s2\\20261130_092405_710288"
+        },
+        {
+          "seed": 3,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9499105545617174,
+            "f1": 0.9509199152871533,
+            "auc_roc": 0.999180088075919
+          },
+          "training_time_s": 387.4388727999758,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s3\\20261130_093033_812396"
+        },
+        {
+          "seed": 4,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9443812001951537,
+            "f1": 0.9450489241348203,
+            "auc_roc": 0.9993571727351844
+          },
+          "training_time_s": 389.8498699000338,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s4\\20261130_093701_904625"
+        },
+        {
+          "seed": 5,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9396649861766141,
+            "f1": 0.9415811451795106,
+            "auc_roc": 0.9992086384542709
+          },
+          "training_time_s": 543.1054963000352,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s5\\20261130_094332_599944"
+        },
+        {
+          "seed": 6,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9409660107334525,
+            "f1": 0.9390960992279795,
+            "auc_roc": 0.9992035972925063
+          },
+          "training_time_s": 370.65828159998637,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s6\\20261130_095236_307621"
+        },
+        {
+          "seed": 7,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9471458773784355,
+            "f1": 0.9484201476469437,
+            "auc_roc": 0.9993545073094977
+          },
+          "training_time_s": 345.33687890006695,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s7\\20261130_095847_286247"
+        },
+        {
+          "seed": 8,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9447064563343633,
+            "f1": 0.9483124495141612,
+            "auc_roc": 0.9993140848280557
+          },
+          "training_time_s": 345.7206285999855,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s8\\20261130_100433_016024"
+        },
+        {
+          "seed": 9,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9396649861766141,
+            "f1": 0.9424256019297046,
+            "auc_roc": 0.9994313106284237
+          },
+          "training_time_s": 345.307323899935,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_baseline_s9\\20261130_101019_143985"
+        }
+      ],
+      "successful": 10,
+      "per_seed": {
+        "0": 0.9429175475687104,
+        "1": 0.9442185721255488,
+        "2": 0.9372255651325418,
+        "3": 0.9499105545617174,
+        "4": 0.9443812001951537,
+        "5": 0.9396649861766141,
+        "6": 0.9409660107334525,
+        "7": 0.9471458773784355,
+        "8": 0.9447064563343633,
+        "9": 0.9396649861766141
+      }
+    },
+    "no_aug": {
+      "overrides": {
+        "data.transforms.horizontal_flip": false,
+        "data.transforms.rotation_degrees": 0
+      },
+      "aggregates": {
+        "accuracy": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.938477801268499,
+          "std": 0.003777618207378755,
+          "std_ddof": 1,
+          "min": 0.9339730037404456,
+          "max": 0.9466579931696211,
+          "ci95_low": 0.9357754559957301,
+          "ci95_high": 0.9411801465412679,
+          "ci95_clipped": false,
+          "boot95_low": 0.9363961619775573,
+          "boot95_high": 0.9408521710847293
+        },
+        "f1": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.9368966253083032,
+          "std": 0.0038721769295499667,
+          "std_ddof": 1,
+          "min": 0.9319989156314059,
+          "max": 0.9423841665151013,
+          "ci95_low": 0.9341266368006094,
+          "ci95_high": 0.939666613815997,
+          "ci95_clipped": false,
+          "boot95_low": 0.934628771561079,
+          "boot95_high": 0.939152138078895
+        },
+        "auc_roc": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.9991698361752961,
+          "std": 7.794262751636239e-05,
+          "std_ddof": 1,
+          "min": 0.9990690089660353,
+          "max": 0.9993005849952672,
+          "ci95_low": 0.9991140793784328,
+          "ci95_high": 0.9992255929721594,
+          "ci95_clipped": false,
+          "boot95_low": 0.9991258813844839,
+          "boot95_high": 0.9992171359397177
+        }
+      },
+      "trials": [
+        {
+          "seed": 0,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9404781265246381,
+            "f1": 0.9351099821988705,
+            "auc_roc": 0.9991890082514951
+          },
+          "training_time_s": 341.9647677000612,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s0\\20261130_101604_907384"
+        },
+        {
+          "seed": 1,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.940640754594243,
+            "f1": 0.9397597234809647,
+            "auc_roc": 0.99912627468339
+          },
+          "training_time_s": 342.62632869998924,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s1\\20261130_102147_316034"
+        },
+        {
+          "seed": 2,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9344608879492601,
+            "f1": 0.932336533883657,
+            "auc_roc": 0.9991499684444234
+          },
+          "training_time_s": 343.5766467000358,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s2\\20261130_102730_353208"
+        },
+        {
+          "seed": 3,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9466579931696211,
+            "f1": 0.9423841665151013,
+            "auc_roc": 0.9991256121662305
+          },
+          "training_time_s": 342.9121676000068,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s3\\20261130_103314_384521"
+        },
+        {
+          "seed": 4,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9396649861766141,
+            "f1": 0.9409044785708054,
+            "auc_roc": 0.9993005849952672
+          },
+          "training_time_s": 343.5532824000111,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s4\\20261130_103857_746008"
+        },
+        {
+          "seed": 5,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9357619125060985,
+            "f1": 0.9335920060769983,
+            "auc_roc": 0.9990690089660353
+          },
+          "training_time_s": 343.9175520000281,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s5\\20261130_104441_760996"
+        },
+        {
+          "seed": 6,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9339730037404456,
+            "f1": 0.9319989156314059,
+            "auc_roc": 0.9991160429422831
+          },
+          "training_time_s": 350.3325038999319,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s6\\20261130_105026_080446"
+        },
+        {
+          "seed": 7,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9393397300374045,
+            "f1": 0.9399673865272855,
+            "auc_roc": 0.999272414859976
+          },
+          "training_time_s": 369.8703358999919,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s7\\20261130_105616_874793"
+        },
+        {
+          "seed": 8,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9359245405757034,
+            "f1": 0.934021481603352,
+            "auc_roc": 0.9991064056842944
+          },
+          "training_time_s": 386.7664163999725,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s8\\20261130_110227_579530"
+        },
+        {
+          "seed": 9,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9378760774109611,
+            "f1": 0.9388915785945915,
+            "auc_roc": 0.9992430407595662
+          },
+          "training_time_s": 379.2324084000429,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_no_aug_s9\\20261130_110855_205767"
+        }
+      ],
+      "successful": 10,
+      "per_seed": {
+        "0": 0.9404781265246381,
+        "1": 0.940640754594243,
+        "2": 0.9344608879492601,
+        "3": 0.9466579931696211,
+        "4": 0.9396649861766141,
+        "5": 0.9357619125060985,
+        "6": 0.9339730037404456,
+        "7": 0.9393397300374045,
+        "8": 0.9359245405757034,
+        "9": 0.9378760774109611
+      }
+    },
+    "res160": {
+      "overrides": {
+        "data.transforms.image_size": 160
+      },
+      "aggregates": {
+        "accuracy": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.9274190925353716,
+          "std": 0.004315044349470668,
+          "std_ddof": 1,
+          "min": 0.919661733615222,
+          "max": 0.9321840949747926,
+          "ci95_low": 0.9243322957604081,
+          "ci95_high": 0.9305058893103351,
+          "ci95_clipped": false,
+          "boot95_low": 0.9247032037729713,
+          "boot95_high": 0.9298097251585624
+        },
+        "f1": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.92656464564058,
+          "std": 0.004178805456536611,
+          "std_ddof": 1,
+          "min": 0.9205975093658312,
+          "max": 0.9327485139668935,
+          "ci95_low": 0.9235753082985387,
+          "ci95_high": 0.9295539829826214,
+          "ci95_clipped": false,
+          "boot95_low": 0.9240869378511212,
+          "boot95_high": 0.9290005146521649
+        },
+        "auc_roc": {
+          "n": 10,
+          "n_non_finite": 0,
+          "mean": 0.9990916869683039,
+          "std": 9.779715313279076e-05,
+          "std_ddof": 1,
+          "min": 0.9988791308882871,
+          "max": 0.999222583833732,
+          "ci95_low": 0.999021727099426,
+          "ci95_high": 0.9991616468371817,
+          "ci95_clipped": false,
+          "boot95_low": 0.9990302568786849,
+          "boot95_high": 0.9991449871805465
+        }
+      },
+      "trials": [
+        {
+          "seed": 0,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9269799967474386,
+            "f1": 0.9249155041734569,
+            "auc_roc": 0.9990336134543568
+          },
+          "training_time_s": 265.946253699949,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s0\\20261130_111515_155071"
+        },
+        {
+          "seed": 1,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9312083265571638,
+            "f1": 0.9294708060643865,
+            "auc_roc": 0.9990945601003739
+          },
+          "training_time_s": 289.59733419993427,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s1\\20261130_111941_836529"
+        },
+        {
+          "seed": 2,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9260042283298098,
+            "f1": 0.9258168514718914,
+            "auc_roc": 0.9990656631708971
+          },
+          "training_time_s": 298.5441320000682,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s2\\20261130_112433_267229"
+        },
+        {
+          "seed": 3,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9310456984875589,
+            "f1": 0.9291057260142116,
+            "auc_roc": 0.9990810031563778
+          },
+          "training_time_s": 295.49396150000393,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s3\\20261130_112931_761668"
+        },
+        {
+          "seed": 4,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9287689055130915,
+            "f1": 0.9260504184471469,
+            "auc_roc": 0.999222583833732
+          },
+          "training_time_s": 279.71086799993645,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s4\\20261130_113428_110282"
+        },
+        {
+          "seed": 5,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9266547406082289,
+            "f1": 0.9243265038924341,
+            "auc_roc": 0.9990527023868958
+          },
+          "training_time_s": 261.750508600031,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s5\\20261130_113908_656898"
+        },
+        {
+          "seed": 6,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9209627581720605,
+            "f1": 0.9208425644284683,
+            "auc_roc": 0.9988791308882871
+          },
+          "training_time_s": 243.2221881999867,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s6\\20261130_114331_027626"
+        },
+        {
+          "seed": 7,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9321840949747926,
+            "f1": 0.9327485139668935,
+            "auc_roc": 0.9991987955398051
+          },
+          "training_time_s": 675.2455136999488,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s7\\20261130_114734_710080"
+        },
+        {
+          "seed": 8,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.9307204423483493,
+            "f1": 0.9317720585810803,
+            "auc_roc": 0.9991672243885721
+          },
+          "training_time_s": 703.2859862999758,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s8\\20261130_115855_110167"
+        },
+        {
+          "seed": 9,
+          "status": "success",
+          "metrics": {
+            "accuracy": 0.919661733615222,
+            "f1": 0.9205975093658312,
+            "auc_roc": 0.9991215927637411
+          },
+          "training_time_s": 303.4077188000083,
+          "error": "",
+          "run_dir": "outputs\\models\\seedvar_flowers102_convnext_tiny_res160_s9\\20261130_121035_233601"
+        }
+      ],
+      "successful": 10,
+      "per_seed": {
+        "0": 0.9269799967474386,
+        "1": 0.9312083265571638,
+        "2": 0.9260042283298098,
+        "3": 0.9310456984875589,
+        "4": 0.9287689055130915,
+        "5": 0.9266547406082289,
+        "6": 0.9209627581720605,
+        "7": 0.9321840949747926,
+        "8": 0.9307204423483493,
+        "9": 0.919661733615222
+      }
+    }
+  },
+  "comparisons": [
+    {
+      "label_a": "baseline",
+      "label_b": "no_aug",
+      "metric": "accuracy",
+      "n_pairs": 10,
+      "mean_a": 0.9430801756383153,
+      "mean_b": 0.938477801268499,
+      "mean_difference": 0.00460237436981622,
+      "test": "paired_t",
+      "test_reason": "differences pass Shapiro-Wilk (p=0.196)",
+      "statistic": 6.0091983997488985,
+      "p_value": 0.0002002289168423529,
+      "effect_size": 1.9002753855045518,
+      "effect_label": "large",
+      "ci_low": 0.0028698148079628985,
+      "ci_high": 0.006334933931669543,
+      "min_achievable_p": 0.0,
+      "underpowered": false,
+      "n_tested": 10,
+      "significant": true,
+      "ci_method": "t",
+      "ci_estimate": 0.00460237436981622,
+      "ci_confidence": 0.95
+    },
+    {
+      "label_a": "baseline",
+      "label_b": "res160",
+      "metric": "accuracy",
+      "n_pairs": 10,
+      "mean_a": 0.9430801756383153,
+      "mean_b": 0.9274190925353716,
+      "mean_difference": 0.015661083102943573,
+      "test": "paired_t",
+      "test_reason": "differences pass Shapiro-Wilk (p=0.376)",
+      "statistic": 16.10451959582536,
+      "p_value": 6.07742180494035e-08,
+      "effect_size": 5.092696254562243,
+      "effect_label": "large",
+      "ci_low": 0.013461214233357088,
+      "ci_high": 0.01786095197253006,
+      "min_achievable_p": 0.0,
+      "underpowered": false,
+      "n_tested": 10,
+      "significant": true,
+      "ci_method": "t",
+      "ci_estimate": 0.015661083102943573,
+      "ci_confidence": 0.95
+    },
+    {
+      "label_a": "no_aug",
+      "label_b": "res160",
+      "metric": "accuracy",
+      "n_pairs": 10,
+      "mean_a": 0.938477801268499,
+      "mean_b": 0.9274190925353716,
+      "mean_difference": 0.011058708733127354,
+      "test": "paired_t",
+      "test_reason": "differences pass Shapiro-Wilk (p=0.929)",
+      "statistic": 8.72879551309827,
+      "p_value": 1.0958690975186757e-05,
+      "effect_size": 2.7602875051248645,
+      "effect_label": "large",
+      "ci_low": 0.008192730588215636,
+      "ci_high": 0.013924686878039072,
+      "min_achievable_p": 0.0,
+      "underpowered": false,
+      "n_tested": 10,
+      "significant": true,
+      "ci_method": "t",
+      "ci_estimate": 0.011058708733127354,
+      "ci_confidence": 0.95
+    }
+  ],
+  "best_by_mean": "baseline",
+  "ranked_by_mean": [
+    "baseline",
+    "no_aug",
+    "res160"
+  ],
+  "ranking_seeds": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9
+  ],
+  "significant_pairs": 3,
+  "skipped_variants": [],
+  "underpowered": false,
+  "power_note": "",
+  "non_finite_seeds": {},
+  "not_run": [],
+  "study": {
+    "dataset": "flowers102",
+    "architecture": "convnext_tiny",
+    "wall_time_s": 10986.7,
+    "visionforge_version": "0.23.0"
+  }
+}
