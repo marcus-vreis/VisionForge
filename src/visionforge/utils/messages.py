@@ -2125,6 +2125,61 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não foi possível apagar o dataset '{name}': {reason}.",
         "en": "The dataset '{name}' could not be deleted: {reason}.",
     },
+    # ── A person's own task files on a server (ADR-255) ──────────────────────
+    "user_task.off": {
+        "pt": "Este servidor não aceita tarefas próprias.",
+        "en": "This server does not take tasks of your own.",
+    },
+    "user_task.bad_name": {
+        "pt": (
+            "O nome '{name}' não serve: use letras minúsculas, números e _, "
+            "começando por letra, com até 40 caracteres."
+        ),
+        "en": (
+            "The name '{name}' cannot be used: lowercase letters, digits and _, "
+            "starting with a letter, up to 40 characters."
+        ),
+    },
+    "user_task.too_large": {
+        "pt": "O arquivo passa de {limit} KiB.",
+        "en": "The file is larger than {limit} KiB.",
+    },
+    "user_task.too_many": {
+        "pt": "Você já tem {limit} arquivos de tarefa. Apague um antes.",
+        "en": "You already keep {limit} task files. Delete one first.",
+    },
+    "user_task.index_too_large": {
+        "pt": "Os formulários das suas tarefas são grandes demais para guardar.",
+        "en": "The forms of your tasks are too large to keep.",
+    },
+    "user_task.not_found": {
+        "pt": "Você não tem um arquivo de tarefa chamado '{name}'.",
+        "en": "You keep no task file named '{name}'.",
+    },
+    "user_task.unknown": {
+        "pt": "Você não tem uma tarefa '{key}'.",
+        "en": "You have no task '{key}'.",
+    },
+    "user_task.import_failed": {
+        "pt": "{file} não pôde ser importado: {error}",
+        "en": "{file} could not be imported: {error}",
+    },
+    "user_task.no_task": {
+        "pt": "{file} não registra nenhuma tarefa (falta o @register_task).",
+        "en": "{file} registers no task (the @register_task is missing).",
+    },
+    "user_task.bad_answer": {
+        "pt": "A inspeção devolveu uma tarefa inválida ({detail}).",
+        "en": "The inspection returned an invalid task ({detail}).",
+    },
+    "user_task.inspect_failed": {
+        "pt": "O arquivo não pôde ser inspecionado: {error}",
+        "en": "The file could not be inspected: {error}",
+    },
+    "user_task.inspect_timeout": {
+        "pt": "A inspeção do arquivo não terminou em {seconds} s.",
+        "en": "Inspecting the file did not end in {seconds} s.",
+    },
     # ── A dataset sent as a .zip, in parts (ADR-246) ─────────────────────────
     "upload.not_found": {
         "pt": (

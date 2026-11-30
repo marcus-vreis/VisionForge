@@ -170,7 +170,10 @@ async def session(request: Request) -> dict[str, Any]:
         "dataset_dirs": [str(p) for p in scope.readable] if scope else [],
         # The routes that answer 404 here, as "METHOD /template": what the
         # screen hides (ADR-216). Empty on a local install, where all answer.
-        "closed": closed_routes() if mode.enabled else [],
+        "closed": closed_routes(mode.user_code) if mode.enabled else [],
+        # Whether a person may keep task files of their own here
+        # (``--allow-user-code``, ADR-255); null on a local install.
+        "user_code": mode.user_code if mode.enabled else None,
         # Classification sends its strategies inside the run, as ``block``:
         # the values this server refuses (ADR-216).
         "closed_blocks": closed_blocks() if mode.enabled else [],
@@ -326,6 +329,14 @@ def start_server(
                 "Server mode: each job's process starts through {} ({})",
                 wrapper[0],
                 WRAPPER_ENV,
+            )
+        if app.state.server_mode.user_code:
+            logger.warning(
+                "Server mode: people may bring task files of their own "
+                "(--allow-user-code). Their code is imported and run only in "
+                "a job's process, behind {}; what it can reach is what that "
+                "command lets it reach.",
+                wrapper[0] if wrapper else WRAPPER_ENV,
             )
         open_browser = False
     if token_cipher() is not None:

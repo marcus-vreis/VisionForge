@@ -55,7 +55,8 @@ def test_the_option_needs_server_mode_and_one_or_more() -> None:
 def test_every_heavy_route_is_one_that_answers_on_a_server() -> None:
     for key in HEAVY_ROUTES:
         assert key in ROUTE_CLASSES, key
-        assert answers(key), key
+        # A person's task file is inspected only where the operator allowed it.
+        assert answers(key, user_code=True), key
     assert heavy("POST /api/runs/{run_id}/gradcam")
     assert heavy("POST /api/dataset/download")
     # A training waits in the queue, and reading is light: neither counts.
