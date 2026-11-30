@@ -35,7 +35,7 @@ for dir in /bin /sbin /lib /lib32 /lib64 /opt/conda; do
 done
 for file in /etc/resolv.conf /etc/hosts /etc/nsswitch.conf /etc/passwd /etc/group \
   /etc/ld.so.cache /etc/ld.so.conf /etc/ld.so.conf.d /etc/ssl /etc/ca-certificates \
-  /etc/pki /etc/alternatives /etc/localtime /etc/OpenCL /etc/vulkan; do
+  /etc/pki /etc/alternatives /etc/localtime /etc/OpenCL /etc/vulkan /etc/fonts; do
   sandbox+=(--ro-bind-try "$file" "$file")
 done
 # The GPU: NVIDIA's device files, and the shared memory DataLoader workers use.

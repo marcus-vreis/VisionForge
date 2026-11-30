@@ -28,7 +28,7 @@ from fastapi import Header, HTTPException
 from loguru import logger
 
 from visionforge.gui.api.config_scope import take_reads
-from visionforge.gui.api.dataset_scope import current_scope
+from visionforge.gui.api.dataset_scope import DatasetScope, current_scope
 from visionforge.gui.api.execution import _LANES, _stop_point
 from visionforge.gui.api.gpu_health import cuda_context_broken
 from visionforge.gui.api.job_wrapper import JobFolders, job_folders
@@ -129,6 +129,24 @@ def _refuse_past_queue_limit() -> bool:
     return True
 
 
+def job_folders_for(profile: Profile | None, scope: DatasetScope | None) -> JobFolders:
+    """What a sandbox in front of the job's child may reach (ADR-254).
+
+    Every folder the person's job writes into, and the dataset folders this
+    request could read. A named profile's job writes under ``models`` and, for
+    a job of several models, under ``reports``, ``graphics`` and ``logs`` too.
+    """
+    write: tuple[Path, ...] = ()
+    if profile is not None:
+        outputs = profile.output_paths()
+        write = (
+            tuple(Path(folder).absolute() for folder in outputs.values())
+            if outputs
+            else (profile.models_dir.absolute(),)
+        )
+    return JobFolders(write=write, read=scope.readable if scope is not None else ())
+
+
 def _submit_job(
     run_id: str,
     label: str,
@@ -161,12 +179,7 @@ def _submit_job(
     lang = current_lang()
     scope = current_scope()
     reads = take_reads()
-    # What a sandbox in front of the job's child may reach (ADR-254): the
-    # person's runs, and the dataset folders this request could read.
-    folders = JobFolders(
-        write=(profile.models_dir.absolute(),) if profile is not None else (),
-        read=scope.readable if scope is not None else (),
-    )
+    folders = job_folders_for(profile, scope)
 
     async def start_in_lang() -> None:
         if lane == LOCAL_LANE:

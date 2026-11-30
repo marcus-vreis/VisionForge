@@ -13,6 +13,10 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- Modo servidor com `VISIONFORGE_JOB_WRAPPER`: o servidor passa ao sandbox todas as pastas em que o job grava (`models`, `graphics`, `logs` e `reports` do perfil), não só `models`. Antes, dentro do sandbox de exemplo, um K-fold, uma busca ou uma comparação de modelos terminava como concluído e o arquivo de resumo sumia junto com o sandbox. O script de exemplo também passa a enxergar `/etc/fonts` (ADR-254, emenda).
+
 ### Added
 
 - Modo servidor: `VISIONFORGE_JOB_WRAPPER` põe um comando do operador na frente do processo de cada job (um sandbox como o bubblewrap), e o servidor informa a ele as pastas daquele job; `deploy/server/job-sandbox-bwrap.sh` é um exemplo para Linux em que o job não enxerga a pasta de configuração nem as pastas das outras pessoas. Tarefas próprias e checkpoints enviados seguem desligados (ADR-254).

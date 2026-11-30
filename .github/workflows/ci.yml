@@ -239,6 +239,56 @@ jobs:
           path: selftest.json
           retention-days: 7
 
+  sandbox:
+    name: sandbox (bubblewrap, real training)
+    runs-on: ubuntu-latest
+    needs: main
+
+    # deploy/server/job-sandbox-bwrap.sh in front of a job's child (ADR-254):
+    # what the job reaches and does not, a stop through the sandbox, and a real
+    # classification and K-fold with torch from a read-only environment. The
+    # tests skip themselves where bubblewrap cannot make a sandbox, so the last
+    # step fails the job if that happened here.
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.13"
+
+      - uses: astral-sh/setup-uv@v10.3.3
+
+      - name: Install bubblewrap and allow it to make a sandbox
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          # Ubuntu 24.04 denies user namespaces to programs without an AppArmor
+          # profile; a server's operator installs one or lifts this the same way.
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install dependencies
+        run: |
+          uv venv
+          source .venv/bin/activate
+          uv pip install -e ".[dev]"
+          uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Run jobs inside the reference sandbox
+        run: |
+          source .venv/bin/activate
+          pytest tests/gui/test_job_sandbox_bwrap.py -m "slow or not slow" --no-cov -rs --junitxml=sandbox.xml
+
+      - name: Nothing was skipped
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          suite = ET.parse("sandbox.xml").getroot().find("testsuite")
+          tests, skipped = int(suite.get("tests")), int(suite.get("skipped"))
+          print(f"{tests} tests, {skipped} skipped")
+          raise SystemExit(0 if tests >= 4 and skipped == 0 else 1)
+          PY
+
   frontend:
     name: frontend
     runs-on: ubuntu-latest

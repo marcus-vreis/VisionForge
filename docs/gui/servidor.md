@@ -271,7 +271,7 @@ comando, em três variáveis, para que pastas aquele treino existe.
 | Variável | O que traz |
 | --- | --- |
 | `VISIONFORGE_JOB_WORKDIR` | A pasta temporária de trabalho do treino (leitura e escrita). |
-| `VISIONFORGE_JOB_WRITE` | A pasta de runs da pessoa, onde o treino grava. |
+| `VISIONFORGE_JOB_WRITE` | As pastas em que o job da pessoa grava: `models`, `graphics`, `logs` e `reports` do perfil dela. |
 | `VISIONFORGE_JOB_READ` | As pastas de datasets que a pessoa pode ler: a dela e as compartilhadas. |
 
 Nas duas últimas, várias pastas vêm separadas por `:` (no Windows, `;`).
@@ -301,12 +301,20 @@ derrubar o treino quando for encerrado; um sandbox do mesmo usuário, como o do
 exemplo, não tem esses dois problemas.
 
 *Verificado:* o script de exemplo no Ubuntu 24.04 (WSL2, bubblewrap 0.9.0),
-como root e como usuário sem privilégio, com um processo de sondagem no lugar
-do treino: a pasta de configuração e a pasta de outra pessoa não existiam lá
-dentro, os datasets e o sistema estavam só para leitura, e a pasta de runs e a
-de trabalho aceitaram escrita.
-*Não verificado:* um treino de verdade dentro do sandbox (o ambiente Python
-montado só para leitura, os caches de pesos, a GPU), Docker, macOS e `sudo -u`.
+como root e como usuário sem privilégio. A pasta de configuração e a pasta de
+outra pessoa não existiam lá dentro, os datasets e o sistema estavam só para
+leitura, e as pastas do perfil e a de trabalho aceitaram escrita. Uma
+classificação e um K-fold de verdade treinaram lá dentro na CPU, com o ambiente
+Python montado só para leitura, e deixaram o `run.json` e o resumo do K-fold no
+disco do servidor. Esses testes rodam na CI a cada mudança.
+*Não verificado:* a GPU dentro do sandbox, os caches de pesos (`--rw`) com
+pesos pré-treinados baixados lá dentro, um servidor Linux fora do WSL e da CI,
+Docker, macOS e `sudo -u`.
+
+No Ubuntu 24.04 o AppArmor nega namespaces de usuário a programas sem perfil,
+e o bubblewrap não consegue criar o sandbox. Instale um
+perfil do AppArmor para o `bwrap` ou rode
+`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 Decisão: ADR-254.
 
 ## Ações que rodam na hora

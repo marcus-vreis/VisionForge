@@ -269,6 +269,31 @@ def test_a_submitted_job_carries_the_persons_folders_to_its_start(
     assert told[1][WRITE_ENV] == told[1][READ_ENV] == ""
 
 
+def test_a_named_profiles_job_may_write_into_each_of_its_output_folders(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    root = Path("outputs") / "profiles" / "ana"
+    ana = Profile(slug="ana", name="Ana", models_dir=root / "models", root=root)
+    scope = DatasetScope(readable=(tmp_path / "shared",), owner="ana", own=tmp_path)
+
+    folders = submission.job_folders_for(ana, scope)
+
+    assert folders.write == tuple(
+        tmp_path / root / sub for sub in ("models", "graphics", "logs", "reports")
+    )
+    assert folders.read == (tmp_path / "shared",)
+
+
+def test_the_default_profile_writes_where_its_history_reads(tmp_path: Path) -> None:
+    default = Profile(slug="default", name="Default", models_dir=tmp_path / "models")
+
+    assert submission.job_folders_for(default, None) == JobFolders(
+        write=(tmp_path / "models",)
+    )
+    assert submission.job_folders_for(None, None) == JobFolders()
+
+
 def test_the_cli_refuses_a_server_whose_wrapper_is_not_there(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
