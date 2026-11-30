@@ -9,6 +9,7 @@ Usage:
     python research/seed_variance/run_study.py --pilot   # timing + determinism check
     python research/seed_variance/run_study.py           # the full grid (PROTOCOL.md)
     python research/seed_variance/run_study.py --only usk_full:resnet18
+    python research/seed_variance/run_study.py --datasets pets,flowers102
 """
 
 from __future__ import annotations
@@ -47,7 +48,21 @@ DATASETS: dict[str, dict[str, Any]] = {
         "num_classes": 3,
         "val_dir": "validation",
     },
+    # Added after the registered grid finished (PROTOCOL.md, Deviation 2);
+    # written by prepare_benchmarks.py.
+    "pets": {
+        "base_dir": ROOT / "datasets" / "Classification - oxford-pets",
+        "num_classes": 37,
+        "val_dir": "val",
+    },
+    "flowers102": {
+        "base_dir": ROOT / "datasets" / "Classification - flowers102",
+        "num_classes": 102,
+        "val_dir": "val",
+    },
 }
+# The grid the hypotheses were registered on; the rest is Deviation 2's extension.
+REGISTERED = ["usk_full", "usk_10pct", "beans"]
 # Two CNNs and a transformer (PROTOCOL.md): whether the seeds a comparison needs
 # differ between the families.
 ARCHITECTURES = ["resnet18", "convnext_tiny", "swin_t"]
@@ -102,10 +117,22 @@ def base_config(dataset: str, arch: str) -> dict[str, Any]:
     }
 
 
-def pairs(only: str | None) -> list[tuple[str, str]]:
+def chosen_datasets(names: str | None) -> list[str]:
+    """Every dataset, or the comma-separated ones of ``--datasets`` in grid order."""
+    if names is None:
+        return list(DATASETS)
+    asked = [name.strip() for name in names.split(",") if name.strip()]
+    unknown = [name for name in asked if name not in DATASETS]
+    if unknown or not asked:
+        raise SystemExit(f"Unknown datasets {unknown!r}; known: {list(DATASETS)}.")
+    return [name for name in DATASETS if name in asked]
+
+
+def pairs(only: str | None, datasets: list[str] | None = None) -> list[tuple[str, str]]:
     everything = [(d, a) for d in DATASETS for a in ARCHITECTURES]
     if only is None:
-        return everything
+        chosen = DATASETS if datasets is None else datasets
+        return [pair for pair in everything if pair[0] in chosen]
     dataset, arch = only.split(":")
     if (dataset, arch) not in everything:
         raise SystemExit(f"Unknown pair {only!r}.")
@@ -133,16 +160,23 @@ def check() -> int:
     return len(missing)
 
 
-def pilot() -> None:
+def pilot_path(datasets: list[str]) -> Path:
+    """``pilot.json`` for the registered grid's pilot; a file of its own otherwise."""
+    if datasets == REGISTERED:
+        return RESULTS / "pilot.json"
+    return RESULTS / f"pilot__{'_'.join(datasets)}.json"
+
+
+def pilot(datasets: list[str]) -> None:
     """Seed 0 twice for resnet18 (must match: deterministic), once each for the others.
 
-    Writes ``results/pilot.json`` with the wall time of each run, which is what
-    the full grid's duration is estimated from.
+    Writes the wall time of each run to ``pilot_path(datasets)``, which is what
+    the grid's duration is estimated from.
     """
     RESULTS.mkdir(parents=True, exist_ok=True)
     rows: list[dict[str, Any]] = []
     runner = ClassificationRunner()
-    for dataset in DATASETS:
+    for dataset in datasets:
         for arch, repeats in (("resnet18", 2), ("convnext_tiny", 1), ("swin_t", 1)):
             for _ in range(repeats):
                 started = time.time()
@@ -160,7 +194,7 @@ def pilot() -> None:
                     }
                 )
                 print(rows[-1])
-    (RESULTS / "pilot.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    pilot_path(datasets).write_text(json.dumps(rows, indent=2), encoding="utf-8")
 
 
 def run_pair(dataset: str, arch: str) -> Path:
@@ -195,14 +229,16 @@ def main() -> None:
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--pilot", action="store_true")
     parser.add_argument("--only", help="dataset:architecture, e.g. usk_full:resnet18")
+    parser.add_argument("--datasets", help="comma-separated, e.g. pets,flowers102")
     args = parser.parse_args()
+    datasets = chosen_datasets(args.datasets)
 
     if args.check:
         raise SystemExit(check())
     if args.pilot:
-        pilot()
+        pilot(datasets)
         return
-    for dataset, arch in pairs(args.only):
+    for dataset, arch in pairs(args.only, datasets):
         run_pair(dataset, arch)
 
 
