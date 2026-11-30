@@ -869,6 +869,138 @@ Limite que o operador precisa conhecer: os trabalhos do Laboratório rodam na
 hora, fora da fila, um por pessoa e por tipo. O que elas gravam conta na cota
 de disco, quando o servidor tem uma (veja "Cota de disco").
 
+## Operar o servidor
+
+Esta seção é para quem opera a máquina: o que guardar num backup, o que cresce
+com o tempo e os três comandos que listam, copiam e apagam os dados de uma
+pessoa (ADR-257). Ela descreve o que o código faz; não é uma garantia de
+conformidade com a LGPD ou outra lei.
+
+### Onde ficam os dados
+
+Tudo de uma pessoa está em quatro lugares. Os dois primeiros ficam na pasta
+`outputs/` do diretório em que você roda `visionforge gui --server`; os outros
+dois, na pasta de configuração do usuário do sistema que roda o servidor
+(`VISIONFORGE_HOME`, ou `~/.visionforge` sem a variável).
+
+| Onde | O que guarda |
+| --- | --- |
+| `outputs/profiles/<conta>/` | runs (modelos, gráficos, logs, relatórios), os datasets da pessoa, os envios de `.zip` em andamento (`uploads/`), as marcas de "Apagar depois do próximo treino" (`delete_after_run/`) e o `profile.json` com o nome |
+| `outputs/wandb/<conta>/` | a pasta local dos treinos mandados ao Weights & Biases |
+| `<config>/<serviço>-tokens/<hash>` | um arquivo por token salvo (Hub, W&B, Comet, Zenodo, GitHub), com nome derivado da conta e do caminho absoluto de `outputs/profiles` |
+| `<config>/colab/<conta>/` | o login do Colab, só numa instalação local (o Colab fica desligado no servidor) |
+
+### Backup
+
+Um backup completo é a pasta `outputs/` inteira mais a pasta de configuração.
+Restaure as duas no mesmo caminho absoluto: o nome do arquivo de cada token
+depende do caminho de `outputs/profiles`, e o servidor não acha um token
+restaurado em outro lugar.
+
+Com `VISIONFORGE_TOKEN_KEY` (ADR-253) os tokens do backup estão cifrados. Sem a
+chave, essa cópia não serve para nada: guarde a chave à parte, fora do backup
+da pasta de configuração, ou conte com cada pessoa colando o token de novo.
+Sem a variável, os tokens do backup estão em texto puro; proteja o backup como
+protegeria as senhas.
+
+### O que cresce, e o que limita
+
+Nada é apagado por tempo. O VisionForge não tem rotina que limpe runs,
+datasets ou contas antigas; o disco só diminui quando alguém apaga.
+
+- **Runs e datasets** crescem a cada treino, download, envio e operação do
+  Laboratório. `--quota-gb` limita o que cada pessoa começa a gravar (veja
+  "Cota de disco"); sem ele, não há limite.
+- **Envios de `.zip`** ficam em `uploads/` enquanto duram. Um envio parado por
+  24 horas só é apagado quando a mesma pessoa começa outro; a marca "Apagar
+  depois do próximo treino" apaga o dataset quando o treino que o usa termina
+  (ADR-249). Nos dois casos quem dispara é uma ação da pessoa, não um relógio.
+- **O log do servidor** (`outputs/logs/visionforge.log`) troca de arquivo a
+  cada 10 MB, e os arquivos antigos com mais de 7 dias são removidos.
+
+### Os comandos
+
+Rode os comandos no mesmo diretório e com o mesmo `VISIONFORGE_HOME` do
+servidor. Eles leem só o disco e não usam GPU.
+
+**Quem está no servidor e quanto ocupa:**
+
+```bash
+visionforge server people
+visionforge server people --json
+```
+
+Uma linha por pessoa: o login (quando o nome salvo ainda é o login com que ela
+entrou; quem renomeou o perfil aparece pelo nome), a pasta, o espaço em disco
+(a mesma medida da cota), o número de runs, o número de datasets e a última
+atividade (o `run.json` ou o `profile.json` mais recente). O perfil padrão da
+instalação local não aparece. Com `--json`, os bytes vêm em `size_bytes` e a
+data em ISO 8601.
+
+**Uma cópia de tudo da pessoa:**
+
+```bash
+visionforge server export ana@lab.org --to ana.zip
+```
+
+A pessoa pode ser indicada pelo login ou pela pasta que `people` mostra. O
+`.zip` traz a pasta do perfil em `profile/`, a pasta do W&B em `wandb/` e um
+`manifest.json` com a pasta, o nome, o login, a data, a versão do VisionForge,
+as contagens, os serviços que tinham token salvo (`tokens_saved`) e os links
+que foram pulados. **Os tokens não vão no `.zip`**, nem cifrados. Um arquivo
+que já existe nunca é sobrescrito, e o `.zip` não pode ficar dentro da pasta
+da própria pessoa. A cópia não precisa do servidor parado, mas um treino que
+estiver gravando nessa hora pode sair pela metade.
+
+**Apagar a pessoa:**
+
+```bash
+visionforge server remove ana@lab.org
+visionforge server remove ana@lab.org --yes --server-stopped
+```
+
+Sem `--yes` o comando lista o que seria apagado (caminho, arquivos e tamanho
+de cada item), não apaga nada e sai com código 1. Com `--yes` ele apaga os
+tokens, o login do Colab, a pasta do W&B e a pasta do perfil, com os envios em
+andamento dentro dela.
+
+**Pare o servidor antes.** A fila do servidor fica só na memória dele: com o
+servidor rodando, nada no disco diz se a pessoa tem um treino esperando ou
+rodando, e apagar a pasta de um treino em curso o quebra. Por isso `--yes` só
+apaga junto com `--server-stopped`, que é a sua confirmação de que o servidor
+está parado; o comando não tem como conferir isso.
+
+O perfil padrão (`default`) nunca é apagado nem exportado. Um nome com `..`,
+barra ou que não seja uma pessoa do servidor é recusado (código 2), e uma
+pasta de perfil que seja um link também. Um link dentro do perfil nunca é
+seguido: a cópia não leva o que ele aponta, e a remoção apaga o link sem
+tocar no destino.
+
+Se a pessoa entrar de novo depois, o servidor cria uma pasta nova e vazia
+para ela, com o mesmo nome.
+
+### Um pedido de dados ou de exclusão
+
+| A pessoa pede | O que você roda |
+| --- | --- |
+| saber se o servidor tem dados dela e quanto | `visionforge server people` |
+| uma cópia dos dados dela | `visionforge server export <login> --to <arquivo>.zip` |
+| que os dados dela sejam apagados | pare o servidor e rode `visionforge server remove <login> --yes --server-stopped` |
+
+O que os comandos **não** alcançam, e fica com você:
+
+- cópias em backups já feitos;
+- o log do servidor em `outputs/logs/`, que pode citar a pasta da pessoa até
+  ser removido pela rotação;
+- linhas que um perfil trazido de uma instalação local tenha deixado em
+  `outputs/mlflow/mlflow.db` (o MLflow fica desligado no servidor);
+- o que a pessoa publicou no Hugging Face Hub, no Zenodo, no GitHub, no W&B ou
+  no Comet: isso está na conta dela nesses serviços;
+- o que o proxy de login guarda sobre ela.
+
+*Não verificado:* os comandos num servidor Linux de verdade; os testes rodaram
+no Windows.
+
 ## Perguntas comuns
 
 **Os runs antigos do perfil "default" aparecem?** Não. No modo servidor
