@@ -35,7 +35,11 @@ from visionforge.gui.api.schemas import (
     RunResponse,
     SweepRequest,
 )
-from visionforge.gui.api.user_task_child import run_user_strategy
+from visionforge.gui.api.user_task_child import (
+    MAX_OVERRIDE_KEYS,
+    MAX_TEXT_CHARS,
+    run_user_strategy,
+)
 from visionforge.gui.api.user_task_runs import (
     OWN_RUNS,
     inside_folder,
@@ -60,11 +64,11 @@ MAX_OWN_STRATEGY_UNITS = 100
 MAX_REPORT_BYTES = 4 * 1024 * 1024
 
 _Name = Annotated[str, Field(max_length=200)]
-_Text = Annotated[str, Field(max_length=4000)]
+_Text = Annotated[str, Field(max_length=MAX_TEXT_CHARS)]
 _Metrics = Annotated[dict[_Name, float | None], Field(max_length=256)]
 _Stats = Annotated[dict[_Name, bool | int | float | None], Field(max_length=64)]
 _Aggregates = Annotated[dict[_Name, _Stats], Field(max_length=256)]
-_Overrides = Annotated[dict[_Name, JsonValue], Field(max_length=64)]
+_Overrides = Annotated[dict[_Name, JsonValue], Field(max_length=MAX_OVERRIDE_KEYS)]
 _Seeds = Annotated[list[int], Field(max_length=MAX_OWN_STRATEGY_UNITS)]
 _Direction = Literal["higher", "lower"]
 
@@ -257,9 +261,18 @@ def _check_sweep(req: SweepRequest, task: StoredTask) -> None:
 
     Raises:
         HTTPException: 422 for a path under ``output``, a task that owns its
-            loop (no validation split to rank on, ADR-131), or too many trials.
+            loop (no validation split to rank on, ADR-131), too many axes for a report row, or too many trials.
     """
     _refuse_output(req.search_space, "profile.where_sweep")
+    if len(req.search_space) > MAX_OVERRIDE_KEYS:
+        raise HTTPException(
+            422,
+            tr(
+                "user_task.too_many_axes",
+                axes=len(req.search_space),
+                limit=MAX_OVERRIDE_KEYS,
+            ),
+        )
     if task.owns_loop:
         raise HTTPException(
             422, tr("sweep.level2_selection_unavailable", task=task.key)

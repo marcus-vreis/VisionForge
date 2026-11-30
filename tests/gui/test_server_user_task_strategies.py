@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -34,7 +35,12 @@ from visionforge.gui.api.schemas import (
     ReplicatesRequest,
     SweepRequest,
 )
-from visionforge.gui.api.user_task_child import run_user_strategy
+from visionforge.gui.api.user_task_child import (
+    MAX_OVERRIDE_KEYS,
+    MAX_TEXT_CHARS,
+    bounded_report,
+    run_user_strategy,
+)
 from visionforge.gui.api.user_task_runs import OWN_RUNS
 from visionforge.gui.api.user_task_store import StoredTask
 from visionforge.gui.api.user_task_strategies import (
@@ -187,6 +193,79 @@ def test_a_config_the_task_refuses_fails_the_run_naming_the_field(
     assert "n_samples" in status["error"]
 
 
+def _failing_on_seed_2(source: str, raising: str) -> str:
+    """The scaffold's task with ``raising`` run first in the model of seed 2."""
+    hook = "        # TODO: your architecture here.\n"
+    assert hook in source
+    guard = f"        if cfg.training.seed == 2:\n            {raising}\n"
+    return source.replace(hook, hook + guard)
+
+
+def test_a_unit_failing_with_a_long_message_keeps_the_report_honest(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    _send(client, _failing_on_seed_2(source, 'raise ValueError("x" * 6000)'))
+
+    report = _result(
+        client,
+        _submit(client, "replicates", {"config": _base(tmp_path), "seeds": [1, 2]}),
+    )
+
+    failed = next(t for t in report["trials"] if t["status"] != "success")
+    assert failed["seed"] == 2
+    assert len(failed["error"]) == MAX_TEXT_CHARS
+    assert failed["error"].endswith("…")
+    assert "x" * 100 in failed["error"]
+
+
+def test_a_sweeps_long_error_is_cut_too(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    _send(client, _failing_on_seed_2(source, 'raise ValueError("y" * 6000)'))
+    body = {
+        "config": _base(tmp_path),
+        "search_space": {"training.seed": [1, 2]},
+    }
+
+    report = _result(client, _submit(client, "sweep", body))
+
+    errors = [t["error"] for t in report["trials"] if t["error"]]
+    assert [len(e) for e in errors] == [MAX_TEXT_CHARS]
+
+
+def test_a_non_finite_metric_is_reported_as_null_through_the_result_route(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    hook = '        return {"mae": sum(errors) / max(len(errors), 1)}\n'
+    assert hook in source
+    # Not the primary metric, which the engine refuses as non-finite (ADR-061).
+    aux = '        return {"mae": sum(errors) / max(len(errors), 1), "aux": float("nan")}\n'
+    _send(client, source.replace(hook, aux))
+
+    report = _result(
+        client,
+        _submit(client, "replicates", {"config": _base(tmp_path), "seeds": [1, 2]}),
+    )
+
+    assert [t["metrics"]["aux"] for t in report["trials"]] == [None, None]
+    assert all(t["metrics"]["mae"] is not None for t in report["trials"])
+
+
+def test_the_child_cuts_every_error_and_blanks_every_non_finite_number() -> None:
+    cut = bounded_report(
+        {
+            "trials": [{"error": "e" * 9000, "metrics": {"m": math.nan}}],
+            "variants": {"a": {"trials": [{"error": "ok", "t": math.inf}]}},
+            "alpha": 0.05,
+        }
+    )
+
+    assert len(cut["trials"][0]["error"]) == MAX_TEXT_CHARS
+    assert cut["trials"][0]["metrics"] == {"m": None}
+    assert cut["variants"]["a"]["trials"][0] == {"error": "ok", "t": None}
+    assert cut["alpha"] == 0.05
+
+
 # ── refused before any child starts ──────────────────────────────────────────
 
 
@@ -235,11 +314,45 @@ def test_what_the_server_can_tell_without_the_code_is_refused_up_front(
     assert not list(execution._LANES.jobs())
 
 
+def test_a_sweep_over_more_axes_than_a_row_can_name_is_refused_up_front(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    _send(client, source)
+    axes = {f"a.b{i}": [1] for i in range(MAX_OVERRIDE_KEYS + 1)}
+    wide = tr("user_task.too_many_axes", axes=len(axes), limit=MAX_OVERRIDE_KEYS)
+
+    assert (
+        _refused(client, "sweep", {"config": _base(tmp_path), "search_space": axes})
+        == wide
+    )
+    random = {"config": _base(tmp_path), "mode": "random", "search_space": axes}
+    assert _refused(client, "sweep", random) == wide
+    assert not list(execution._LANES.jobs())
+
+
+def test_a_relative_dataset_folder_is_refused_for_every_strategy(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    _send(client, source)
+    config = _base(tmp_path)
+    config["data"]["base_dir"] = "datasets"
+    bodies: dict[str, dict[str, Any]] = {
+        "sweep": {"search_space": {"training.learning_rate": [0.1]}},
+        "replicates": {"seeds": [1, 2]},
+        "replicated-comparison": {"variants": {"a": {}, "b": {}}, "seeds": [1, 2]},
+    }
+
+    for strategy, body in bodies.items():
+        detail = _refused(client, strategy, {"config": config, **body})
+        assert detail == tr("user_task.relative_base_dir")
+    assert not list(execution._LANES.jobs())
+
+
 def test_a_task_somebody_else_has_is_not_found_for_any_strategy(
     client: TestClient, tmp_path: Path, source: str
 ) -> None:
     _send(client, source)
-    bodies = {
+    bodies: dict[str, dict[str, Any]] = {
         "sweep": {"config": {}, "search_space": {"a": [1]}},
         "replicates": {"config": {}},
         "replicated-comparison": {"config": {}, "variants": {"a": {}, "b": {}}},

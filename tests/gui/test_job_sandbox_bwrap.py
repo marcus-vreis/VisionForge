@@ -451,3 +451,124 @@ def test_a_persons_tasks_replicates_run_whole_inside_the_sandbox(
     assert any(Path(report["report_dir"]).iterdir())
     # The runs of the built-in tasks were not there for it to write into.
     assert list(trusted.iterdir()) == []
+
+
+def _run_strategy_inside(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    strategy: str,
+    req: Any,
+    run_id: str,
+) -> tuple[Path, execution.JobState]:
+    """Run ``req`` of the scaffold's task through the sandbox; the root and the job."""
+    from visionforge.gui.api.user_task_routes import inspect
+    from visionforge.gui.api.user_task_runs import own_code_config, own_code_folders
+    from visionforge.gui.api.user_task_store import write_source
+    from visionforge.gui.api.user_task_strategies import execute_user_strategy
+    from visionforge.tasks.scaffold import scaffold_task
+
+    monkeypatch.setattr(execution, "_JOB_STATES", {})
+    monkeypatch.setattr(execution, "_latest_run_id", None)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    root = tmp_path / "profiles" / "ana"
+    datasets = root / "datasets"
+    datasets.mkdir(parents=True)
+    (root / "models" / "classification").mkdir(parents=True)
+    scaffold = scaffold_task("leafdemo", directory=tmp_path / "scaffold")
+    write_source(root, "leafdemo", scaffold.read_text(encoding="utf-8"))
+    (task,), errors = asyncio.run(inspect(root))
+    assert errors == {}
+    req.config = {
+        "name": "demo",
+        "data": {"base_dir": str(datasets), "num_workers": 0},
+        "training": {"epochs": 2, "batch_size": 16},
+        "device": {"kind": "cpu"},
+        "n_samples": 32,
+    }
+    request = req.model_dump(exclude={"config"})
+    request["metric"] = req.metric or task.primary_metric
+    scope = DatasetScope(readable=(datasets,), owner="ana", own=datasets)
+    state = _begin(run_id)
+
+    async def scenario() -> None:
+        with job_folders(own_code_folders(root, scope)):
+            await asyncio.wait_for(
+                execute_user_strategy(
+                    root,
+                    task,
+                    strategy,  # type: ignore[arg-type]
+                    own_code_config(root, req.config),
+                    request,
+                    run_id,
+                ),
+                900,
+            )
+
+    asyncio.run(scenario())
+    return root, state
+
+
+def _assert_written_in_own_folders(
+    root: Path, state: execution.JobState, run_dirs: list[Path]
+) -> None:
+    """The job completed and wrote only the person's own-code runs and reports."""
+    from visionforge.gui.api.user_task_runs import OWN_RUNS
+
+    assert state.run["status"] == "completed", state.run["error"]
+    own_runs = root / "models" / OWN_RUNS
+    for run_dir in run_dirs:
+        assert run_dir.is_relative_to(own_runs)
+        assert (run_dir / "run.json").is_file()
+    reports = Path(state.run["report"]["report_dir"])
+    assert reports.is_relative_to(root / OWN_RUNS / "reports")
+    assert any(reports.iterdir())
+    # The runs of the built-in tasks were not there for it to write into.
+    assert list((root / "models" / "classification").iterdir()) == []
+
+
+@pytest.mark.slow
+def test_a_persons_tasks_sweep_runs_whole_inside_the_sandbox(
+    sandbox: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-255: a two-point grid, its ranking and its summary, all written in there."""
+    from visionforge.gui.api.schemas import SweepRequest
+
+    req = SweepRequest(
+        config={}, search_space={"training.learning_rate": [0.01, 0.001]}
+    )
+
+    root, state = _run_strategy_inside(
+        tmp_path, monkeypatch, "sweep", req, "own_sweep_1"
+    )
+
+    report = state.run["report"]
+    assert report["total_trials"] == report["planned_trials"] == 2
+    assert report["best_trial"] is not None
+    _assert_written_in_own_folders(
+        root, state, [Path(row["run_dir"]) for row in report["trials"]]
+    )
+
+
+@pytest.mark.slow
+def test_a_persons_tasks_replicated_comparison_runs_whole_inside_the_sandbox(
+    sandbox: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-255: two variants over two seeds, paired and summarised in there."""
+    from visionforge.gui.api.schemas import ReplicatedComparisonRequest
+
+    req = ReplicatedComparisonRequest(
+        config={},
+        variants={"base": {}, "slow": {"training.learning_rate": 0.0001}},
+        seeds=[1, 2],
+    )
+
+    root, state = _run_strategy_inside(
+        tmp_path, monkeypatch, "replicated-comparison", req, "own_cmp_1"
+    )
+
+    report = state.run["report"]
+    assert set(report["variants"]) == {"base", "slow"}
+    assert len(report["comparisons"]) == 1
+    rows = [t for v in report["variants"].values() for t in v["trials"]]
+    assert len(rows) == 4
+    _assert_written_in_own_folders(root, state, [Path(t["run_dir"]) for t in rows])

@@ -30,6 +30,7 @@ from visionforge.gui.api.user_task_runs import (
     checked_report,
     inside_folder,
     is_own_code_run,
+    own_code_config,
     own_code_folders,
     own_code_outputs,
     run_label,
@@ -216,6 +217,47 @@ def test_a_config_the_task_refuses_fails_the_run_with_the_fields_name(
     status = _status(client, run_id, ANA)
     assert status["status"] == "failed"
     assert "n_samples" in status["error"]
+
+
+def test_a_relative_dataset_folder_is_refused_before_anything_is_queued(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    _send(client, source)
+    config = _config(tmp_path, ANA)
+
+    for relative in ("datasets", "./datasets", "~/datasets"):
+        config["data"]["base_dir"] = relative
+        answer = client.post(f"/api/custom/{KEY}/run", json=config, headers=ANA)
+        assert answer.status_code == 422
+        assert answer.json()["detail"] == tr("user_task.relative_base_dir")
+    assert not list(execution._LANES.jobs())
+
+
+def test_a_config_without_a_dataset_folder_is_not_refused_for_it(
+    tmp_path: Path,
+) -> None:
+    configs: list[dict[str, Any]] = [
+        {},
+        {"data": {}},
+        {"data": {"base_dir": ""}},
+        {"data": "x"},
+    ]
+    for config in configs:
+        assert own_code_config(tmp_path, config)["output"]["models_dir"]
+
+
+def test_a_non_finite_metric_of_a_simple_run_reaches_the_result_route(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    hook = '        return {"mae": sum(errors) / max(len(errors), 1)}\n'
+    nan = '        return {"mae": 0.5, "aux": float("nan")}\n'
+    _send(client, source.replace(hook, nan))
+
+    run_id = _train(client, _config(tmp_path, ANA), ANA)
+
+    answer = client.get(f"/api/experiment/result/{run_id}", headers=ANA)
+    assert answer.status_code == 200, answer.text
+    assert answer.json()["report"]["metrics"]["aux"] is None
 
 
 def test_a_task_somebody_else_has_is_not_found(
