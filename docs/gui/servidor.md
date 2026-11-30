@@ -327,6 +327,10 @@ tarefa ganha uma aba, o formulário dela carrega e **Treinar** roda um treino
 simples. Sweep, réplicas, comparação replicada, ocultar a aba e a aba Código
 ainda não valem para uma tarefa própria num servidor.
 
+Em **Minhas tarefas** cada tarefa aparece sob o arquivo que a registra. No
+formulário de uma tarefa própria, o campo `data.base_dir` já começa na sua
+pasta de datasets quando a tarefa não define um padrão; troque se quiser.
+
 O que você, operador, precisa saber antes de ligar:
 
 - **Exige o sandbox.** O servidor recusa iniciar com `--allow-user-code` sem

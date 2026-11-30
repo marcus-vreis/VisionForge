@@ -70,11 +70,17 @@ class SourceBody(BaseModel):
     source: str = Field(min_length=1, max_length=MAX_SOURCE_BYTES)
 
 
+class OwnTaskDescriptor(TaskDescriptor):
+    """A task of the person's index and the file (``<name>.py``) that registers it."""
+
+    source: str
+
+
 class UserTasksResponse(BaseModel):
     """The task files a person keeps on the server and the tasks they register."""
 
     sources: list[str]
-    tasks: list[TaskDescriptor]
+    tasks: list[OwnTaskDescriptor]
 
 
 def own_root(request: Request) -> Path | None:
@@ -107,7 +113,11 @@ def descriptor(task: StoredTask) -> TaskDescriptor:
 
 def _listing(root: Path) -> UserTasksResponse:
     return UserTasksResponse(
-        sources=sources(root), tasks=[descriptor(t) for t in read_index(root)]
+        sources=sources(root),
+        tasks=[
+            OwnTaskDescriptor(**descriptor(t).model_dump(), source=t.source)
+            for t in read_index(root)
+        ],
     )
 
 
@@ -250,6 +260,7 @@ async def delete_source(name: str, request: Request) -> UserTasksResponse:
 
 __all__ = [
     "INSPECT_TIMEOUT_S",
+    "OwnTaskDescriptor",
     "SourceBody",
     "UserTasksResponse",
     "descriptor",

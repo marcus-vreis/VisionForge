@@ -3,11 +3,16 @@ import { useEffect, useState } from "react";
 import { fetchCustomSchema } from "../api/client";
 import { useT } from "../i18n/useT";
 import {
-  buildCustomForm,
   metricOptions,
+  seedCustomForm,
   type CustomTaskDefinition,
 } from "../lib/custom-tasks";
-import { customStrategyOpen, openCustomStrategies, useSession } from "../lib/session";
+import {
+  customStrategyOpen,
+  openCustomStrategies,
+  ownDatasetsDir,
+  useSession,
+} from "../lib/session";
 import { exportConfigToYaml } from "../lib/yaml-config";
 import { suggestCustomTaskName } from "../lib/experiment-name";
 import { resolveSchema, visibleChildren } from "../lib/schema-form";
@@ -109,6 +114,7 @@ export function CustomTaskPanel({
   onImportApplied,
 }: CustomTaskPanelProps) {
   const t = useT();
+  const ownDir = ownDatasetsDir(useSession());
   const [schema, setSchema] = useState<JsonSchema | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -130,7 +136,7 @@ export function CustomTaskPanel({
         // Only seed defaults when the form is still empty, so a tab switch
         // back does not discard what the researcher typed.
         setFormData(
-          Object.keys(formData).length > 0 ? formData : buildCustomForm(s),
+          Object.keys(formData).length > 0 ? formData : seedCustomForm(s, ownDir),
         );
       })
       .catch((e: unknown) => {
@@ -139,8 +145,9 @@ export function CustomTaskPanel({
     return () => {
       cancelled = true;
     };
-    // formData is intentionally out of the dep list: it changes on every
-    // keystroke and would refetch the schema each time.
+    // formData and ownDir stay out of the dep list: the first changes on every
+    // keystroke and would refetch the schema each time; the second is fixed by
+    // the session read at page load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.key, setFormData]);
 
@@ -237,7 +244,8 @@ export function CustomTaskSteps({
   const strategyLabel = strategies.find((s) => s.value === strategy)?.label ?? "";
   const metrics = metricOptions(task);
   const name = typeof formData.name === "string" ? formData.name : "";
-  const defaults = buildCustomForm(schema);
+  // The prefilled folder is the starting point, not a change the person made.
+  const defaults = seedCustomForm(schema, ownDatasetsDir(session));
 
   const defs = schema.$defs ?? {};
   // Which top-level fields each step gets; a step with none is not shown.

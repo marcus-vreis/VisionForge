@@ -6,11 +6,23 @@ import {
   sendTaskFile,
   taskFileProblem,
   taskFileStem,
+  tasksOf,
   type TaskFileLike,
 } from "./own-task-files";
 
+const TWIN = {
+  key: "",
+  label: "Gêmea",
+  accent: "#fff",
+  description: "",
+  custom: true,
+  metrics: {},
+  primary_metric: "acc",
+  source: "",
+};
+
 const LISTING: CustomSources = {
-  sources: ["meu_modelo"],
+  sources: ["meu_modelo", "outra", "vazia"],
   tasks: [
     {
       key: "meu_modelo",
@@ -20,7 +32,9 @@ const LISTING: CustomSources = {
       custom: true,
       metrics: {},
       primary_metric: "acc",
+      source: "meu_modelo.py",
     },
+    { ...TWIN, key: "gemea", source: "outra.py" },
   ],
 };
 
@@ -81,5 +95,16 @@ describe("sending a task file", () => {
       throw new Error("offline");
     });
     expect(out).toEqual({ kind: "failed", detail: "offline" });
+  });
+});
+
+describe("tasksOf", () => {
+  it("returns only the tasks the named file registers", () => {
+    expect(tasksOf(LISTING, "meu_modelo").map((t) => t.key)).toEqual(["meu_modelo"]);
+    expect(tasksOf(LISTING, "outra").map((t) => t.key)).toEqual(["gemea"]);
+  });
+
+  it("returns none for a file that registers nothing", () => {
+    expect(tasksOf(LISTING, "vazia")).toEqual([]);
   });
 });

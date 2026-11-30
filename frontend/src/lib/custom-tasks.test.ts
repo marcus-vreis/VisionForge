@@ -8,6 +8,7 @@ import {
   descriptorToDefinition,
   isCustomTask,
   mergeTasks,
+  seedCustomForm,
   metricOptions,
   type TaskDescriptor,
 } from "./custom-tasks";
@@ -151,5 +152,55 @@ describe("metricOptions", () => {
       { value: "score", label: "score ↑" },
       { value: "rmse", label: "rmse ↓" },
     ]);
+  });
+});
+
+describe("seedCustomForm", () => {
+  const schemaWith = (baseDir: JsonSchema | null): JsonSchema => ({
+    type: "object",
+    properties: { data: { $ref: "#/$defs/Data" }, alpha: { type: "number", default: 1 } },
+    $defs: {
+      Data: {
+        type: "object",
+        properties: baseDir ? { base_dir: baseDir } : { size: { type: "integer", default: 8 } },
+      },
+    },
+  });
+  const OWN = "C:/perfis/ana/datasets";
+
+  it("fills an empty base_dir with the person's folder", () => {
+    const form = seedCustomForm(schemaWith({ type: "string", default: "" }), OWN);
+    expect(form).toEqual({ data: { base_dir: OWN }, alpha: 1 });
+  });
+
+  it("fills a nullable base_dir with no default", () => {
+    const form = seedCustomForm(
+      schemaWith({ anyOf: [{ type: "string" }, { type: "null" }], default: null }),
+      OWN,
+    );
+    expect((form.data as { base_dir: string }).base_dir).toBe(OWN);
+  });
+
+  it("keeps the default the task declares", () => {
+    const schema = schemaWith({ type: "string", default: "datasets/meu" });
+    expect(seedCustomForm(schema, OWN)).toEqual(buildCustomForm(schema));
+  });
+
+  it("changes nothing without a folder (local install)", () => {
+    const schema = schemaWith({ type: "string", default: "" });
+    expect(seedCustomForm(schema, null)).toEqual(buildCustomForm(schema));
+  });
+
+  it("adds no field a Config does not have", () => {
+    const schema = schemaWith(null);
+    expect(seedCustomForm(schema, OWN)).toEqual(buildCustomForm(schema));
+  });
+
+  it("changes nothing when the Config has no data block", () => {
+    const schema: JsonSchema = {
+      type: "object",
+      properties: { alpha: { type: "number", default: 1 } },
+    };
+    expect(seedCustomForm(schema, OWN)).toEqual({ alpha: 1 });
   });
 });

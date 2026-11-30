@@ -446,7 +446,8 @@ export async function fetchTasks(): Promise<{ tasks: TaskDescriptor[] }> {
  *  (ADR-255). `sources` are file names without `.py`. */
 export interface CustomSources {
   sources: string[];
-  tasks: TaskDescriptor[];
+  /** Each task carries the file that registers it, as `<name>.py`. */
+  tasks: (TaskDescriptor & { source: string })[];
 }
 
 export async function fetchCustomSources(): Promise<CustomSources> {

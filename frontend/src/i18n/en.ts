@@ -838,7 +838,7 @@ export const en: Dict = {
     loading: "loading…",
     loadFailed: "Failed to list your task files.",
     filesHeading: "Task files",
-    tasksHeading: "Registered tasks",
+    tasksOf: (file: string) => `Tasks registered by ${file}`,
     empty: "You have not sent any task file yet.",
     send: "Send .py",
     sendLabel: "Task file (.py)",

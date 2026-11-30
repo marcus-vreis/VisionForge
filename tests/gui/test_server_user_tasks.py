@@ -227,6 +227,18 @@ def test_a_file_sent_becomes_a_task_without_the_server_importing_it(
     assert sweep.status_code == 404
 
 
+def test_each_task_names_the_file_that_registers_it(client: TestClient) -> None:
+    assert _put(client, "leaf", _task()).status_code == 200
+    answer = _put(client, "pine", _task("pine"))
+
+    assert answer.status_code == 200, answer.text
+    expected = {"leaf": "leaf.py", "pine": "pine.py"}
+    for body in (answer.json(), client.get("/api/custom-sources", headers=ANA).json()):
+        assert {task["key"]: task["source"] for task in body["tasks"]} == expected
+    # The task bar's list is unchanged: the file is only in this response.
+    assert all("source" not in task for task in _custom(client, ANA))
+
+
 def test_a_persons_tasks_are_theirs_alone(client: TestClient, tmp_path: Path) -> None:
     assert _put(client, "leaf", _task()).status_code == 200
 

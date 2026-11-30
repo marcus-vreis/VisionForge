@@ -869,7 +869,7 @@ export const pt = {
     loading: "carregando…",
     loadFailed: "Não foi possível listar os seus arquivos de tarefa.",
     filesHeading: "Arquivos de tarefa",
-    tasksHeading: "Tarefas registradas",
+    tasksOf: (file: string) => `Tarefas registradas por ${file}`,
     empty: "Você ainda não enviou nenhum arquivo de tarefa.",
     send: "Enviar .py",
     sendLabel: "Arquivo de tarefa (.py)",

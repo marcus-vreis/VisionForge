@@ -20,6 +20,7 @@ import {
   getSession,
   gigabytes,
   openStrategies,
+  ownDatasetsDir,
   parseSession,
   quotaFull,
   routeOpen,
@@ -399,5 +400,21 @@ describe("whether the server runs a person's own task files (ADR-255)", () => {
   it("names the routes the screen asks about", () => {
     expect(ROUTE.customSources).toBe("PUT /api/custom-sources/{name}");
     expect(ROUTE.customTaskCodeTour).toBe("GET /api/custom/{key}/code-tour");
+  });
+});
+
+describe("ownDatasetsDir", () => {
+  it("is the first folder of the session on a server, the person's own", () => {
+    const session: Session = {
+      ...LOCAL_SESSION,
+      server_mode: true,
+      dataset_dirs: ["/p/ana/datasets", "/shared"],
+    };
+    expect(ownDatasetsDir(session)).toBe("/p/ana/datasets");
+  });
+
+  it("is null on a local install and on a server that lists no folder", () => {
+    expect(ownDatasetsDir({ ...LOCAL_SESSION, dataset_dirs: ["/x"] })).toBeNull();
+    expect(ownDatasetsDir({ ...LOCAL_SESSION, server_mode: true })).toBeNull();
   });
 });
