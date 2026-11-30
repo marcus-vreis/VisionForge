@@ -198,6 +198,13 @@ na fila:
   como `../pesos` faria o servidor abrir um arquivo qualquer como checkpoint.
 - **Modelo próprio** (`custom_model`) não é aceito: é código trazido por quem
   usa.
+- **Detecção com Ultralytics** tem duas regras a mais, porque a biblioteca
+  executa o que estes arquivos contêm. Os pesos (`model.weights_path`), se
+  estiverem na sua pasta, precisam ser de um treino seu feito neste servidor
+  (`outputs/profiles/<perfil>/models/<run>/weights/...`); um `.pt` enviado
+  dentro de um dataset é recusado. E um `data.yaml` seu (`data.data_yaml`) não
+  é aceito: aponte a pasta do dataset (`data.base_dir`). Um arquivo que o
+  operador pôs numa pasta compartilhada vale nos dois casos.
 
 ## A fila
 

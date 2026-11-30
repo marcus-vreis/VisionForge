@@ -1,8 +1,8 @@
 """Copy each trial's ``run.json`` into ``runs/``, without local paths.
 
 The per-cell reports in ``results/`` name each trial's run folder under the
-gitignored ``outputs/``; this script writes the record of every one of the 270
-trials to ``runs/<experiment>.json`` so ``summarize.py`` can re-derive every
+gitignored ``outputs/``; this script writes the record of every trial
+(270 of the registered grid, 180 of Deviation 2's benchmarks) to ``runs/<experiment>.json`` so ``summarize.py`` can re-derive every
 number from a clean clone. Absolute paths are reduced to their final name
 (ADR-174), the run folder becomes ``.`` and each artifact keeps only its file
 name: checkpoints and plots are not published. ``--root`` is the checkout whose
