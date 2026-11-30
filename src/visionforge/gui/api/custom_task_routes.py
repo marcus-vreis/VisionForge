@@ -252,9 +252,12 @@ _TASK_SCHEMA_HINTS = {
 
 def _localize_task_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """The schema with VisionForge's own field hints in the page's language (ADR-116)."""
-    defs = schema.get("$defs") or {}
+    defs = schema.get("$defs")
     for (model, field), key in _TASK_SCHEMA_HINTS.items():
-        prop = (defs.get(model) or {}).get("properties", {}).get(field)
+        # A person's stored schema (ADR-255) may be shaped like anything.
+        owner = defs.get(model) if isinstance(defs, dict) else None
+        props = owner.get("properties") if isinstance(owner, dict) else None
+        prop = props.get(field) if isinstance(props, dict) else None
         if isinstance(prop, dict) and "description" in prop:
             prop["description"] = tr(key)
     return schema

@@ -337,7 +337,8 @@ O que você, operador, precisa saber antes de ligar:
   formulário. O servidor confere esse relato campo a campo e guarda só ele
   (`<perfil>/tasks/.index.json`).
 - **Cada pessoa vê só as suas.** Os arquivos ficam em `<perfil>/tasks/`, até
-  32 arquivos de 256 KiB, e contam na cota.
+  32 arquivos de 256 KiB. Contam na cota, e com a pasta cheia o envio é
+  recusado (erro 507).
 
 | Rota | O que faz |
 |---|---|

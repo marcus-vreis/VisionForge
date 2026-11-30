@@ -32,6 +32,7 @@ from visionforge.gui.api.user_task_store import (
 from visionforge.gui.server_mode import (
     CODE_READY,
     ROUTE_CLASSES,
+    USAGE,
     ServerMode,
     ServerModeError,
     answers,
@@ -295,7 +296,9 @@ def test_the_inspecting_child_has_no_secret_of_the_server(
     assert "RuntimeError: []" in answer.json()["detail"]
 
 
-@pytest.mark.parametrize("name", ["Leaf", "1leaf", "a" * 41, "le-af"])
+@pytest.mark.parametrize(
+    "name", ["Leaf", "1leaf", "a" * 41, "le-af", "con", "nul", "com1"]
+)
 def test_a_name_that_is_not_a_plain_identifier_is_refused(
     client: TestClient, name: str
 ) -> None:
@@ -409,3 +412,135 @@ def test_a_server_that_allows_code_says_so_when_it_starts(
                 setattr(app.state, name, saved[name])
             elif hasattr(app.state, name):
                 delattr(app.state, name)
+
+
+# ── what a hostile file can make the child send ──────────────────────────────
+
+
+def test_a_reader_stops_at_a_line_longer_than_the_ceiling() -> None:
+    import io
+
+    from visionforge.gui.api.job_process import _Relay
+
+    events: list[dict[str, Any]] = []
+    relay = _Relay(events.append, max_line=64)
+    stream = io.BytesIO(
+        b'{"type": "event", "event": {"n": 1}}\n'
+        + b"x" * 500
+        + b'\n{"type": "event", "event": {"n": 2}}\n'
+    )
+
+    relay.read(stream)
+
+    assert relay.overflow is True
+    assert events == [{"n": 1}]
+    assert relay.drained.is_set()
+    # What came after the long line was never read into memory.
+    assert stream.tell() < 200
+
+
+def test_a_child_that_writes_too_long_a_line_is_killed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from visionforge.core.cancellation import CancellationToken
+    from visionforge.gui.api.job_call import call_spec
+    from visionforge.gui.api.job_process import ChildJob
+
+    monkeypatch.setenv("PYTHONPATH", str(SRC))
+    monkeypatch.delenv(WRAPPER_ENV, raising=False)
+    spec = call_spec(textwrap.indent, ("x\n" * 50_000, "padding "), {}, None)
+
+    ok = ChildJob(spec, lambda _e: None, CancellationToken()).supervise()
+    cut = ChildJob(
+        spec, lambda _e: None, CancellationToken(), max_line=4096
+    ).supervise()
+
+    assert ok.status == "completed"
+    assert len(ok.result) == 50_000 * len("padding x\n")
+    assert (cut.status, cut.killed, cut.result) == ("failed", True, None)
+    assert "MiB" in (cut.error or "")
+
+
+def _answer(monkeypatch: pytest.MonkeyPatch, result: Any) -> None:
+    """The next inspection's child answers ``result``, as a forged ``job_end`` would."""
+    from visionforge.gui.api import user_task_routes
+    from visionforge.gui.api.job_process import ChildOutcome
+
+    async def forged(*_: Any, **__: Any) -> ChildOutcome:
+        return ChildOutcome("completed", result=result)
+
+    monkeypatch.setattr(user_task_routes, "run_in_child", forged)
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"$unknown": 1},
+        "not an object",
+        {"tasks": [], "errors": []},
+        {
+            "tasks": [{**_GOOD, "config_schema": {"default": {"$path": "x"}}}],
+            "errors": {},
+        },
+        {"tasks": [{**_GOOD, "key": "anomaly"}], "errors": {}},
+    ],
+)
+def test_an_answer_the_child_forged_is_refused_and_the_file_is_not_kept(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: Any
+) -> None:
+    _answer(monkeypatch, result)
+
+    answer = _put(client, "leaf", _task())
+
+    assert answer.status_code == 422, answer.text
+    assert not (_tasks_dir(tmp_path, ANA) / "leaf.py").exists()
+    assert _custom(client, ANA) == []
+
+
+def test_a_file_that_stopped_importing_keeps_the_tasks_it_had(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert _put(client, "leaf", _task()).status_code == 200
+    stem = {**_GOOD, "key": "stem", "label": "Stem", "source": "stem.py"}
+    _answer(monkeypatch, {"tasks": [stem], "errors": {"leaf.py": "OSError: offline"}})
+
+    answer = _put(client, "stem", _task("stem"))
+
+    assert answer.status_code == 200, answer.text
+    assert sorted(task["key"] for task in _custom(client, ANA)) == ["leaf", "stem"]
+    assert answer.json()["sources"] == ["leaf", "stem"]
+
+
+def test_a_full_folder_takes_no_task_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from visionforge.gui.disk_quota import grows
+
+    assert grows("PUT /api/custom-sources/{name}")
+    assert not grows("DELETE /api/custom-sources/{name}")
+    for tight in _serve(tmp_path, monkeypatch, user_code=True, quota_gb=1 / 1024**2):
+        tight.get("/api/profiles", headers=ANA)  # makes the profile's folder
+        root = _tasks_dir(tmp_path, ANA).parent
+        (root / "models").mkdir(exist_ok=True)
+        (root / "models" / "weights.bin").write_bytes(b"x" * 4096)
+        USAGE.forget(root.resolve())
+        assert _put(tight, "leaf", _task()).status_code == 507
+        assert not (_tasks_dir(tmp_path, ANA) / "leaf.py").exists()
+
+
+@pytest.mark.parametrize("defs", [[], {"TaskTrainingConfig": "text"}, None])
+def test_a_stored_form_shaped_like_anything_is_still_served(
+    client: TestClient, tmp_path: Path, defs: Any
+) -> None:
+    client.get("/api/profiles", headers=ANA)
+    folder = _tasks_dir(tmp_path, ANA)
+    folder.mkdir(parents=True, exist_ok=True)
+    schema = {"type": "object", "$defs": defs}
+    (folder / INDEX_NAME).write_text(
+        json.dumps([{**_GOOD, "config_schema": schema}]), encoding="utf-8"
+    )
+
+    answer = client.get("/api/custom/leaf/schema", headers=ANA)
+
+    assert answer.status_code == 200
+    assert answer.json() == schema

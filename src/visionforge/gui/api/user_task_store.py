@@ -31,6 +31,12 @@ MAX_INDEX_BYTES = 4 * 1024 * 1024
 
 _NAME = r"[a-z][a-z0-9_]{0,39}"
 _NAME_RE = re.compile(_NAME)
+# Windows opens a device, not a file, for these names whatever the extension.
+_DEVICES = frozenset(
+    {"con", "prn", "aux", "nul"}
+    | {f"com{n}" for n in range(1, 10)}
+    | {f"lpt{n}" for n in range(1, 10)}
+)
 
 
 class UserTaskError(ValueError):
@@ -70,7 +76,7 @@ def source_path(root: Path, name: str) -> Path:
     Raises:
         UserTaskError: for a name that is not one lowercase identifier.
     """
-    if not _NAME_RE.fullmatch(name):
+    if not _NAME_RE.fullmatch(name) or name in _DEVICES:
         raise UserTaskError(tr("user_task.bad_name", name=name))
     return tasks_dir(root) / f"{name}.py"
 
@@ -83,7 +89,9 @@ def sources(root: Path) -> list[str]:
     return sorted(
         path.stem
         for path in folder.glob("*.py")
-        if path.is_file() and _NAME_RE.fullmatch(path.stem)
+        if path.is_file()
+        and _NAME_RE.fullmatch(path.stem)
+        and path.stem not in _DEVICES
     )
 
 
@@ -129,11 +137,16 @@ def stored_tasks(described: Any) -> list[StoredTask]:
         raise UserTaskError(tr("user_task.bad_answer", detail="not a list"))
     try:
         tasks = [StoredTask.model_validate(item) for item in described]
+        # A form schema is JSON; anything else (a path a forged answer
+        # carried) could not be written to the index.
+        json.dumps([task.config_schema for task in tasks])
     except ValidationError as exc:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
         detail = f"{where}: {first['msg']}"
         raise UserTaskError(tr("user_task.bad_answer", detail=detail)) from None
+    except (TypeError, ValueError) as exc:
+        raise UserTaskError(tr("user_task.bad_answer", detail=str(exc))) from None
     # Two files that register one key: the last file read wins, as in the
     # registry of a local install.
     return list({task.key: task for task in tasks}.values())

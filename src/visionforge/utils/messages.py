@@ -873,6 +873,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "its process was ended; what was already saved in the run folder stays."
         ),
     },
+    "job.child_too_much": {
+        "pt": (
+            "O processo do treino escreveu uma linha de mais de {limit} MiB e "
+            "foi encerrado."
+        ),
+        "en": (
+            "The training's process wrote a line of more than {limit} MiB and "
+            "was ended."
+        ),
+    },
     "job.child_died": {
         "pt": (
             "O processo do treino terminou (código {code}) sem dizer como o run "

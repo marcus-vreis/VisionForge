@@ -85,4 +85,6 @@ def test_a_builtin_key_has_no_custom_tour() -> None:
 def test_server_mode_turns_the_route_off_like_the_other_custom_routes() -> None:
     route = "GET /api/custom/{key}/code-tour"
     assert ROUTE_CLASSES[route] == "off"
-    assert ROUTE_CLASSES["GET /api/custom/{key}/schema"] == "off"
+    # The form of a task is read from the person's index where the operator
+    # allowed their code (ADR-255); the tour still needs the class itself.
+    assert ROUTE_CLASSES["GET /api/custom/{key}/schema"] == "code"

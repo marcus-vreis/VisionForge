@@ -36,6 +36,7 @@ from visionforge.gui.api.job_wrapper import JobFolders, job_folders
 from visionforge.gui.api.schemas import TaskDescriptor
 from visionforge.gui.api.user_task_child import describe_tasks
 from visionforge.gui.api.user_task_store import (
+    MAX_INDEX_BYTES,
     MAX_SOURCE_BYTES,
     StoredTask,
     UserTaskError,
@@ -54,6 +55,8 @@ from visionforge.utils.messages import tr
 
 # How long importing a person's task files may take: torch loads, nothing trains.
 INSPECT_TIMEOUT_S = 120.0
+# The longest answer an inspection may send: an index's worth and its wrapping.
+INSPECT_MAX_LINE = 2 * MAX_INDEX_BYTES
 
 router = APIRouter()
 # One change at a time per person: a second file sent while the first is being
@@ -125,7 +128,10 @@ async def inspect(root: Path) -> tuple[list[StoredTask], dict[str, str]]:
     with job_folders(JobFolders(read=(folder,))):
         try:
             outcome = await asyncio.wait_for(
-                run_in_child(spec, _nothing, CancellationToken()), INSPECT_TIMEOUT_S
+                run_in_child(
+                    spec, _nothing, CancellationToken(), max_line=INSPECT_MAX_LINE
+                ),
+                INSPECT_TIMEOUT_S,
             )
         except TimeoutError:
             raise UserTaskError(
@@ -133,7 +139,11 @@ async def inspect(root: Path) -> tuple[list[StoredTask], dict[str, str]]:
             ) from None
     if outcome.status != "completed":
         raise UserTaskError(tr("user_task.inspect_failed", error=outcome.error or ""))
-    described = job_wire.load_value(outcome.result)
+    try:
+        described = job_wire.load_value(outcome.result)
+    except (ValueError, TypeError) as exc:
+        # Not what describe_tasks sends: the file wrote an answer of its own.
+        raise UserTaskError(tr("user_task.bad_answer", detail=str(exc))) from None
     if not isinstance(described, dict) or not isinstance(described.get("errors"), dict):
         raise UserTaskError(tr("user_task.inspect_failed", error="bad answer"))
     errors = {str(k): str(v) for k, v in described["errors"].items()}
@@ -191,7 +201,14 @@ async def put_source(
                 )
             if not any(task.source == file for task in tasks):
                 raise UserTaskError(tr("user_task.no_task", file=file))
-            write_index(root, tasks)
+            # A file that imported before and did not this time (the network
+            # it reads, another file it leans on) keeps the tasks it had.
+            kept = [
+                task
+                for task in read_index(root)
+                if task.source in errors and task.source != file
+            ]
+            write_index(root, [*kept, *tasks])
         except UserTaskError as exc:
             _restore(root, name, previous)
             raise HTTPException(422, str(exc)) from exc
