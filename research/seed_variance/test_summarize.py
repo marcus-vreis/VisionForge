@@ -156,3 +156,56 @@ class TestExploratoryContrasts:
         ]
         assert holm[0]["p_value"] == pytest.approx(0.0072, abs=1e-4)
         assert holm[0]["b_minus_a"] == pytest.approx(0.030, abs=1e-6)
+
+
+class TestExtension:
+    """Deviation 2's benchmarks, stood in for by copies of a registered report."""
+
+    @pytest.fixture
+    def results(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+        for name in ("usk_full__resnet18", "beans__swin_t"):
+            (tmp_path / f"{name}.json").write_bytes(
+                (RESULTS / f"{name}.json").read_bytes()
+            )
+        monkeypatch.setattr(summarize, "RESULTS", tmp_path)
+        return tmp_path
+
+    def test_no_added_report_leaves_the_summary_without_the_section(
+        self, results: Path
+    ) -> None:
+        summary, _ = build_summary()
+        assert "extension" not in summary
+
+    def test_added_cells_are_judged_apart_and_never_enter_the_registered_verdicts(
+        self, results: Path
+    ) -> None:
+        before, _ = build_summary()
+        source = (RESULTS / "beans__resnet18.json").read_bytes()
+        (results / "pets__resnet18.json").write_bytes(source)
+        (results / "flowers102__swin_t.json").write_bytes(source)
+
+        summary, missing = build_summary()
+
+        extension = summary["extension"]
+        assert {key: summary[key] for key in before} == before
+        assert [(c["dataset"], c["architecture"]) for c in extension["cells"]] == [
+            ("pets", "resnet18"),
+            ("pets", "resnet18"),
+            ("flowers102", "swin_t"),
+            ("flowers102", "swin_t"),
+        ]
+        assert extension["criteria"]["H1"]["cells"] == 4
+        assert set(extension["criteria"]["H2"]["dataset_has_cell_above"]) == {
+            "pets",
+            "flowers102",
+        }
+        assert extension["with_registered"]["H1"]["cells"] == 4 + len(before["cells"])
+        assert "H3" not in extension["criteria"]
+        assert len(extension["exploratory_contrasts"]) == 2
+        assert extension["missing"] == [
+            "pets__convnext_tiny.json",
+            "pets__swin_t.json",
+            "flowers102__resnet18.json",
+            "flowers102__convnext_tiny.json",
+        ]
+        assert set(extension["missing"]) <= set(missing)

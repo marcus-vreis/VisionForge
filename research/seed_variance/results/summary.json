@@ -611,5 +611,431 @@
       "significant_holm": false
     }
   ],
-  "missing": []
+  "missing": [],
+  "extension": {
+    "datasets": [
+      "pets",
+      "flowers102"
+    ],
+    "cells": [
+      {
+        "dataset": "pets",
+        "architecture": "resnet18",
+        "ablation": "no_aug",
+        "n_pairs": 10,
+        "baseline_mean": 0.6957209048787135,
+        "baseline_sd": 0.02570599902159405,
+        "baseline_f1_mean": 0.6918820813234418,
+        "baseline_f1_sd": 0.027110219151873408,
+        "delta": -0.012510220768601787,
+        "delta_ci95": [
+          -0.04166326263029154,
+          0.01664282109308797
+        ],
+        "test": "paired_t",
+        "p_value": 0.3570406541334396,
+        "significant_holm": false,
+        "noise_to_effect": 2.05479979107252,
+        "reversal": {
+          "1": 0.3,
+          "3": 0.2833333333333333,
+          "5": 0.1746031746031746
+        },
+        "smallest_stable_k": 10,
+        "seeds_for_power": 84,
+        "evaluation_half_width": 0.015538975197601501
+      },
+      {
+        "dataset": "pets",
+        "architecture": "resnet18",
+        "ablation": "res160",
+        "n_pairs": 10,
+        "baseline_mean": 0.6957209048787135,
+        "baseline_sd": 0.02570599902159405,
+        "baseline_f1_mean": 0.6918820813234418,
+        "baseline_f1_sd": 0.027110219151873408,
+        "delta": -0.05211229217770508,
+        "delta_ci95": [
+          -0.07372581084764235,
+          -0.024938675388389175
+        ],
+        "test": "wilcoxon",
+        "p_value": 0.001953125,
+        "significant_holm": true,
+        "noise_to_effect": 0.49328091218738807,
+        "reversal": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 4,
+        "evaluation_half_width": 0.015538975197601501
+      },
+      {
+        "dataset": "pets",
+        "architecture": "convnext_tiny",
+        "ablation": "no_aug",
+        "n_pairs": 10,
+        "baseline_mean": 0.931997819569365,
+        "baseline_sd": 0.003313892933558521,
+        "baseline_f1_mean": 0.9306748970439813,
+        "baseline_f1_sd": 0.0036264494762995115,
+        "delta": 0.0036249659307713068,
+        "delta_ci95": [
+          0.0011552190724378655,
+          0.006094712789104748
+        ],
+        "test": "paired_t",
+        "p_value": 0.00893637943291927,
+        "significant_holm": true,
+        "noise_to_effect": 0.9141859528741566,
+        "reversal": {
+          "1": 0.1,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 8,
+        "evaluation_half_width": 0.008040337966748468
+      },
+      {
+        "dataset": "pets",
+        "architecture": "convnext_tiny",
+        "ablation": "res160",
+        "n_pairs": 10,
+        "baseline_mean": 0.931997819569365,
+        "baseline_sd": 0.003313892933558521,
+        "baseline_f1_mean": 0.9306748970439813,
+        "baseline_f1_sd": 0.0036264494762995115,
+        "delta": -0.008094848732624716,
+        "delta_ci95": [
+          -0.010924835643004477,
+          -0.005264861822244956
+        ],
+        "test": "paired_t",
+        "p_value": 0.00011532830192452877,
+        "significant_holm": true,
+        "noise_to_effect": 0.4093829351254606,
+        "reversal": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 2,
+        "evaluation_half_width": 0.008040337966748468
+      },
+      {
+        "dataset": "pets",
+        "architecture": "swin_t",
+        "ablation": "no_aug",
+        "n_pairs": 10,
+        "baseline_mean": 0.9195966203325157,
+        "baseline_sd": 0.004253547709900836,
+        "baseline_f1_mean": 0.9180941183480584,
+        "baseline_f1_sd": 0.0044768129471816475,
+        "delta": 0.002698282910874916,
+        "delta_ci95": [
+          -0.002119349992127928,
+          0.00751591581387776
+        ],
+        "test": "paired_t",
+        "p_value": 0.2369581818868893,
+        "significant_holm": false,
+        "noise_to_effect": 1.576390560366269,
+        "reversal": {
+          "1": 0.3,
+          "3": 0.24166666666666667,
+          "5": 0.10714285714285714
+        },
+        "smallest_stable_k": 10,
+        "seeds_for_power": 49,
+        "evaluation_half_width": 0.009133960207140912
+      },
+      {
+        "dataset": "pets",
+        "architecture": "swin_t",
+        "ablation": "res160",
+        "n_pairs": 10,
+        "baseline_mean": 0.9195966203325157,
+        "baseline_sd": 0.004253547709900836,
+        "baseline_f1_mean": 0.9180941183480584,
+        "baseline_f1_sd": 0.0044768129471816475,
+        "delta": -0.01657127282638323,
+        "delta_ci95": [
+          -0.022858165496164682,
+          -0.01028438015660178
+        ],
+        "test": "paired_t",
+        "p_value": 0.00021199830342412572,
+        "significant_holm": true,
+        "noise_to_effect": 0.2566820155859564,
+        "reversal": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 3,
+        "evaluation_half_width": 0.009133960207140912
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "resnet18",
+        "ablation": "no_aug",
+        "n_pairs": 10,
+        "baseline_mean": 0.7402179216132705,
+        "baseline_sd": 0.02522701004399539,
+        "baseline_f1_mean": 0.7389625204844356,
+        "baseline_f1_sd": 0.017596925644208592,
+        "delta": 0.09269799967474386,
+        "delta_ci95": [
+          0.05614016364524708,
+          0.12925583570424065
+        ],
+        "test": "paired_t",
+        "p_value": 0.0002811996475480537,
+        "significant_holm": true,
+        "noise_to_effect": 0.272141903088645,
+        "reversal": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 3,
+        "evaluation_half_width": 0.01098146040006509
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "resnet18",
+        "ablation": "res160",
+        "n_pairs": 10,
+        "baseline_mean": 0.7402179216132705,
+        "baseline_sd": 0.02522701004399539,
+        "baseline_f1_mean": 0.7389625204844356,
+        "baseline_f1_sd": 0.017596925644208592,
+        "delta": -0.058090746462839495,
+        "delta_ci95": [
+          -0.07578723213720037,
+          -0.04039426078847862
+        ],
+        "test": "paired_t",
+        "p_value": 3.992912083140346e-05,
+        "significant_holm": true,
+        "noise_to_effect": 0.4342689942903909,
+        "reversal": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 2,
+        "evaluation_half_width": 0.01098146040006509
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "convnext_tiny",
+        "ablation": "no_aug",
+        "n_pairs": 10,
+        "baseline_mean": 0.9430801756383153,
+        "baseline_sd": 0.003813966303320404,
+        "baseline_f1_mean": 0.9435574915883954,
+        "baseline_f1_sd": 0.004807403519266476,
+        "delta": -0.00460237436981622,
+        "delta_ci95": [
+          -0.006334933931669543,
+          -0.0028698148079628985
+        ],
+        "test": "paired_t",
+        "p_value": 0.0002002289168423529,
+        "significant_holm": true,
+        "noise_to_effect": 0.8286953639264034,
+        "reversal": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 3,
+        "evaluation_half_width": 0.006017238575378114
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "convnext_tiny",
+        "ablation": "res160",
+        "n_pairs": 10,
+        "baseline_mean": 0.9430801756383153,
+        "baseline_sd": 0.003813966303320404,
+        "baseline_f1_mean": 0.9435574915883954,
+        "baseline_f1_sd": 0.004807403519266476,
+        "delta": -0.015661083102943573,
+        "delta_ci95": [
+          -0.01786095197253006,
+          -0.013461214233357088
+        ],
+        "test": "paired_t",
+        "p_value": 6.07742180494035e-08,
+        "significant_holm": true,
+        "noise_to_effect": 0.24353145170422802,
+        "reversal": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 2,
+        "evaluation_half_width": 0.006017238575378114
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "swin_t",
+        "ablation": "no_aug",
+        "n_pairs": 10,
+        "baseline_mean": 0.9267685802569524,
+        "baseline_sd": 0.004786443676505502,
+        "baseline_f1_mean": 0.9249464762104926,
+        "baseline_f1_sd": 0.004095434557070239,
+        "delta": -0.0016913319238900492,
+        "delta_ci95": [
+          -0.005496502137413395,
+          0.002113838289633297
+        ],
+        "test": "paired_t",
+        "p_value": 0.3409276802995311,
+        "significant_holm": false,
+        "noise_to_effect": 2.829984823733902,
+        "reversal": {
+          "1": 0.4,
+          "3": 0.30833333333333335,
+          "5": 0.20634920634920634
+        },
+        "smallest_stable_k": 10,
+        "seeds_for_power": 78,
+        "evaluation_half_width": 0.006423808749390192
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "swin_t",
+        "ablation": "res160",
+        "n_pairs": 10,
+        "baseline_mean": 0.9267685802569524,
+        "baseline_sd": 0.004786443676505502,
+        "baseline_f1_mean": 0.9249464762104926,
+        "baseline_f1_sd": 0.004095434557070239,
+        "delta": -0.018572125548869722,
+        "delta_ci95": [
+          -0.024809116223550816,
+          -0.012335134874188629
+        ],
+        "test": "paired_t",
+        "p_value": 8.49763556917753e-05,
+        "significant_holm": true,
+        "noise_to_effect": 0.2577219103925775,
+        "reversal": {
+          "1": 0.0,
+          "3": 0.0,
+          "5": 0.0
+        },
+        "smallest_stable_k": 1,
+        "seeds_for_power": 2,
+        "evaluation_half_width": 0.006423808749390192
+      }
+    ],
+    "criteria": {
+      "H1": {
+        "cells": 12,
+        "at_or_above": 5,
+        "verdict": "rejected"
+      },
+      "H2": {
+        "dataset_has_cell_above": {
+          "pets": true,
+          "flowers102": true
+        },
+        "verdict": "supported"
+      }
+    },
+    "with_registered": {
+      "H1": {
+        "cells": 30,
+        "at_or_above": 23,
+        "verdict": "supported"
+      },
+      "H2": {
+        "dataset_has_cell_above": {
+          "usk_full": true,
+          "usk_10pct": true,
+          "beans": true,
+          "pets": true,
+          "flowers102": true
+        },
+        "verdict": "supported"
+      }
+    },
+    "exploratory_contrasts": [
+      {
+        "dataset": "pets",
+        "architecture": "resnet18",
+        "label_a": "no_aug",
+        "label_b": "res160",
+        "b_minus_a": -0.03960207140910332,
+        "test": "paired_t",
+        "p_value": 0.014700393576541012,
+        "significant_holm": true
+      },
+      {
+        "dataset": "pets",
+        "architecture": "convnext_tiny",
+        "label_a": "no_aug",
+        "label_b": "res160",
+        "b_minus_a": -0.011719814663396,
+        "test": "paired_t",
+        "p_value": 0.0001208352141682138,
+        "significant_holm": true
+      },
+      {
+        "dataset": "pets",
+        "architecture": "swin_t",
+        "label_a": "no_aug",
+        "label_b": "res160",
+        "b_minus_a": -0.019269555737258193,
+        "test": "paired_t",
+        "p_value": 0.0002057286979852904,
+        "significant_holm": true
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "resnet18",
+        "label_a": "no_aug",
+        "label_b": "res160",
+        "b_minus_a": -0.1507887461375833,
+        "test": "paired_t",
+        "p_value": 7.744980445242814e-07,
+        "significant_holm": true
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "convnext_tiny",
+        "label_a": "no_aug",
+        "label_b": "res160",
+        "b_minus_a": -0.01105870873312742,
+        "test": "paired_t",
+        "p_value": 1.0958690975186757e-05,
+        "significant_holm": true
+      },
+      {
+        "dataset": "flowers102",
+        "architecture": "swin_t",
+        "label_a": "no_aug",
+        "label_b": "res160",
+        "b_minus_a": -0.01688079362497963,
+        "test": "paired_t",
+        "p_value": 0.0003176632098922828,
+        "significant_holm": true
+      }
+    ],
+    "missing": []
+  }
 }
