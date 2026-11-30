@@ -45,7 +45,7 @@ def test_one_pair_is_taken_whatever_the_datasets_chosen() -> None:
 
 def test_the_extension_pilot_does_not_overwrite_the_registered_one() -> None:
     assert pilot_path(REGISTERED) == RESULTS / "pilot.json"
-    assert pilot_path(["pets", "flowers102"]) == RESULTS / "pilot__pets_flowers102.json"
+    assert pilot_path(["pets", "flowers102"]) == RESULTS / "pilot_pets_flowers102.json"
 
 
 @pytest.mark.parametrize(("dataset", "classes"), [("pets", 37), ("flowers102", 102)])

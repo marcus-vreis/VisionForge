@@ -146,7 +146,7 @@ same optimizers and learning rates, the same three variants, seeds 0–9 paired,
 the same fixed settings, the same primary metric. 2 × 3 × 3 × 10 = 180 more
 training runs, through `run_study.py --datasets pets,flowers102`. The sanity
 check runs first for each added dataset and stops the extension if resnet18 at
-seed 0 does not repeat itself (`results/pilot__pets_flowers102.json`).
+seed 0 does not repeat itself (`results/pilot_pets_flowers102.json`).
 
 How the added cells are analysed, fixed by this commit before any of them is
 trained:
@@ -165,7 +165,7 @@ being standard, small enough for one GPU, from a different domain and with many
 more classes; no run on either was made or seen before this commit.
 
 *Pilot of the extension, run 2026-11-30 on the same RTX 5060 Ti
-(`results/pilot__pets_flowers102.json`).* The determinism check passed on both
+(`results/pilot_pets_flowers102.json`).* The determinism check passed on both
 datasets: resnet18 at seed 0, trained twice in one process, gave identical test
 accuracy (Pet 0.7070 and 0.7070; Flowers 0.7614 and 0.7614). All eight runs
 succeeded. Wall time of one seed (resnet18 is the mean of its two runs):
@@ -177,3 +177,13 @@ succeeded. Wall time of one seed (resnet18 is the mean of its two runs):
 
 About 14.7 hours in total, an upper estimate for the reasons given under
 **Pilot**. The grid started after this check.
+
+*Result of the extension, 2026-11-30 (`results/summary.json`, key `extension`).*
+All 180 runs succeeded; no seed was dropped. 12.9 hours of training, a figure
+that includes periods in which the same machine ran test suites and CPU jobs,
+so it overstates the grid alone; no accuracy depends on it. Applied to the 12
+added cells, H1's criterion is rejected (noise/effect at least 0.5 in 5 cells)
+and H2's is supported (both datasets have a cell above 10% at k = 1). With the
+registered cells, 30 in all, both are supported. 9 of the 12 effects survived
+Holm correction at ten seeds, against 0 of 18 on the registered grid. The
+registered verdicts are unchanged.

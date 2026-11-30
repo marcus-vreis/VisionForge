@@ -15,6 +15,7 @@
 \usepackage{xcolor}
 
 \input{numbers}
+\input{numbers_extension}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
 
 \title{How Many Seeds Does a Small-Data Ablation Need?\\
@@ -40,7 +41,13 @@ comparison would have reported the opposite sign of the ten-seed effect in
 seeds the reversal rate stayed above 10\% in \NKFiveAbove{} cells. No effect
 survived Holm correction at ten seeds, and the median number of seeds needed for
 80\% power was \PowerMedian{}. The hypothesis that the 10\% subset would raise
-seed variance for every architecture was rejected. We release the protocol,
+seed variance for every architecture was rejected. An extension run after
+these results were known, on two standard benchmarks with many more classes
+(Oxford-IIIT Pet and Flowers-102, 180 further runs), gave a different picture:
+\NExtHolm{} of \NExtCells{} effects survived Holm correction at ten seeds, and
+the seed SD reached half the effect in only \NExtNoiseHalf{} cells. How much
+the seed weighs depends on the dataset and on the size of the effect; it has to
+be measured, not assumed either way. We release the protocol,
 every run's provenance record and the analysis code.
 \end{abstract}
 
@@ -174,6 +181,21 @@ seeded, and the automatic worker count changed which augmentation each image
 received between runs. After both fixes the check passed on every dataset, and
 nothing else in the design changed.
 
+\paragraph{Deviation: two benchmarks added after the registered results.}
+The registered grid's datasets are, in effect, two independent ones from one
+domain, with three and four classes. After its results were analysed we added
+Oxford-IIIT Pet \citep{parkhi2012pets} (37 classes; the published test list of
+3,669 images, and the published trainval list divided once, stratified, with a
+fixed seed into 2,944 training and 736 validation images) and Oxford 102
+Flowers \citep{nilsback2008flowers} (102 classes; the published splits of
+1,020 / 1,020 / 6,149 images). The design is the registered one: the same
+architectures, variants, seeds and settings, 180 more runs, with the
+determinism check repeated on each dataset before the grid. How the added cells
+would be analysed was written into the protocol and committed before any of
+them was trained: the verdicts on H1 to H3 stay those of the registered cells,
+and the added cells are reported apart. Section~\ref{sec:extension} is that
+report; it is not a pre-registered test.
+
 \section{Results}\label{sec:results}
 
 \begin{table*}[t]
@@ -250,13 +272,64 @@ dataset--architecture pairs. The finite test set is a second source of
 uncertainty of the same order as the seed, and a single-seed result carries
 both.
 
+\section{Extension: two standard benchmarks}\label{sec:extension}
+
+\begin{table*}[t]
+\centering
+\caption{The cells added after the registered results (test accuracy, ten
+paired seeds); columns as in Table~\ref{tab:cells}.}
+\label{tab:extension}
+\small
+\begin{tabular}{lllcccc r}
+\toprule
+Dataset & Arch. & Ablation & Baseline (mean $\pm$ SD) & $\Delta$ [95\% CI] &
+Noise/effect & Reversal $k=1/3/5$ & $n_{80}$ \\
+\midrule
+\input{table_extension}
+\bottomrule
+\end{tabular}
+\end{table*}
+
+The added cells (Table~\ref{tab:extension}; \ExtWallHours{} hours of training)
+do not repeat the registered result. Applied to them alone, H1's criterion is
+\ExtHOne{}: the seed SD was at least half the effect in \NExtNoiseHalf{} of
+\NExtCells{} cells and above it in \NExtNoiseOne{}. H2's criterion is
+\ExtHTwo{}, each dataset having a cell whose single-seed reversal rate exceeds
+10\%, but that happened in only \NExtKOneAbove{} cells (rates from \ExtKOneMin{}
+to \ExtKOneMax{}), the same \NExtKFiveAbove{} in which five seeds were still
+not enough. Over all \NAllCells{} cells, registered and added, both criteria
+hold (the ratio is at least one half in \NAllNoiseHalf{}), which says more
+about how the cells were pooled than about either group.
+
+Ten seeds were enough here. \NExtHolm{} of \NExtCells{} effects survived Holm
+correction, against \NHolm{} of \NCells{} on the registered datasets, and
+\NExtPowerTen{} needed at most ten seeds for 80\% power (median
+\ExtPowerMedian{}). Lowering the resolution cost accuracy in every cell and was
+significant in \NExtResHolm{} of \NExtResCells{}; removing augmentation was
+significant in \NExtNoAugHolm{} of \NExtNoAugCells{}, with either sign, and the
+largest effect in the table is one of those (\ExtLargestCell{}:
+\ExtLargestDelta{}). The cells that stayed undecided are all
+augmentation cells.
+
+Two differences from the registered datasets are visible in the tables, and we
+report them without having tested either as a cause. The baseline SD of
+ConvNeXt-T and Swin-T was \ExtModernSDMin{} to \ExtModernSDMax{} here, against
+\SDFullConv{} and \SDFullSwin{} on USK-Coffee; and the effects of the same two
+ablations were larger. The test sets are also larger (3,669 and 6,149 images
+against 1,600 and 128).
+
 \section{Discussion}\label{sec:discussion}
 
 The ablations we chose are small on purpose: they are the changes an applied
 paper reports in its ablation table. For changes of that size, on datasets of
 this size, one run per variant does not support a claim in either direction,
 and even ten paired seeds did not separate any effect from zero after
-correction. Three practical consequences follow. First, report the seed SD next
+correction. That is a statement about the registered datasets. On the two
+benchmarks added afterwards the same ablations, with the same ten seeds, were
+mostly decided (Section~\ref{sec:extension}), so the registered result is not
+a property of small-data fine-tuning in general: whether the seed swallows an
+effect depends on the dataset, the architecture and the size of the effect, and
+a study cannot know which case it is in without measuring the seed SD. Three practical consequences follow. First, report the seed SD next
 to any ablation effect; when the ratio is above one, the ablation is not
 informative at that number of seeds. Second, plan the number of seeds from a
 pilot's paired differences rather than by habit; the power figures in
@@ -264,15 +337,17 @@ Table~\ref{tab:cells} show that most effects below one point of accuracy need
 more seeds than a single-GPU project can run. Third, the test set's own uncertainty
 belongs in the same report.
 
-\paragraph{Limitations.} One GPU and one software stack; three datasets, all
-agricultural and with few classes; ablations small by design, so the results
+\paragraph{Limitations.} One GPU and one software stack; the registered
+datasets are all agricultural and have few classes, and the two benchmarks that
+are not were added after the registered results were known, so what they show
+is exploratory; ablations small by design, so the results
 say nothing about large changes; accuracy as the primary metric (macro-F1 is
 recorded in the release but carried no hypothesis); a single transformer, so
 the CNN--transformer contrast is descriptive; one subset draw for the 10\%
 regime.
 
 \section*{Reproducibility}
-The protocol, its deviation, the per-run reports and \texttt{run.json} records,
+The protocol, its deviations, the per-run reports and \texttt{run.json} records,
 the analysis code and its tests, and the script that generates every number,
 table and figure in this paper are in
 \url{https://github.com/marcus-vreis/VisionForge} under

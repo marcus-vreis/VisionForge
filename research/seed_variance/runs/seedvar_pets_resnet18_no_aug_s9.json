@@ -1,0 +1,349 @@
+{
+ "id": "seedvar_pets_resnet18_no_aug_s9_20261130_024944_134396",
+ "experiment": "seedvar_pets_resnet18_no_aug_s9",
+ "timestamp": "2026-11-30T02:52:35.145276",
+ "status": "completed",
+ "stopped": false,
+ "device_used": "cuda:0 (NVIDIA GeForce RTX 5060 Ti)",
+ "environment": {
+  "python": "3.13.16",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "torch": "2.14.1+cu130",
+  "torchvision": "0.29.1+cu130",
+  "numpy": "2.4.3",
+  "scipy": "1.17.1",
+  "scikit-learn": "1.8.0",
+  "ultralytics": "8.4.60",
+  "timm": "1.0.27",
+  "optuna": "4.9.0",
+  "pillow": "12.1.1",
+  "pydantic": "2.12.5",
+  "visionforge": "0.23.0",
+  "cuda": "13.0",
+  "cudnn": "92400",
+  "gpu": "NVIDIA GeForce RTX 5060 Ti",
+  "git_revision": "380c5a96aa08ff5679087100e24e6537a2765d46",
+  "git_dirty": "true"
+ },
+ "runtime": {
+  "loader_workers": {
+   "train": 0,
+   "val": 0
+  }
+ },
+ "dataset_fingerprint": {
+  "digest": "aa3e2f06c39ac83882a5b97cb5306945209a5aaaac0bb15867f2206fd2d86657",
+  "method": "manifest",
+  "n_files": 7350,
+  "total_bytes": 790864237,
+  "root": "Classification - oxford-pets",
+  "note": "paths+sizes only: a modification that preserves file size is not detected",
+  "encoding_version": 2
+ },
+ "run_dir": ".",
+ "class_names": [
+  "Abyssinian",
+  "Bengal",
+  "Birman",
+  "Bombay",
+  "British_Shorthair",
+  "Egyptian_Mau",
+  "Maine_Coon",
+  "Persian",
+  "Ragdoll",
+  "Russian_Blue",
+  "Siamese",
+  "Sphynx",
+  "american_bulldog",
+  "american_pit_bull_terrier",
+  "basset_hound",
+  "beagle",
+  "boxer",
+  "chihuahua",
+  "english_cocker_spaniel",
+  "english_setter",
+  "german_shorthaired",
+  "great_pyrenees",
+  "havanese",
+  "japanese_chin",
+  "keeshond",
+  "leonberger",
+  "miniature_pinscher",
+  "newfoundland",
+  "pomeranian",
+  "pug",
+  "saint_bernard",
+  "samoyed",
+  "scottish_terrier",
+  "shiba_inu",
+  "staffordshire_bull_terrier",
+  "wheaten_terrier",
+  "yorkshire_terrier"
+ ],
+ "config": {
+  "name": "seedvar_pets_resnet18_no_aug_s9",
+  "schema_version": 3,
+  "task": "multiclass",
+  "block": "classification",
+  "model": {
+   "name": "resnet18",
+   "num_classes": 37,
+   "pretrained": true,
+   "weights_path": null,
+   "custom_model": null,
+   "timm_model": null
+  },
+  "training": {
+   "learning_rate": 0.001,
+   "epochs": 20,
+   "batch_size": 32,
+   "early_stopping_patience": 5,
+   "optimizer": "adam",
+   "weight_decay": 0.0,
+   "seed": 9,
+   "deterministic": true,
+   "mixed_precision": false,
+   "scheduler": {
+    "kind": "none",
+    "step_size": 10,
+    "gamma": 0.1,
+    "patience": 5,
+    "factor": 0.5,
+    "min_lr": 1e-06
+   },
+   "live_gradcam_every": 0,
+   "live_gradcam_per_class": 0
+  },
+  "data": {
+   "base_dir": "Classification - oxford-pets",
+   "train_dir": "train",
+   "val_dir": "val",
+   "test_dir": "test",
+   "num_workers": 0,
+   "pin_memory": true,
+   "transforms": {
+    "image_size": 224,
+    "augment": true,
+    "horizontal_flip": false,
+    "rotation_degrees": 0,
+    "color_jitter": false,
+    "normalize_mean": [
+     0.485,
+     0.456,
+     0.406
+    ],
+    "normalize_std": [
+     0.229,
+     0.224,
+     0.225
+    ]
+   },
+   "preprocessing": {
+    "steps": []
+   }
+  },
+  "output": {
+   "models_dir": "outputs\\models",
+   "graphics_dir": "outputs\\graphics",
+   "logs_dir": "outputs\\logs",
+   "reports_dir": "outputs\\reports",
+   "figure_formats": [
+    "png"
+   ],
+   "figure_dpi": 300
+  },
+  "device": {
+   "kind": "cuda",
+   "gpu_ids": null
+  },
+  "classification": {
+   "mode": "train",
+   "checkpoint_path": null
+  },
+  "grid_search": null,
+  "random_search": null,
+  "cross_validation": null,
+  "transfer_learning": null,
+  "model_comparison": null,
+  "batch_prediction": null,
+  "export_onnx": null
+ },
+ "metrics": {
+  "best_val_loss": 0.8940166312715282,
+  "best_epoch": 10,
+  "total_epochs": 15,
+  "test_accuracy": 0.6931043881166531,
+  "test_f1": 0.6868149093815539,
+  "test_precision": 0.7139718662788543,
+  "test_recall": 0.6923469128447534,
+  "test_auc_roc": 0.9802182051278588
+ },
+ "history": [
+  {
+   "epoch": 1,
+   "train_loss": 1.5548163075809893,
+   "train_accuracy": 0.5438179347826086,
+   "val_loss": 1.3928602830223415,
+   "val_accuracy": 0.561141304347826
+  },
+  {
+   "epoch": 2,
+   "train_loss": 0.7608333259173061,
+   "train_accuracy": 0.7663043478260869,
+   "val_loss": 1.7682967250761779,
+   "val_accuracy": 0.5149456521739131
+  },
+  {
+   "epoch": 3,
+   "train_loss": 0.42116135277825856,
+   "train_accuracy": 0.8716032608695652,
+   "val_loss": 1.2904421039249585,
+   "val_accuracy": 0.6209239130434783
+  },
+  {
+   "epoch": 4,
+   "train_loss": 0.30450024050862895,
+   "train_accuracy": 0.9035326086956522,
+   "val_loss": 1.3774014426314312,
+   "val_accuracy": 0.6317934782608695
+  },
+  {
+   "epoch": 5,
+   "train_loss": 0.19362205064491086,
+   "train_accuracy": 0.9405570652173914,
+   "val_loss": 1.8036855459213257,
+   "val_accuracy": 0.5760869565217391
+  },
+  {
+   "epoch": 6,
+   "train_loss": 0.14783519631980555,
+   "train_accuracy": 0.9565217391304348,
+   "val_loss": 1.4441123229006063,
+   "val_accuracy": 0.6331521739130435
+  },
+  {
+   "epoch": 7,
+   "train_loss": 0.20820945076158512,
+   "train_accuracy": 0.9354619565217391,
+   "val_loss": 1.30065430506416,
+   "val_accuracy": 0.6358695652173914
+  },
+  {
+   "epoch": 8,
+   "train_loss": 0.13163440478155794,
+   "train_accuracy": 0.9605978260869565,
+   "val_loss": 1.190731696460558,
+   "val_accuracy": 0.6684782608695652
+  },
+  {
+   "epoch": 9,
+   "train_loss": 0.07433756149333456,
+   "train_accuracy": 0.9789402173913043,
+   "val_loss": 1.0270480707935665,
+   "val_accuracy": 0.7377717391304348
+  },
+  {
+   "epoch": 10,
+   "train_loss": 0.050306620817813695,
+   "train_accuracy": 0.9891304347826086,
+   "val_loss": 0.8940166312715282,
+   "val_accuracy": 0.7404891304347826
+  },
+  {
+   "epoch": 11,
+   "train_loss": 0.08107066844873455,
+   "train_accuracy": 0.9728260869565217,
+   "val_loss": 1.553698049939197,
+   "val_accuracy": 0.6385869565217391
+  },
+  {
+   "epoch": 12,
+   "train_loss": 0.23030788165962565,
+   "train_accuracy": 0.9273097826086957,
+   "val_loss": 2.159425699192545,
+   "val_accuracy": 0.5271739130434783
+  },
+  {
+   "epoch": 13,
+   "train_loss": 0.19401780019878692,
+   "train_accuracy": 0.9391983695652174,
+   "val_loss": 1.5829892793427343,
+   "val_accuracy": 0.6467391304347826
+  },
+  {
+   "epoch": 14,
+   "train_loss": 0.07736728009362907,
+   "train_accuracy": 0.9775815217391305,
+   "val_loss": 1.051240904175717,
+   "val_accuracy": 0.7323369565217391
+  },
+  {
+   "epoch": 15,
+   "train_loss": 0.053646095102126506,
+   "train_accuracy": 0.985733695652174,
+   "val_loss": 1.1144267165142556,
+   "val_accuracy": 0.7160326086956522
+  }
+ ],
+ "tests": [],
+ "warnings": [],
+ "metric_cis": {
+  "accuracy": {
+   "metric": "accuracy",
+   "value": 0.6931043881166531,
+   "ci_low": 0.6775688198419187,
+   "ci_high": 0.7081016625783593,
+   "confidence": 0.95,
+   "n_resamples": 1000,
+   "n_samples": 3669
+  },
+  "f1": {
+   "metric": "f1",
+   "value": 0.6868149093815539,
+   "ci_low": 0.6713703712738375,
+   "ci_high": 0.7002763103606048,
+   "confidence": 0.95,
+   "n_resamples": 1000,
+   "n_samples": 3669
+  },
+  "precision": {
+   "metric": "precision",
+   "value": 0.7139718662788543,
+   "ci_low": 0.6997736735422959,
+   "ci_high": 0.7285654588364819,
+   "confidence": 0.95,
+   "n_resamples": 1000,
+   "n_samples": 3669
+  },
+  "recall": {
+   "metric": "recall",
+   "value": 0.6923469128447534,
+   "ci_low": 0.6787939555113114,
+   "ci_high": 0.7058603107707913,
+   "confidence": 0.95,
+   "n_resamples": 1000,
+   "n_samples": 3669
+  },
+  "auc_roc": {
+   "metric": "auc_roc",
+   "value": 0.9802182051278588,
+   "ci_low": 0.9782905360353942,
+   "ci_high": 0.9822455045691982,
+   "confidence": 0.95,
+   "n_resamples": 1000,
+   "n_samples": 3669
+  }
+ },
+ "artifacts": {
+  "model": "best_model.pth",
+  "graphics": [
+   "loss.png",
+   "accuracy.png",
+   "confusion_matrix.png",
+   "confusion_matrix_normalized.png",
+   "roc_curve.png",
+   "precision_recall_curve.png"
+  ],
+  "report": null
+ }
+}

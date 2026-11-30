@@ -164,7 +164,7 @@ def pilot_path(datasets: list[str]) -> Path:
     """``pilot.json`` for the registered grid's pilot; a file of its own otherwise."""
     if datasets == REGISTERED:
         return RESULTS / "pilot.json"
-    return RESULTS / f"pilot__{'_'.join(datasets)}.json"
+    return RESULTS / f"pilot_{'_'.join(datasets)}.json"
 
 
 def pilot(datasets: list[str]) -> None:
