@@ -38,6 +38,7 @@ from visionforge.gui.server_mode import ServerMode, user_slug
 from visionforge.utils.anomaly_config import AnomalyConfig
 from visionforge.utils.config import ExperimentConfig
 from visionforge.utils.detection_config import DetectionConfig
+from visionforge.utils.messages import tr
 from visionforge.utils.regression_config import RegressionConfig
 from visionforge.utils.segmentation_config import SegmentationConfig
 from visionforge.utils.selftest_data import build_regression_dataset
@@ -163,6 +164,85 @@ def test_weights_outside_the_scope_are_refused(world: dict[str, Any]) -> None:
         model={"weights_path": str(world["secret"] / "weights.pt")},
     )
     assert "model.weights_path" in _refused(config, world)
+
+
+def _detection(**over: Any) -> DetectionConfig:
+    body: dict[str, Any] = {"name": "pests", "model": {"num_classes": 2}, "data": {}}
+    for key, value in over.items():
+        body[key] = {**body[key], **value}
+    return DetectionConfig.model_validate(body)
+
+
+def _file(path: Path) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"anything")
+    return str(path)
+
+
+def _pests(world: dict[str, Any]) -> dict[str, str]:
+    (world["shared"] / "pests").mkdir(exist_ok=True)
+    return {"base_dir": str(world["shared"] / "pests")}
+
+
+@pytest.mark.parametrize(
+    "place",
+    [
+        # Where a dataset upload unpacks every file of the archive.
+        "datasets/pests/evil.pt",
+        # The filtered copy of a dataset, which mirrors its tree (ADR-084).
+        "models/_filtered/pests/evil.pt",
+        # What a task file of the person's own writes.
+        "models/own_code/run/weights/best.pt",
+        "models/evil.pt",
+        "reports/evil.pt",
+    ],
+)
+def test_a_detection_checkpoint_the_person_could_have_written_is_refused(
+    world: dict[str, Any], place: str
+) -> None:
+    """ADR-256: Ultralytics unpickles it, so it would be the person's code."""
+    weights = _file(world["own"] / place)
+    config = _detection(data=_pests(world), model={"weights_path": weights})
+    assert _refused(config, world) == tr("server.detection_weights")
+
+
+def test_a_detection_checkpoint_of_a_run_of_the_server_is_accepted(
+    world: dict[str, Any],
+) -> None:
+    for weights in (
+        world["own"] / "models" / "pests_20261130" / "weights" / "last.pt",
+        world["shared"] / "weights" / "operator.pt",
+    ):
+        config = _detection(data=_pests(world), model={"weights_path": _file(weights)})
+        _checked(config, world)
+
+
+def test_a_torchvision_detector_reads_weights_as_data(world: dict[str, Any]) -> None:
+    """Loaded with ``weights_only=True``: the person's own file is taken."""
+    weights = _file(world["own"] / "datasets" / "pests" / "w.pth")
+    model = {
+        "backend": "torchvision",
+        "name": "fasterrcnn_resnet50_fpn",
+        "weights_path": weights,
+    }
+    _checked(_detection(data=_pests(world), model=model), world)
+
+
+def test_a_dataset_yaml_of_the_persons_own_is_refused(world: dict[str, Any]) -> None:
+    """ADR-256: Ultralytics executes the ``download`` entry of that file."""
+    mine = _file(world["own"] / "datasets" / "p" / "data.yaml")
+    assert _refused(_detection(data={"data_yaml": mine}), world) == tr(
+        "server.detection_yaml"
+    )
+    shared = _file(world["shared"] / "pests" / "data.yaml")
+    _checked(_detection(data={"data_yaml": shared}), world)
+
+
+def test_on_a_local_install_a_detection_config_names_any_file(
+    world: dict[str, Any],
+) -> None:
+    mine = _file(world["own"] / "datasets" / "p" / "data.yaml")
+    confine_config(_detection(data={"data_yaml": mine}), world["profile"])
 
 
 LOCKED_AXES = [

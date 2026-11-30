@@ -9769,3 +9769,32 @@ ships with the next release.
 *Still closed:* a person's task's sweep, replicates and paired comparison, hide and restore, the code tour, and user-supplied checkpoints. *Known limits of this step:* the History and the export routes read `run.json` and the files of such a run as data written by the person's code (they are served to that person only, and an export uses that person's own token). An event the child sends is kept in the run's log as it came, each up to `MAX_LINE_BYTES`.
 
 *Verified:* `tests/gui/test_server_user_task_runs.py` trains the scaffold's task (`visionforge new-task`) through the real routes in a real child, on Windows and Linux: the run lands in `models/own_code` whatever `output` the browser sent, the server's registry never gains the task, another account neither lists the run nor finds the task, a refused config fails the run naming the field, and a forged run folder gets no checkpoint action. `tests/gui/test_job_sandbox_bwrap.py` trains the same task inside the reference bubblewrap sandbox (WSL2 Ubuntu 24.04, root and `nobody`; CI job `sandbox`), with the built-in tasks' run folder absent inside. *Not verified:* a GPU inside the sandbox, a real server with several people, a task that needs a package the read-only environment lacks.
+## ADR-256 — On a server a detection config cannot name a file of the person's that Ultralytics would execute
+
+**Date:** 2026-11-30
+**Status:** Accepted
+**Extends:** ADR-215 and ADR-217 (what a config may name on a server), ADR-246 (the dataset upload), ADR-212 (code a user brings)
+
+**Context:** ADR-215 let a config name a path inside the person's own folder and wrote down why that was safe for detection: "nobody can put a file there through the GUI yet, so a detection checkpoint, which Ultralytics unpickles, can only be one the operator placed or one the person's own run wrote". ADR-246 ended that premise: a person sends a .zip and every file of it is unpacked into their datasets folder, whatever its type. Two fields of a detection config hand such a file to Ultralytics 8.4, which runs it:
+
+- `model.weights_path` goes to `YOLO(path)`, which loads it with `torch.load(..., weights_only=False)` (`ultralytics.utils.patches.torch_load`): a pickle, so code.
+- `data.data_yaml` is passed through as it is (`DetectionDataModule.resolve_data_yaml`), and `check_det_dataset` executes its `download` entry (`exec`, or a shell for a `bash` line) when a split it names is missing. The paths inside that file are also read without the server ever seeing them.
+
+So a person on a server could run code of their own in a job's process by uploading two small files, with no `--allow-user-code` and, where the operator set no `VISIONFORGE_JOB_WRAPPER`, as the server's own system user. Every other checkpoint the application loads goes through `torch.load(..., weights_only=True)`.
+
+**Decision:** `confine_config` refuses, on a server, a detection config that names a file the person could have written where Ultralytics would execute it (`_executed_file`):
+
+- `model.weights_path` with the Ultralytics backend, inside the person's own folder, is taken only under the runs the server wrote: `<profile>/models/<run>/...`, never a file directly in `models`, never `models/_*` (the filtered copies of the person's datasets, ADR-084) and never `models/own_code` (the runs a person's own task file writes). Fine-tuning from a previous detection run of one's own keeps working.
+- `data.data_yaml` inside the person's own folder is refused; `data.base_dir`, from which the server writes the YAML itself, is the way to train on an uploaded dataset.
+- A file in a shared folder is the operator's and is taken as before. A local install is unchanged.
+
+The rule sits in `confine_config`, so it covers the run, the strategies, the resume and the evaluation of a stored config, which all pass through it.
+
+**Reason:** the two fields are the only places where the application gives Ultralytics a file chosen by the person, and neither can be made data: Ultralytics has no switch for `weights_only` on a checkpoint that carries the model's class, nor one to turn off `download`. Reading the YAML on the server and refusing a `download` entry was rejected: the file can be replaced by another upload between the check and the training, and its `path`, `train` and `val` entries would still need the same confinement the config gets. Refusing every `.pt` or `.yaml` at upload was rejected too: the type of a file is what the loader decides, not its name, and labels and class lists are legitimately YAML.
+
+**Consequences:** a person can no longer train a detector on a server from a `data.yaml` of their own or start from a detection checkpoint they bring; an operator who wants either places the file in a shared folder. A run recorded with such a field before this change is refused by the routes that re-read its config (test, resume).
+
+**Known limits:** a server that already ran untrusted detection jobs before this change may hold checkpoints written by code a person brought; the rule trusts the run folders as they are. An operator-placed YAML is trusted whole, its paths included.
+
+**Verified:** `tests/gui/test_server_mode_training.py` refuses a detection checkpoint in the person's datasets folder, in `models/_filtered`, in `models/own_code`, directly in `models` and in `reports`, and a `data.yaml` in the person's folder; accepts a checkpoint of a run of the server, a file in a shared folder and a torchvision detector's weights; and leaves a local install alone. The six refusals fail without the change. That Ultralytics 8.4.60 loads with `weights_only=False` and executes `download` was read in the installed package. *Not verified:* an exploit run end to end.
+

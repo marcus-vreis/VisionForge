@@ -1,0 +1,66 @@
+[
+  {
+    "dataset": "pets",
+    "architecture": "resnet18",
+    "status": "success",
+    "metric": 0.7070046334150994,
+    "wall_time_s": 283.2,
+    "error": ""
+  },
+  {
+    "dataset": "pets",
+    "architecture": "resnet18",
+    "status": "success",
+    "metric": 0.7070046334150994,
+    "wall_time_s": 289.8,
+    "error": ""
+  },
+  {
+    "dataset": "pets",
+    "architecture": "convnext_tiny",
+    "status": "success",
+    "metric": 0.9321340964840557,
+    "wall_time_s": 362.0,
+    "error": ""
+  },
+  {
+    "dataset": "pets",
+    "architecture": "swin_t",
+    "status": "success",
+    "metric": 0.9193240665031344,
+    "wall_time_s": 304.9,
+    "error": ""
+  },
+  {
+    "dataset": "flowers102",
+    "architecture": "resnet18",
+    "status": "success",
+    "metric": 0.7614246218897381,
+    "wall_time_s": 159.6,
+    "error": ""
+  },
+  {
+    "dataset": "flowers102",
+    "architecture": "resnet18",
+    "status": "success",
+    "metric": 0.7614246218897381,
+    "wall_time_s": 121.5,
+    "error": ""
+  },
+  {
+    "dataset": "flowers102",
+    "architecture": "convnext_tiny",
+    "status": "success",
+    "metric": 0.9429175475687104,
+    "wall_time_s": 355.7,
+    "error": ""
+  },
+  {
+    "dataset": "flowers102",
+    "architecture": "swin_t",
+    "status": "success",
+    "metric": 0.9281183932346723,
+    "wall_time_s": 313.2,
+    "error": ""
+  }
+]
