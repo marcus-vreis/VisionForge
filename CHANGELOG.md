@@ -15,6 +15,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ### Fixed
 
+- Modo servidor, tarefas próprias: uma unidade que falha com mensagem longa não derruba mais o relatório (o filho corta cada `error` em 4000 caracteres e grava número não finito como `null`); uma busca com mais de 64 eixos e um `data.base_dir` relativo são recusados com 422 antes da fila (ADR-255, atualização).
 - Modo servidor com `VISIONFORGE_JOB_WRAPPER`: o servidor passa ao sandbox todas as pastas em que o job grava (`models`, `graphics`, `logs` e `reports` do perfil), não só `models`. Antes, dentro do sandbox de exemplo, um K-fold, uma busca ou uma comparação de modelos terminava como concluído e o arquivo de resumo sumia junto com o sandbox. O script de exemplo também passa a enxergar `/etc/fonts` (ADR-254, emenda).
 
 ### Added

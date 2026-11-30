@@ -88,7 +88,16 @@ def is_own_code_run(run_dir: Path, profile: Profile) -> bool:
 
 
 def own_code_config(root: Path, config: dict[str, Any]) -> dict[str, Any]:
-    """``config`` with its ``output`` forced to the person's own-code folders."""
+    """``config`` with its ``output`` forced to the person's own-code folders.
+
+    Raises:
+        HTTPException: 422 for a relative ``data.base_dir``, which the child
+            would resolve against its temporary working folder.
+    """
+    data = config.get("data")
+    base_dir = data.get("base_dir") if isinstance(data, dict) else None
+    if isinstance(base_dir, str) and base_dir and not Path(base_dir).is_absolute():
+        raise HTTPException(422, tr("user_task.relative_base_dir"))
     given = config.get("output")
     return {
         **config,

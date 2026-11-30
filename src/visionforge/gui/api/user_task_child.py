@@ -14,12 +14,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from visionforge.core.strict_json import json_safe
 from visionforge.tasks.base import TaskSpec
 from visionforge.tasks.registry import (
     clear_task_registry,
     import_task_file,
     registered_tasks,
 )
+
+# What the server's report models accept of a unit's text and of its overrides;
+# the child cuts to the first and the server refuses past the second up front.
+MAX_TEXT_CHARS = 4000
+MAX_OVERRIDE_KEYS = 64
 
 
 def describe_tasks(directory: str) -> dict[str, Any]:
@@ -84,7 +90,7 @@ def run_user_task(
     cfg = info.spec_cls.Config.model_validate(config)
     result = GenericTaskEngine(info, cfg).run(progress_callback, cancel_token)
     return {
-        "metrics": result.metrics,
+        "metrics": json_safe(result.metrics),
         "best_epoch": result.best_epoch,
         "total_epochs": result.total_epochs,
         "device_used": result.device_used,
@@ -143,7 +149,38 @@ def run_user_strategy(
     runner = CustomTaskRunner(info)
     give_cancel_token(runner, cancel_token)
     complete = info.spec_cls.Config.model_validate(config).model_dump(mode="json")
-    return run(_Job(runner, complete, request, run_id, progress_callback, cancel_token))
+    job = _Job(runner, complete, request, run_id, progress_callback, cancel_token)
+    return bounded_report(run(job))
+
+
+def bounded_report(report: dict[str, Any]) -> dict[str, Any]:
+    """``report`` with each ``error`` cut to the server's limit and no NaN or infinity.
+
+    ``core`` stores ``str(exc)`` whole and a metric may come back non-finite
+    (ADR-061); either would make the server refuse or fail to serve a report
+    that is otherwise honest. The summary files keep the full text.
+    """
+    bounded: dict[str, Any] = _cut_errors(json_safe(report))
+    return bounded
+
+
+def _cut_errors(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {
+            key: _cut(item)
+            if key == "error" and isinstance(item, str)
+            else _cut_errors(item)
+            for key, item in value.items()
+        }
+    if isinstance(value, list):
+        return [_cut_errors(item) for item in value]
+    return value
+
+
+def _cut(text: str) -> str:
+    if len(text) <= MAX_TEXT_CHARS:
+        return text
+    return text[: MAX_TEXT_CHARS - 1] + "…"
 
 
 @dataclass(frozen=True)
@@ -260,4 +297,11 @@ _STRATEGIES: dict[str, Callable[[_Job], dict[str, Any]]] = {
 }
 
 
-__all__ = ["describe_tasks", "run_user_strategy", "run_user_task"]
+__all__ = [
+    "MAX_OVERRIDE_KEYS",
+    "MAX_TEXT_CHARS",
+    "bounded_report",
+    "describe_tasks",
+    "run_user_strategy",
+    "run_user_task",
+]

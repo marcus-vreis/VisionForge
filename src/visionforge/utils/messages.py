@@ -2204,6 +2204,26 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "most {limit} per job."
         ),
     },
+    "user_task.too_many_axes": {
+        "pt": (
+            "A busca varia {axes} campos; uma tarefa própria aceita no máximo "
+            "{limit} por busca."
+        ),
+        "en": (
+            "The search varies {axes} fields; a task of your own accepts at "
+            "most {limit} per search."
+        ),
+    },
+    "user_task.relative_base_dir": {
+        "pt": (
+            "data.base_dir de uma tarefa própria precisa ser um caminho "
+            "absoluto: o job não roda na pasta do seu projeto."
+        ),
+        "en": (
+            "data.base_dir of a task of your own must be an absolute path: "
+            "the job does not run in your project folder."
+        ),
+    },
     "user_task.grid_not_lists": {
         "pt": "Cada eixo da grade precisa de uma lista de valores, não vazia.",
         "en": "Every axis of the grid needs a non-empty list of values.",
