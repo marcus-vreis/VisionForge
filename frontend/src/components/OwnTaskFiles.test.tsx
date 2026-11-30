@@ -120,6 +120,29 @@ describe("the person's own task files on a shared server (ADR-255)", () => {
     expect(problem.detail).toBeNull();
   });
 
+  it("marks a hidden task and offers its tab back, and leaves a visible one alone", () => {
+    const [task] = LISTING.tasks;
+    const listing: CustomSources = {
+      ...LISTING,
+      tasks: [task, { ...task, key: "outra_t", label: "Outra", source: "outra.py", hidden: true }],
+    };
+    const markup = view({ listing, onRestore: noop });
+    const [, first = "", second = ""] = markup.split("<li data-own-task-file=");
+    expect(first).not.toContain(pt.ownTaskFiles.hiddenTag);
+    expect(first).not.toContain(pt.ownTaskFiles.restore);
+    expect(second).toContain('data-own-task="outra_t" data-hidden=""');
+    expect(second).toContain(pt.ownTaskFiles.hiddenTag);
+    expect(second).toContain(`aria-label="${pt.ownTaskFiles.restoreLabel("Outra")}"`);
+  });
+
+  it("shows the restore in progress and locks the other actions", () => {
+    const [task] = LISTING.tasks;
+    const listing: CustomSources = { ...LISTING, tasks: [{ ...task, hidden: true }] };
+    const markup = view({ listing, onRestore: noop, restoring: task.key });
+    expect(markup).toContain(pt.ownTaskFiles.restoring);
+    expect(markup).toMatch(/<input[^>]*disabled/);
+  });
+
   it("has the same words in English", () => {
     expect(Object.keys(en.ownTaskFiles).sort()).toEqual(Object.keys(pt.ownTaskFiles).sort());
     expect(en.datasetsOverlay.tabTasks).toBeTruthy();

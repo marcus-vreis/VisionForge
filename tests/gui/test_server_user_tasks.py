@@ -130,13 +130,20 @@ def test_code_routes_answer_only_where_the_operator_allowed_it() -> None:
         assert answers(key, user_code=True)
     assert set(CODE_READY) <= set(closed_routes())
     assert not set(CODE_READY) & set(closed_routes(user_code=True))
-    # Its strategies answer with the switch; the tour and hiding do not yet.
-    for strategy in ("sweep", "replicates", "replicated-comparison"):
-        assert ROUTE_CLASSES[f"POST /api/custom/{{key}}/{strategy}"] == "code"
-        assert answers(f"POST /api/custom/{{key}}/{strategy}", user_code=True)
-        assert not answers(f"POST /api/custom/{{key}}/{strategy}")
-    assert not answers("GET /api/custom/{key}/code-tour", user_code=True)
-    assert not answers("POST /api/custom/{key}/hide", user_code=True)
+    # Its strategies, hiding and its tour answer with the switch.
+    for key in (
+        *(f"POST /api/custom/{{key}}/{s}" for s in ("sweep", "replicates")),
+        "POST /api/custom/{key}/replicated-comparison",
+        "POST /api/custom/{key}/hide",
+        "POST /api/custom/{key}/unhide",
+        "GET /api/custom/{key}/code-tour",
+    ):
+        assert ROUTE_CLASSES[key] == "code", key
+        assert answers(key, user_code=True)
+        assert not answers(key)
+    # Deleting by key stays closed: a person deletes the file.
+    assert ROUTE_CLASSES["DELETE /api/custom/{key}"] == "off"
+    assert not answers("DELETE /api/custom/{key}", user_code=True)
 
 
 def test_the_switch_needs_server_mode() -> None:
@@ -230,9 +237,15 @@ def test_a_file_sent_becomes_a_task_without_the_server_importing_it(
     # The code ran in the child only.
     assert not [name for name in set(sys.modules) - before if "vf_user_tasks" in name]
     assert "leaf" not in {info.key for info in registered_tasks()}
-    # Its code tour is not open yet.
+    # Its code tour was read by the child too.
     tour = client.get("/api/custom/leaf/code-tour", headers=ANA)
-    assert tour.status_code == 404
+    assert tour.status_code == 200, tour.text
+    assert [section["id"] for section in tour.json()] == [
+        "data",
+        "model",
+        "loss",
+        "validate",
+    ]
 
 
 def test_each_task_names_the_file_that_registers_it(client: TestClient) -> None:

@@ -865,7 +865,7 @@ export const pt = {
   ownTaskFiles: {
     title: "Minhas tarefas neste servidor",
     intro:
-      "Envie um arquivo de tarefa (.py) com a sua tarefa própria. O arquivo é importado só num processo isolado do servidor. Varredura e réplicas ainda não estão disponíveis para tarefas próprias num servidor.",
+      "Envie um arquivo de tarefa (.py) com a sua tarefa própria. O arquivo é importado só num processo isolado do servidor.",
     loading: "carregando…",
     loadFailed: "Não foi possível listar os seus arquivos de tarefa.",
     filesHeading: "Arquivos de tarefa",
@@ -893,6 +893,12 @@ export const pt = {
     deleting: "apagando…",
     deleted: (name: string) => `O arquivo ${name}.py foi apagado.`,
     deleteFailed: "Não foi possível apagar o arquivo:",
+    hiddenTag: "aba oculta",
+    restore: "Restaurar aba",
+    restoreLabel: (label: string) => `Restaurar a aba da tarefa ${label}`,
+    restoring: "restaurando…",
+    restored: (label: string) => `A aba de ${label} voltou.`,
+    restoreFailed: "Não foi possível restaurar a aba:",
   },
   ownDatasets: {
     title: "Meus datasets neste servidor",
@@ -3290,6 +3296,7 @@ export const pt = {
     close: "fechar",
     options: "⚙ opções",
     hideTitle: "Some com a aba; o arquivo continua em user_tasks/",
+    hideTitleServer: "Some com a aba; o arquivo continua em Minhas tarefas, onde a aba pode ser restaurada",
     hide: "👁 Ocultar aba",
     hideNote: "reversível — o arquivo fica",
     hideFailed: "Falha ao ocultar.",

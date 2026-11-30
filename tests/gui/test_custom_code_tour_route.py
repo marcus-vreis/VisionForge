@@ -82,9 +82,8 @@ def test_a_builtin_key_has_no_custom_tour() -> None:
     assert response.status_code == 404
 
 
-def test_server_mode_turns_the_route_off_like_the_other_custom_routes() -> None:
-    route = "GET /api/custom/{key}/code-tour"
-    assert ROUTE_CLASSES[route] == "off"
-    # The form of a task is read from the person's index where the operator
-    # allowed their code (ADR-255); the tour still needs the class itself.
+def test_server_mode_serves_the_tour_only_where_a_persons_code_is_allowed() -> None:
+    # On a server the tour is read from the person's index, which the child
+    # that imported the file filled in (ADR-255).
+    assert ROUTE_CLASSES["GET /api/custom/{key}/code-tour"] == "code"
     assert ROUTE_CLASSES["GET /api/custom/{key}/schema"] == "code"

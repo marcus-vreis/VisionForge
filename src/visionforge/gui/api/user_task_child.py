@@ -14,6 +14,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from visionforge.core.custom_code_tour import custom_code_parts
+from visionforge.gui.api.user_task_store import trimmed_tour
 from visionforge.tasks.base import TaskSpec
 from visionforge.tasks.registry import (
     clear_task_registry,
@@ -27,7 +29,7 @@ def describe_tasks(directory: str) -> dict[str, Any]:
 
     Returns ``{"tasks": [...], "errors": {file name: why it did not import}}``;
     a task carries its descriptor, the file it came from, the JSON Schema of
-    its Config and whether it owns its training loop.
+    its Config, whether it owns its training loop and what its code tour shows.
     """
     clear_task_registry()
     tasks: list[dict[str, Any]] = []
@@ -61,6 +63,8 @@ def _described(info: Any, source: str) -> dict[str, Any]:
         "owns_loop": spec_cls.run is not TaskSpec.run,
         "source": source,
         "config_schema": spec_cls.Config.model_json_schema(),
+        # Read here, where the class is: the server never imports it (ADR-255).
+        "code_tour": trimmed_tour(custom_code_parts(spec_cls)),
     }
 
 

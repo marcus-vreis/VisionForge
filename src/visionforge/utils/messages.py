@@ -2170,6 +2170,14 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Você não tem uma tarefa '{key}'.",
         "en": "You have no task '{key}'.",
     },
+    "user_task.hidden": {
+        "pt": "Aba ocultada. O arquivo continua em Minhas tarefas.",
+        "en": "Tab hidden. The file is still in My tasks.",
+    },
+    "user_task.no_tour": {
+        "pt": "O código desta tarefa ainda não foi lido. Envie o arquivo de novo.",
+        "en": "This task's code has not been read yet. Send its file again.",
+    },
     "user_task.import_failed": {
         "pt": "{file} não pôde ser importado: {error}",
         "en": "{file} could not be imported: {error}",

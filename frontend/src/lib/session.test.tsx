@@ -402,6 +402,8 @@ describe("whether the server runs a person's own task files (ADR-255)", () => {
   it("names the routes the screen asks about", () => {
     expect(ROUTE.customSources).toBe("PUT /api/custom-sources/{name}");
     expect(ROUTE.customTaskCodeTour).toBe("GET /api/custom/{key}/code-tour");
+    expect(ROUTE.customTaskManage).toBe("POST /api/custom/{key}/hide");
+    expect(ROUTE.customTaskDelete).toBe("DELETE /api/custom/{key}");
   });
 
   const STRATEGIES = [

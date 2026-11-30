@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { deleteCustomTask, hideCustomTask } from "../api/client";
 import { useT } from "../i18n/useT";
-import { ROUTE, useRouteOpen } from "../lib/session";
+import { ROUTE, routeOpen, useRouteOpen, useSession } from "../lib/session";
 
 interface CustomTaskManageCardProps {
   taskKey: string;
   label: string;
   /** Called after the tab should stop existing, so the app can refetch tabs. */
   onRemoved: () => void;
+  /** Start with the options shown (the tests render it without a click). */
+  defaultOpen?: boolean;
 }
 
 const sectionLabel: React.CSSProperties = {
@@ -30,9 +32,13 @@ function CustomTaskManageCardInner({
   taskKey,
   label,
   onRemoved,
+  defaultOpen = false,
 }: CustomTaskManageCardProps) {
   const t = useT();
-  const [open, setOpen] = useState(false);
+  const session = useSession();
+  // On a server a person deletes the file in "Minhas tarefas", not by key here.
+  const canDelete = routeOpen(session, ROUTE.customTaskDelete);
+  const [open, setOpen] = useState(defaultOpen);
   const [confirming, setConfirming] = useState(false);
   const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
@@ -122,7 +128,11 @@ function CustomTaskManageCardInner({
               type="button"
               onClick={() => void hide()}
               disabled={busy}
-              title={t.customTaskManage.hideTitle}
+              title={
+                session.server_mode
+                  ? t.customTaskManage.hideTitleServer
+                  : t.customTaskManage.hideTitle
+              }
               style={{
                 padding: "8px 14px",
                 background: "rgb(var(--lt-ink, 255 255 255) / 0.04)",
@@ -149,9 +159,9 @@ function CustomTaskManageCardInner({
             </span>
           </div>
 
-          <div style={{ height: 1, background: "var(--vf-panel-stroke)" }} />
+          {canDelete && <div style={{ height: 1, background: "var(--vf-panel-stroke)" }} />}
 
-          {!confirming ? (
+          {canDelete && (!confirming ? (
             <div
               style={{
                 display: "flex",
@@ -274,7 +284,7 @@ function CustomTaskManageCardInner({
                 </button>
               </div>
             </div>
-          )}
+          ))}
 
           {error && (
             <div

@@ -77,6 +77,9 @@ export const ROUTE = {
   colab: "GET /api/colab/status",
   customTasks: "GET /api/custom/{key}/schema",
   customTaskManage: "POST /api/custom/{key}/hide",
+  /** Deleting a custom task's file by its key; closed on every server, where a
+   *  person deletes the file in "Minhas tarefas" (ADR-255). */
+  customTaskDelete: "DELETE /api/custom/{key}",
   customSources: "PUT /api/custom-sources/{name}",
   customTaskSweep: "POST /api/custom/{key}/sweep",
   customTaskReplicates: "POST /api/custom/{key}/replicates",

@@ -834,7 +834,7 @@ export const en: Dict = {
   ownTaskFiles: {
     title: "My tasks on this server",
     intro:
-      "Send a task file (.py) with your own task. The file is imported only in an isolated process on the server. Sweep and replicates are not available yet for own tasks on a server.",
+      "Send a task file (.py) with your own task. The file is imported only in an isolated process on the server.",
     loading: "loading…",
     loadFailed: "Failed to list your task files.",
     filesHeading: "Task files",
@@ -862,6 +862,12 @@ export const en: Dict = {
     deleting: "deleting…",
     deleted: (name: string) => `The file ${name}.py was deleted.`,
     deleteFailed: "Failed to delete the file:",
+    hiddenTag: "tab hidden",
+    restore: "Restore tab",
+    restoreLabel: (label: string) => `Restore the tab of task ${label}`,
+    restoring: "restoring…",
+    restored: (label: string) => `The tab of ${label} is back.`,
+    restoreFailed: "Failed to restore the tab:",
   },
   ownDatasets: {
     title: "My datasets on this server",
@@ -3072,6 +3078,7 @@ export const en: Dict = {
     close: "close",
     options: "⚙ options",
     hideTitle: "Hides the tab; the file stays in user_tasks/",
+    hideTitleServer: "Hides the tab; the file stays in My tasks, where the tab can be restored",
     hide: "👁 Hide tab",
     hideNote: "reversible — the file stays",
     hideFailed: "Failed to hide the task.",

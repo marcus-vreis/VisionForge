@@ -446,8 +446,9 @@ export async function fetchTasks(): Promise<{ tasks: TaskDescriptor[] }> {
  *  (ADR-255). `sources` are file names without `.py`. */
 export interface CustomSources {
   sources: string[];
-  /** Each task carries the file that registers it, as `<name>.py`. */
-  tasks: (TaskDescriptor & { source: string })[];
+  /** Each task carries the file that registers it, as `<name>.py`, and
+   *  whether its tab is hidden (absent from an older server: not hidden). */
+  tasks: (TaskDescriptor & { source: string; hidden?: boolean })[];
 }
 
 export async function fetchCustomSources(): Promise<CustomSources> {
@@ -1788,6 +1789,13 @@ export async function hideCustomTask(
   key: string,
 ): Promise<CustomTaskActionResponse> {
   return request<CustomTaskActionResponse>(`/custom/${key}/hide`, {
+    method: "POST",
+  });
+}
+
+/** Bring a hidden custom task's tab back. */
+export async function unhideCustomTask(key: string): Promise<CustomTaskActionResponse> {
+  return request<CustomTaskActionResponse>(`/custom/${encodeURIComponent(key)}/unhide`, {
     method: "POST",
   });
 }

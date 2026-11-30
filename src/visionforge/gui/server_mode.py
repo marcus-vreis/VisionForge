@@ -129,8 +129,8 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "POST /api/credentials": "off",
     "DELETE /api/credentials/{provider}": "off",
     "DELETE /api/custom/{key}": "off",
-    "GET /api/custom/{key}/code-tour": "off",
-    "POST /api/custom/{key}/hide": "off",
+    "GET /api/custom/{key}/code-tour": "code",
+    "POST /api/custom/{key}/hide": "code",
     "POST /api/custom/{key}/replicated-comparison": "code",
     "POST /api/custom/{key}/replicates": "code",
     "POST /api/custom/{key}/run": "code",
@@ -139,7 +139,7 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "DELETE /api/custom-sources/{name}": "code",
     "PUT /api/custom-sources/{name}": "code",
     "POST /api/custom/{key}/sweep": "code",
-    "POST /api/custom/{key}/unhide": "off",
+    "POST /api/custom/{key}/unhide": "code",
     "POST /api/dataset/audit": "confined",
     "POST /api/dataset/detect": "confined",
     "POST /api/dataset/download": "confined",
@@ -730,9 +730,9 @@ def closed_routes(user_code: bool = False) -> list[str]:
 
 
 # The ``code`` routes that answer where the operator allowed a person's own
-# code (ADR-255): the task files, the form of a task they register, a run of it
-# and its sweep, replicates and paired comparison. Hiding and the code tour are
-# not here yet.
+# code (ADR-255): the task files, the form of a task they register, a run of it,
+# its sweep, replicates and paired comparison, hiding and restoring its tab, and
+# its code tour. Deleting it by key stays ``off``: a person deletes the file.
 CODE_READY: frozenset[str] = frozenset(
     {
         "POST /api/custom/{key}/run",
@@ -740,6 +740,9 @@ CODE_READY: frozenset[str] = frozenset(
         "POST /api/custom/{key}/replicates",
         "POST /api/custom/{key}/replicated-comparison",
         "GET /api/custom/{key}/schema",
+        "GET /api/custom/{key}/code-tour",
+        "POST /api/custom/{key}/hide",
+        "POST /api/custom/{key}/unhide",
         "GET /api/custom-sources",
         "DELETE /api/custom-sources/{name}",
         "PUT /api/custom-sources/{name}",

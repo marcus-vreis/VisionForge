@@ -8,6 +8,10 @@
   child's own error, and what was there before stays.
 - ``DELETE /api/custom-sources/{name}`` removes one and its tasks.
 
+``set_own_hidden`` hides or restores the tab of one of the person's tasks for
+``POST /api/custom/{key}/hide`` and ``/unhide``, under the same lock, so a file
+sent or deleted meanwhile cannot leave a key hidden that the index lost.
+
 They answer only on a server started with ``--allow-user-code`` (the gate
 closes them otherwise, class ``code``); on a local install nobody has a folder
 of their own and each answers 404, as the upload routes do. The server's own
@@ -40,11 +44,15 @@ from visionforge.gui.api.user_task_store import (
     MAX_SOURCE_BYTES,
     StoredTask,
     UserTaskError,
+    prune_hidden,
+    read_hidden,
     read_index,
     read_source,
     remove_source,
+    set_hidden,
     source_path,
     sources,
+    stored_task,
     stored_tasks,
     tasks_dir,
     write_index,
@@ -71,9 +79,10 @@ class SourceBody(BaseModel):
 
 
 class OwnTaskDescriptor(TaskDescriptor):
-    """A task of the person's index and the file (``<name>.py``) that registers it."""
+    """A task of the person's index, its file (``<name>.py``) and whether it is hidden."""
 
     source: str
+    hidden: bool = False
 
 
 class UserTasksResponse(BaseModel):
@@ -112,13 +121,34 @@ def descriptor(task: StoredTask) -> TaskDescriptor:
 
 
 def _listing(root: Path) -> UserTasksResponse:
+    hidden = read_hidden(root)
     return UserTasksResponse(
         sources=sources(root),
         tasks=[
-            OwnTaskDescriptor(**descriptor(t).model_dump(), source=t.source)
+            OwnTaskDescriptor(
+                **descriptor(t).model_dump(), source=t.source, hidden=t.key in hidden
+            )
             for t in read_index(root)
         ],
     )
+
+
+def visible_tasks(root: Path) -> list[TaskDescriptor]:
+    """The task bar's descriptors of the person's tasks whose tab is not hidden."""
+    hidden = read_hidden(root)
+    return [descriptor(t) for t in read_index(root) if t.key not in hidden]
+
+
+async def set_own_hidden(root: Path, key: str, hidden: bool) -> bool:
+    """Hide or restore the tab of the person's task ``key``; True when it changed.
+
+    Raises:
+        HTTPException: 404 when hiding a task this person does not have.
+    """
+    async with _LOCKS.setdefault(root, asyncio.Lock()):
+        if hidden and stored_task(root, key) is None:
+            raise HTTPException(404, tr("user_task.unknown", key=key))
+        return set_hidden(root, key, hidden)
 
 
 def _nothing(_event: dict[str, Any]) -> None:
@@ -219,6 +249,7 @@ async def put_source(
                 if task.source in errors and task.source != file
             ]
             write_index(root, [*kept, *tasks])
+            prune_hidden(root)
         except UserTaskError as exc:
             _restore(root, name, previous)
             raise HTTPException(422, str(exc)) from exc
@@ -255,6 +286,7 @@ async def delete_source(name: str, request: Request) -> UserTasksResponse:
         # No import is needed to forget a file's tasks; a key another file
         # also registers comes back the next time a file is sent.
         write_index(root, [t for t in read_index(root) if t.source != file])
+        prune_hidden(root)
         return _listing(root)
 
 
@@ -267,4 +299,6 @@ __all__ = [
     "inspect",
     "own_root",
     "router",
+    "set_own_hidden",
+    "visible_tasks",
 ]

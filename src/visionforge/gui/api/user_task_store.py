@@ -3,14 +3,18 @@
 On a server the task files a person brings sit in ``<profile>/tasks/``, one
 ``<name>.py`` each. The server never imports them: a child process behind the
 operator's sandbox does (``user_task_child``), and what it reports is written
-to ``.index.json`` beside the files. The task list, the form schema and, later,
-a run's start read that index, which is data and is validated as data here.
+to ``.index.json`` beside the files. The task list, the form schema, the code
+tour and a run's start read that index, which is data and is validated as data
+here. The keys whose tab the person hid are in ``.hidden.json``, beside it.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
+import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any, Literal
 
@@ -28,6 +32,13 @@ MAX_SOURCES = 32
 # What the index of one person may weigh: 32 files of a few tasks each, every
 # task with its form schema.
 MAX_INDEX_BYTES = 4 * 1024 * 1024
+HIDDEN_NAME = ".hidden.json"
+# Only keys of the index are kept hidden, and an index holds a few per file.
+MAX_HIDDEN = 256
+MAX_HIDDEN_BYTES = 64 * 1024
+# A section of the code tour shows one hook; the child trims a longer one.
+TOUR_MAX_LINES = 2000
+TOUR_MAX_LINE_CHARS = 1000
 
 _NAME = r"[a-z][a-z0-9_]{0,39}"
 _NAME_RE = re.compile(_NAME)
@@ -44,6 +55,27 @@ class UserTaskError(ValueError):
     """A task file or its name cannot be taken as given."""
 
 
+class StoredSection(BaseModel):
+    """What the child read of one hook of a task for its code tour, without wording."""
+
+    id: Literal["data", "model", "loss", "validate", "train"]
+    name: str = Field(max_length=300)
+    file: str = Field(max_length=300)
+    first_line: int = Field(ge=1, le=10_000_000)
+    lines: list[str] = Field(min_length=1, max_length=TOUR_MAX_LINES)
+    first: int = Field(ge=0)
+    last: int = Field(ge=0)
+    readable: bool
+
+    @model_validator(mode="after")
+    def _bounded(self) -> StoredSection:
+        if any(len(line) > TOUR_MAX_LINE_CHARS for line in self.lines):
+            raise ValueError(f"a line above {TOUR_MAX_LINE_CHARS} characters")
+        if not self.first <= self.last < len(self.lines):
+            raise ValueError("the note's lines are not lines of the section")
+        return self
+
+
 class StoredTask(BaseModel):
     """One task a person's file registers, as the inspecting child reported it."""
 
@@ -56,6 +88,8 @@ class StoredTask(BaseModel):
     owns_loop: bool = False
     source: str = Field(pattern=rf"^{_NAME}\.py$")
     config_schema: dict[str, Any]
+    # Empty in an index written before the tour was read at inspection.
+    code_tour: list[StoredSection] = Field(default_factory=list, max_length=5)
 
     @model_validator(mode="after")
     def _consistent(self) -> StoredTask:
@@ -184,22 +218,101 @@ def stored_task(root: Path, key: str) -> StoredTask | None:
     return next((task for task in read_index(root) if task.key == key), None)
 
 
+def trimmed_tour(parts: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The parts of a code tour cut to what ``StoredSection`` keeps."""
+    trimmed = []
+    for part in parts:
+        lines = [line[:TOUR_MAX_LINE_CHARS] for line in part["lines"][:TOUR_MAX_LINES]]
+        end = len(lines) - 1
+        first = min(part["first"], end)
+        trimmed.append(
+            {**part, "lines": lines, "first": first, "last": min(part["last"], end)}
+        )
+    return trimmed
+
+
+def read_hidden(root: Path) -> set[str]:
+    """The keys whose tab the person hid; none when the file is not what was written."""
+    path = tasks_dir(root) / HIDDEN_NAME
+    try:
+        if path.stat().st_size > MAX_HIDDEN_BYTES:
+            raise ValueError("too large")
+        keys = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError) as exc:
+        logger.warning("Hidden tasks {} cannot be read: {}", path, exc)
+        return set()
+    if (
+        not isinstance(keys, list)
+        or len(keys) > MAX_HIDDEN
+        or not all(isinstance(k, str) and _NAME_RE.fullmatch(k) for k in keys)
+    ):
+        logger.warning("Hidden tasks {} are not a list of task keys", path)
+        return set()
+    return set(keys)
+
+
+def write_hidden(root: Path, keys: Iterable[str]) -> None:
+    """Keep ``keys``, those of the index only, as the hidden ones, in one replace."""
+    known = {task.key for task in read_index(root)}
+    kept = sorted(set(keys) & known)[:MAX_HIDDEN]
+    folder = tasks_dir(root)
+    path = folder / HIDDEN_NAME
+    if not kept:
+        path.unlink(missing_ok=True)
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    # Written aside and renamed over: a reader sees the old list or the new one.
+    fd, temporary = tempfile.mkstemp(dir=folder, prefix=".hidden-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(kept, handle)
+        os.replace(temporary, path)
+    except BaseException:
+        Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def set_hidden(root: Path, key: str, hidden: bool) -> bool:
+    """Hide or restore the tab of ``key``; True when that changed anything."""
+    keys = read_hidden(root)
+    if (key in keys) == hidden:
+        return False
+    write_hidden(root, keys | {key} if hidden else keys - {key})
+    return True
+
+
+def prune_hidden(root: Path) -> None:
+    """Forget the hidden keys the index no longer has (a file re-sent or deleted)."""
+    keys = read_hidden(root)
+    if keys:
+        write_hidden(root, keys)
+
+
 __all__ = [
+    "HIDDEN_NAME",
     "INDEX_NAME",
     "MAX_INDEX_BYTES",
     "MAX_SOURCES",
     "MAX_SOURCE_BYTES",
     "TASKS_DIRNAME",
+    "StoredSection",
     "StoredTask",
     "UserTaskError",
+    "prune_hidden",
+    "read_hidden",
     "read_index",
     "read_source",
     "remove_source",
+    "set_hidden",
     "source_path",
     "sources",
     "stored_task",
     "stored_tasks",
     "tasks_dir",
+    "trimmed_tour",
+    "write_hidden",
     "write_index",
     "write_source",
 ]
