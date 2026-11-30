@@ -17,6 +17,11 @@
 \input{numbers}
 \input{numbers_extension}
 \newcommand{\todo}[1]{\textcolor{red}{[TODO: #1]}}
+% LaTeX's \input is not expandable, so a \bottomrule after it lands inside a
+% cell ("Misplaced \noalign"); the primitive leaves nothing behind.
+\makeatletter
+\newcommand{\tablerows}[1]{\@@input #1.tex }
+\makeatother
 
 \title{How Many Seeds Does a Small-Data Ablation Need?\\
 A Pre-registered Study of Seed Variance in Fine-Tuned Image Classifiers}
@@ -214,7 +219,7 @@ needed for 80\% power.}
 Dataset & Arch. & Ablation & Baseline (mean $\pm$ SD) & $\Delta$ [95\% CI] &
 Noise/effect & Reversal $k=1/3/5$ & $n_{80}$ \\
 \midrule
-\input{table_cells}
+\tablerows{table_cells}
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -285,7 +290,7 @@ paired seeds); columns as in Table~\ref{tab:cells}.}
 Dataset & Arch. & Ablation & Baseline (mean $\pm$ SD) & $\Delta$ [95\% CI] &
 Noise/effect & Reversal $k=1/3/5$ & $n_{80}$ \\
 \midrule
-\input{table_extension}
+\tablerows{table_extension}
 \bottomrule
 \end{tabular}
 \end{table*}
