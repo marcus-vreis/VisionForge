@@ -440,6 +440,26 @@ o que não usa mais.
   apagado, mas as ações que releem o dataset (como retomar o treino) deixam de
   funcionar para ele.
 
+## Escolher um checkpoint
+
+Num servidor não há o botão **Procurar** do campo de checkpoint, porque o
+diálogo de arquivos abriria no servidor. No lugar dele, o campo oferece uma
+lista com os checkpoints que você pode usar: os dos treinos que o servidor fez
+por você e, para classificação, regressão e segmentação, os `.pth` ou `.pt`
+que vieram num dataset que você enviou. Cada item mostra de onde veio
+(**treino** ou **dataset**), o tamanho e a data. O campo de texto continua lá.
+
+- Detecção só lista checkpoints de treinos do servidor: o Ultralytics abre o
+  arquivo com pickle, então um arquivo enviado por você não vale (ADR-256).
+- Anomalia não tem checkpoint para escolher.
+- `.safetensors` não aparece: o carregador lê só `.pth` e `.pt`. O arquivo
+  `resume.pt` de um treino também não, porque guarda o estado do treino e não
+  os pesos.
+- A lista traz os 200 mais novos, no máximo, e não segue link para fora da sua
+  pasta. Se algo ficou de fora, a lista avisa.
+- Sem nada a listar, a tela diz que os checkpoints vêm dos seus próprios
+  treinos ou de um dataset enviado. Decisão: ADR-258.
+
 ## Enviar um dataset (.zip)
 
 Na mesma aba, **Enviar .zip** manda um dataset do seu computador para a sua

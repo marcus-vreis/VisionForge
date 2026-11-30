@@ -104,6 +104,7 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "POST /api/anomaly/sweep": "owner",
     "GET /api/artifacts/{file_path:path}": "owner",
     "POST /api/checkpoint/pick": "off",
+    "GET /api/checkpoints/own": "owner",
     "POST /api/classification/replicated-comparison": "owner",
     "POST /api/classification/replicates": "owner",
     "GET /api/code-tour": "open",
@@ -392,6 +393,9 @@ READY: frozenset[str] = frozenset(
         # a full folder gets under the quota again (ADR-227).
         "GET /api/datasets/own",
         "DELETE /api/datasets/own/{name}",
+        # The checkpoints of their own runs and datasets they may name, the
+        # server's replacement for the native file picker (ADR-258).
+        "GET /api/checkpoints/own",
         # A .zip sent in parts, staged in the person's profile and unpacked
         # into their own folder only (ADR-246).
         "POST /api/uploads",

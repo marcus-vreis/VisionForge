@@ -1503,6 +1503,25 @@ export async function fetchOwnDatasets(): Promise<OwnDataset[]> {
   return body.datasets;
 }
 
+/** A checkpoint file the signed-in person may name as `model.weights_path` (ADR-258). */
+export interface OwnCheckpoint {
+  path: string;
+  /** Relative to the person's folder. */
+  label: string;
+  source: "run" | "dataset";
+  size_bytes: number;
+  /** Seconds since the epoch. */
+  modified_at: number;
+}
+
+/** The checkpoints the person may name for `task`, newest first; empty on a
+ *  local install. `truncated` is true when the server cut the list. */
+export async function fetchOwnCheckpoints(
+  task: string,
+): Promise<{ checkpoints: OwnCheckpoint[]; truncated: boolean }> {
+  return request(`/checkpoints/own?task=${encodeURIComponent(task)}`);
+}
+
 /** Delete one of them for good. 409 while a training of theirs runs or waits. */
 export async function deleteOwnDataset(name: string): Promise<{ name: string; status: string }> {
   return request(`/datasets/own/${encodeURIComponent(name)}`, { method: "DELETE" });

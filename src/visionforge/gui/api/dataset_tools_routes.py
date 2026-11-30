@@ -35,6 +35,7 @@ from visionforge.gui.api.http_responses import (
     UNPROCESSABLE_TEXT,
     VALIDATION_ERROR_CONTENT,
 )
+from visionforge.gui.api.own_checkpoints import router as own_checkpoints_router
 from visionforge.gui.api.own_datasets import router as own_datasets_router
 from visionforge.gui.api.sample_dataset import (
     SampleDatasetExistsError,
@@ -66,6 +67,8 @@ _KIND = "kind"
 router = APIRouter()
 # A person's own datasets on a server: listed and deleted (ADR-227).
 router.include_router(own_datasets_router)
+# Their checkpoints, for the weights field that has no file dialog (ADR-258).
+router.include_router(own_checkpoints_router)
 # ...and sent from their browser as a .zip, in parts (ADR-246).
 router.include_router(upload_router)
 

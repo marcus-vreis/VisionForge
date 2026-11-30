@@ -1674,6 +1674,17 @@ export const en: Dict = {
       browse: "Browse",
       cancelled: "Canceled.",
       pickFailed: "Failed to open the file picker.",
+      own: {
+        label: "My checkpoints",
+        choose: "Choose a checkpoint…",
+        loading: "Loading…",
+        failed: "Failed to list the checkpoints.",
+        empty:
+          "No checkpoints here yet. They come from your own runs or from a dataset you sent.",
+        run: "run",
+        dataset: "dataset",
+        truncated: "Only the newest are shown; type the path to use another.",
+      },
     },
     grid: {
       addValue: "+ add to grid",

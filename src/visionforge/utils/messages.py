@@ -2246,6 +2246,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "most {limit} per search."
         ),
     },
+    "user_task.too_many_overrides": {
+        "pt": (
+            "A variante '{variant}' muda {overrides} campos; uma tarefa própria "
+            "aceita no máximo {limit} por variante."
+        ),
+        "en": (
+            "The variant '{variant}' changes {overrides} fields; a task of your "
+            "own accepts at most {limit} per variant."
+        ),
+    },
     "user_task.relative_base_dir": {
         "pt": (
             "data.base_dir de uma tarefa própria precisa ser um caminho "

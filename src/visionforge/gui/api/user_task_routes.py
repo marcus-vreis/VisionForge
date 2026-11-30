@@ -143,10 +143,10 @@ async def set_own_hidden(root: Path, key: str, hidden: bool) -> bool:
     """Hide or restore the tab of the person's task ``key``; True when it changed.
 
     Raises:
-        HTTPException: 404 when hiding a task this person does not have.
+        HTTPException: 404 for a task this person does not have.
     """
     async with _LOCKS.setdefault(root, asyncio.Lock()):
-        if hidden and stored_task(root, key) is None:
+        if stored_task(root, key) is None:
             raise HTTPException(404, tr("user_task.unknown", key=key))
         return set_hidden(root, key, hidden)
 

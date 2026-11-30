@@ -330,6 +330,22 @@ def test_a_sweep_over_more_axes_than_a_row_can_name_is_refused_up_front(
     assert not list(execution._LANES.jobs())
 
 
+def test_a_variant_with_more_overrides_than_a_row_can_name_is_refused_up_front(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    _send(client, source)
+    wide = {f"a.b{i}": 1 for i in range(MAX_OVERRIDE_KEYS + 1)}
+    body = {"config": _base(tmp_path), "variants": {"a": {}, "wide": wide}}
+
+    assert _refused(client, "replicated-comparison", body) == tr(
+        "user_task.too_many_overrides",
+        variant="wide",
+        overrides=len(wide),
+        limit=MAX_OVERRIDE_KEYS,
+    )
+    assert not list(execution._LANES.jobs())
+
+
 def test_a_relative_dataset_folder_is_refused_for_every_strategy(
     client: TestClient, tmp_path: Path, source: str
 ) -> None:

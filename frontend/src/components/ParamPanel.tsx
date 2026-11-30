@@ -66,7 +66,9 @@ import {
   Toggle,
   WorkersField,
 } from "./controls";
-import { ROUTE, useOpenStrategies, useRouteOpen } from "../lib/session";
+import { offersOwnCheckpoints } from "../lib/own-checkpoints";
+import { ROUTE, useOpenStrategies, useRouteOpen, useSession } from "../lib/session";
+import { OwnCheckpointChooser } from "./OwnCheckpointChooser";
 
 interface ParamPanelProps extends PendingImportProps {
   task: TaskDefinition;
@@ -333,9 +335,11 @@ function SchedulerFields({
  * researcher wants to fine-tune from a previously trained run of their own.
  */
 function WeightsPathField({
+  task,
   value,
   onChange,
 }: {
+  task: string;
   value: string;
   onChange: (v: string) => void;
 }) {
@@ -344,6 +348,8 @@ function WeightsPathField({
   const [message, setMessage] = useState<string | null>(null);
 
   const canPickCheckpoint = useRouteOpen(ROUTE.pickCheckpoint);
+  // A server has no native dialog: it lists the person's own checkpoints (ADR-258).
+  const ownList = offersOwnCheckpoints(useSession().server_mode, canPickCheckpoint);
   const handlePick = async () => {
     setPicking(true);
     setMessage(null);
@@ -437,6 +443,7 @@ function WeightsPathField({
           </button>
         )}
       </div>
+      {ownList && <OwnCheckpointChooser task={task} value={value} onPick={onChange} />}
       {message && (
         <span
           style={{
@@ -2663,6 +2670,7 @@ export function ParamPanel({
                 />
               )}
               <WeightsPathField
+                task="classification"
                 value={String(modelData["weights_path"] ?? "")}
                 onChange={(v) => setField("model", "weights_path", v === "" ? null : v)}
               />
