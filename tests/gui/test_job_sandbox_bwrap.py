@@ -380,3 +380,74 @@ def test_a_persons_task_trains_inside_the_sandbox(
     assert (run_dir / "best_model.pth").is_file()
     # The runs of the built-in tasks were not there for it to write into.
     assert list(trusted.iterdir()) == []
+
+
+@pytest.mark.slow
+def test_a_persons_tasks_replicates_run_whole_inside_the_sandbox(
+    sandbox: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-255: the seeds, the summary and the History group, all written in there."""
+    from visionforge.gui.api.schemas import ReplicatesRequest
+    from visionforge.gui.api.user_task_routes import inspect
+    from visionforge.gui.api.user_task_runs import (
+        OWN_RUNS,
+        own_code_config,
+        own_code_folders,
+    )
+    from visionforge.gui.api.user_task_store import write_source
+    from visionforge.gui.api.user_task_strategies import execute_user_strategy
+    from visionforge.tasks.scaffold import scaffold_task
+
+    monkeypatch.setattr(execution, "_JOB_STATES", {})
+    monkeypatch.setattr(execution, "_latest_run_id", None)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    root = tmp_path / "profiles" / "ana"
+    datasets = root / "datasets"
+    datasets.mkdir(parents=True)
+    trusted = root / "models" / "classification"
+    trusted.mkdir(parents=True)
+    scaffold = scaffold_task("leafdemo", directory=tmp_path / "scaffold")
+    write_source(root, "leafdemo", scaffold.read_text(encoding="utf-8"))
+    (task,), errors = asyncio.run(inspect(root))
+    assert errors == {}
+    raw = {
+        "name": "demo",
+        "data": {"base_dir": str(datasets), "num_workers": 0},
+        "training": {"epochs": 2, "batch_size": 16},
+        "device": {"kind": "cpu"},
+        "n_samples": 32,
+    }
+    req = ReplicatesRequest(config=raw, seeds=[1, 2])
+    request = req.model_dump(exclude={"config"})
+    request["metric"] = req.metric or task.primary_metric
+    scope = DatasetScope(readable=(datasets,), owner="ana", own=datasets)
+    state = _begin("own_reps_1")
+
+    async def scenario() -> None:
+        with job_folders(own_code_folders(root, scope)):
+            await asyncio.wait_for(
+                execute_user_strategy(
+                    root,
+                    task,
+                    "replicates",
+                    own_code_config(root, raw),
+                    request,
+                    "own_reps_1",
+                ),
+                900,
+            )
+
+    asyncio.run(scenario())
+
+    assert state.run["status"] == "completed", state.run["error"]
+    report = state.run["report"]
+    own_runs = root / "models" / OWN_RUNS
+    run_dirs = [Path(row["run_dir"]) for row in report["trials"]]
+    assert len(run_dirs) == 2
+    for run_dir in run_dirs:
+        assert run_dir.is_relative_to(own_runs)
+        assert (run_dir / "run.json").is_file()
+    assert Path(report["report_dir"]).is_relative_to(root / "own_code" / "reports")
+    assert any(Path(report["report_dir"]).iterdir())
+    # The runs of the built-in tasks were not there for it to write into.
+    assert list(trusted.iterdir()) == []
