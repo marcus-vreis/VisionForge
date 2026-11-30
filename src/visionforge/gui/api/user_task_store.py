@@ -31,6 +31,7 @@ MAX_INDEX_BYTES = 4 * 1024 * 1024
 
 _NAME = r"[a-z][a-z0-9_]{0,39}"
 _NAME_RE = re.compile(_NAME)
+_BAD_ANSWER = "user_task.bad_answer"
 # Windows opens a device, not a file, for these names whatever the extension.
 _DEVICES = frozenset(
     {"con", "prn", "aux", "nul"}
@@ -134,7 +135,7 @@ def stored_tasks(described: Any) -> list[StoredTask]:
         UserTaskError: when what the child sent is not a list of tasks.
     """
     if not isinstance(described, list):
-        raise UserTaskError(tr("user_task.bad_answer", detail="not a list"))
+        raise UserTaskError(tr(_BAD_ANSWER, detail="not a list"))
     try:
         tasks = [StoredTask.model_validate(item) for item in described]
         # A form schema is JSON; anything else (a path a forged answer
@@ -144,9 +145,9 @@ def stored_tasks(described: Any) -> list[StoredTask]:
         first = exc.errors()[0]
         where = ".".join(str(part) for part in first["loc"])
         detail = f"{where}: {first['msg']}"
-        raise UserTaskError(tr("user_task.bad_answer", detail=detail)) from None
+        raise UserTaskError(tr(_BAD_ANSWER, detail=detail)) from None
     except (TypeError, ValueError) as exc:
-        raise UserTaskError(tr("user_task.bad_answer", detail=str(exc))) from None
+        raise UserTaskError(tr(_BAD_ANSWER, detail=str(exc))) from None
     # Two files that register one key: the last file read wins, as in the
     # registry of a local install.
     return list({task.key: task for task in tasks}.values())

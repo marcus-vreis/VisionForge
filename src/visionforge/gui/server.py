@@ -268,6 +268,25 @@ async def spa_fallback(path: str) -> FileResponse:
 _SERVER: Any = None
 
 
+def _log_job_sandbox(user_code: bool) -> None:
+    """Say which command jobs start through, and that people's code runs behind it."""
+    wrapper = wrapper_command()
+    if wrapper:
+        logger.info(
+            "Server mode: each job's process starts through {} ({})",
+            wrapper[0],
+            WRAPPER_ENV,
+        )
+    if user_code:
+        logger.warning(
+            "Server mode: people may bring task files of their own "
+            "(--allow-user-code). Their code is imported and run only in "
+            "a job's process, behind {}; what it can reach is what that "
+            "command lets it reach.",
+            wrapper[0] if wrapper else WRAPPER_ENV,
+        )
+
+
 def start_server(
     *,
     host: str = "127.0.0.1",
@@ -323,21 +342,7 @@ def start_server(
                 "config folder; set {} to encrypt them",
                 KEY_ENV,
             )
-        wrapper = wrapper_command()
-        if wrapper:
-            logger.info(
-                "Server mode: each job's process starts through {} ({})",
-                wrapper[0],
-                WRAPPER_ENV,
-            )
-        if app.state.server_mode.user_code:
-            logger.warning(
-                "Server mode: people may bring task files of their own "
-                "(--allow-user-code). Their code is imported and run only in "
-                "a job's process, behind {}; what it can reach is what that "
-                "command lets it reach.",
-                wrapper[0] if wrapper else WRAPPER_ENV,
-            )
+        _log_job_sandbox(app.state.server_mode.user_code)
         open_browser = False
     if token_cipher() is not None:
         logger.info("Saved tokens are encrypted with the key in {}", KEY_ENV)

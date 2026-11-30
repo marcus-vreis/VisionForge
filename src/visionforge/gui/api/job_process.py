@@ -267,14 +267,17 @@ class _Relay:
     end: dict[str, Any] | None = None
     drained: threading.Event = field(default_factory=threading.Event)
     max_line: int = MAX_LINE_BYTES
-    # A line longer than ``max_line``: the reader stopped and the child is killed.
+    # A line longer than ``max_line``: the reader stops and ``on_overflow``
+    # ends the child, which would otherwise block writing to a pipe nobody reads.
     overflow: bool = False
+    on_overflow: Callable[[], None] = field(default=lambda: None)
 
     def read(self, stream: IO[bytes]) -> None:
         try:
             while raw := stream.readline(self.max_line + 1):
                 if len(raw) > self.max_line:
                     self.overflow = True
+                    self.on_overflow()
                     return
                 self._take(raw)
         finally:
@@ -311,7 +314,9 @@ class ChildJob:
         self._token = token
         self._grace = grace
         self._exit_grace = exit_grace
-        self._relay = _Relay(put_event, max_line=max_line)
+        self._relay = _Relay(
+            put_event, max_line=max_line, on_overflow=self._end_overflowing
+        )
         self._proc: subprocess.Popen[bytes] | None = None
         self._killed = False
         self._lock = threading.Lock()
@@ -351,6 +356,14 @@ class ChildJob:
             if proc is not None and proc.poll() is None:
                 self._killed = True
                 proc.kill()
+
+    def _end_overflowing(self) -> None:
+        """Kill a child whose line passed the ceiling; the reader calls this."""
+        with self._lock:
+            proc = self._proc
+        if proc is not None and proc.poll() is None:
+            logger.warning("Job child {} wrote too long a line; killing it.", proc.pid)
+            proc.kill()
 
     def _start(self, workdir: Path, home: Path) -> subprocess.Popen[bytes]:
         env = child_env(os.environ, home)
@@ -402,13 +415,6 @@ class ChildJob:
                 return
             except subprocess.TimeoutExpired:
                 pass
-            if self._relay.overflow:
-                logger.warning(
-                    "Job child {} wrote too long a line; killing it.", proc.pid
-                )
-                proc.kill()
-                proc.wait()
-                return
             now = time.monotonic()
             if self._relay.end is not None and not ended:
                 # It said everything; closing its stdin lets it exit.
