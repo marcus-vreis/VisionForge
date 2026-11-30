@@ -828,6 +828,85 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "nenhum",
         "en": "none",
     },
+    # ── operator commands for a server (ADR-257) ─────────────────────────────
+    "server_admin.col_person": {"pt": "PESSOA", "en": "PERSON"},
+    "server_admin.col_slug": {"pt": "PASTA", "en": "SLUG"},
+    "server_admin.col_disk": {"pt": "DISCO", "en": "DISK"},
+    "server_admin.col_runs": {"pt": "Nº RUNS", "en": "RUNS"},
+    "server_admin.col_datasets": {"pt": "Nº DATASETS", "en": "DATASETS"},
+    "server_admin.col_last": {"pt": "ÚLTIMA ATIVIDADE", "en": "LAST ACTIVITY"},
+    "server_admin.no_people": {
+        "pt": "Nenhuma pessoa neste servidor (pasta {folder}).",
+        "en": "No person on this server (folder {folder}).",
+    },
+    "server_admin.default_refused": {
+        "pt": "O perfil padrão é o da instalação local, não de uma pessoa do "
+        "servidor: não é exportado nem removido por este comando.",
+        "en": "The default profile belongs to the local install, not to a person "
+        "of the server: this command neither exports nor removes it.",
+    },
+    "server_admin.unknown": {
+        "pt": "Nenhuma pessoa '{person}' em {folder}. Use a pasta ou o login que "
+        "'visionforge server people' mostra, na pasta em que o servidor roda.",
+        "en": "No person '{person}' in {folder}. Use the slug or the login "
+        "'visionforge server people' shows, in the folder the server runs in.",
+    },
+    "server_admin.linked": {
+        "pt": "{path} é um link, não uma pasta de perfil: nada foi feito.",
+        "en": "{path} is a link, not a profile folder: nothing was done.",
+    },
+    "server_admin.export_exists": {
+        "pt": "{path} já existe; escolha outro nome (nada foi sobrescrito).",
+        "en": "{path} already exists; choose another name (nothing was overwritten).",
+    },
+    "server_admin.export_inside": {
+        "pt": "O .zip não pode ficar dentro da pasta da própria pessoa ({folder}).",
+        "en": "The .zip cannot be inside the person's own folder ({folder}).",
+    },
+    "server_admin.export_failed": {
+        "pt": "Não foi possível gravar {path}: {reason}",
+        "en": "Could not write {path}: {reason}",
+    },
+    "server_admin.exported": {
+        "pt": "{path}: {files} arquivos, {size}. Tokens salvos ficaram de fora: "
+        "{tokens}.",
+        "en": "{path}: {files} files, {size}. Saved tokens were left out: {tokens}.",
+    },
+    "server_admin.none": {"pt": "nenhum", "en": "none"},
+    "server_admin.kind_profile": {"pt": "pasta do perfil", "en": "profile folder"},
+    "server_admin.kind_wandb": {
+        "pt": "pasta local do W&B",
+        "en": "W&B local folder",
+    },
+    "server_admin.kind_colab": {"pt": "login do Colab", "en": "Colab login"},
+    "server_admin.kind_token": {"pt": "token {service}", "en": "{service} token"},
+    "server_admin.would_remove": {
+        "pt": "Seria removido de '{slug}' ({name}):",
+        "en": "Would remove of '{slug}' ({name}):",
+    },
+    "server_admin.holding": {
+        "pt": "  {what}: {path} ({files} arquivos, {size})",
+        "en": "  {what}: {path} ({files} files, {size})",
+    },
+    "server_admin.dry_run": {
+        "pt": "Nada foi apagado. Pare o servidor e repita com --yes --server-stopped.",
+        "en": "Nothing was deleted. Stop the server and repeat with --yes "
+        "--server-stopped.",
+    },
+    "server_admin.need_stopped": {
+        "pt": "--yes apaga sem volta, e a fila do servidor fica só na memória "
+        "dele: pare o servidor e passe também --server-stopped.",
+        "en": "--yes deletes for good, and the server keeps its queue only in "
+        "memory: stop the server and also pass --server-stopped.",
+    },
+    "server_admin.removed": {
+        "pt": "Removido: {what} ({path})",
+        "en": "Removed: {what} ({path})",
+    },
+    "server_admin.remove_failed": {
+        "pt": "Não foi possível apagar {path}: {reason}",
+        "en": "Could not delete {path}: {reason}",
+    },
     # ── runs and the queue ───────────────────────────────────────────────────
     "evidence.audit_failed": {
         "pt": "Não foi possível auditar as imagens: {error}",
