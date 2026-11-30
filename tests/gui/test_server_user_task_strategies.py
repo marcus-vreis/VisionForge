@@ -58,7 +58,7 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
 @pytest.fixture
 def source(tmp_path: Path) -> str:
     """The task file ``visionforge new-task`` writes."""
-    path = scaffold_task(KEY, directory=tmp_path / "scaffold")
+    path: Path = scaffold_task(KEY, directory=tmp_path / "scaffold")
     return path.read_text(encoding="utf-8")
 
 
@@ -266,11 +266,10 @@ def test_a_task_that_owns_its_loop_has_no_sweep() -> None:
     from fastapi import HTTPException
 
     req = SweepRequest(config={}, search_space={"a": [1, 2]})
+    task = _TASK.model_copy(update={"owns_loop": True})
 
     with pytest.raises(HTTPException) as caught:
-        user_task_strategies._check_sweep(
-            req, _TASK.model_copy(update={"owns_loop": True})
-        )
+        user_task_strategies._check_sweep(req, task)
 
     assert caught.value.status_code == 422
     assert caught.value.detail == tr("sweep.level2_selection_unavailable", task="leaf")

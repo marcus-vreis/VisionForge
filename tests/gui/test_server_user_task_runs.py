@@ -90,12 +90,13 @@ def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClie
 @pytest.fixture
 def source(tmp_path: Path) -> str:
     """The task file ``visionforge new-task`` writes."""
-    path = scaffold_task(KEY, directory=tmp_path / "scaffold")
+    path: Path = scaffold_task(KEY, directory=tmp_path / "scaffold")
     return path.read_text(encoding="utf-8")
 
 
 def _root(tmp_path: Path, who: dict[str, str]) -> Path:
-    return tmp_path / "profiles" / user_slug(who["X-Forwarded-User"])
+    slug: str = user_slug(who["X-Forwarded-User"])
+    return tmp_path / "profiles" / slug
 
 
 def _config(tmp_path: Path, who: dict[str, str], **extra: Any) -> dict[str, Any]:
