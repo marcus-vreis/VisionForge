@@ -2273,6 +2273,14 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Você não tem uma tarefa '{key}'.",
         "en": "You have no task '{key}'.",
     },
+    "user_task.hidden": {
+        "pt": "Aba ocultada. O arquivo continua em Minhas tarefas.",
+        "en": "Tab hidden. The file is still in My tasks.",
+    },
+    "user_task.no_tour": {
+        "pt": "O código desta tarefa ainda não foi lido. Envie o arquivo de novo.",
+        "en": "This task's code has not been read yet. Send its file again.",
+    },
     "user_task.import_failed": {
         "pt": "{file} não pôde ser importado: {error}",
         "en": "{file} could not be imported: {error}",
@@ -2305,6 +2313,26 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "en": (
             "This job would train {units} times; a task of your own trains at "
             "most {limit} per job."
+        ),
+    },
+    "user_task.too_many_axes": {
+        "pt": (
+            "A busca varia {axes} campos; uma tarefa própria aceita no máximo "
+            "{limit} por busca."
+        ),
+        "en": (
+            "The search varies {axes} fields; a task of your own accepts at "
+            "most {limit} per search."
+        ),
+    },
+    "user_task.relative_base_dir": {
+        "pt": (
+            "data.base_dir de uma tarefa própria precisa ser um caminho "
+            "absoluto: o job não roda na pasta do seu projeto."
+        ),
+        "en": (
+            "data.base_dir of a task of your own must be an absolute path: "
+            "the job does not run in your project folder."
         ),
     },
     "user_task.grid_not_lists": {

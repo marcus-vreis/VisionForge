@@ -53,10 +53,14 @@ from visionforge.gui.api.submission import (
     profile_dependency,
 )
 from visionforge.gui.api.tracker_exports import exported
-from visionforge.gui.api.user_task_routes import descriptor, own_root
+from visionforge.gui.api.user_task_routes import (
+    own_root,
+    set_own_hidden,
+    visible_tasks,
+)
 from visionforge.gui.api.user_task_routes import router as user_task_router
 from visionforge.gui.api.user_task_runs import submit_user_task
-from visionforge.gui.api.user_task_store import read_index, stored_task
+from visionforge.gui.api.user_task_store import stored_task
 from visionforge.tasks.base import TaskSpec
 from visionforge.tasks.registry import get_task, registered_tasks
 from visionforge.utils.messages import tr
@@ -131,11 +135,11 @@ async def list_tasks(request: Request) -> TaskListResponse:
     Scans ``user_tasks/`` so a freshly dropped task file appears without a
     server restart (ADR-058). On a server that allows a person's own code the
     custom ones are those of the signed-in person, read from their index and
-    never imported here (ADR-255).
+    never imported here, without the ones they hid (ADR-255).
     """
     root = own_root(request)
     if root is not None:
-        own = [descriptor(task) for task in read_index(root)]
+        own = visible_tasks(root)
         return TaskListResponse(tasks=[*_BUILTIN_TASK_DESCRIPTORS, *own])
     from visionforge.tasks.manage import hidden_tasks
     from visionforge.tasks.registry import load_user_tasks
@@ -165,25 +169,38 @@ async def list_tasks(request: Request) -> TaskListResponse:
     responses={404: {"description": NOT_FOUND_TEXT}},
     tags=[TAG_CUSTOM_TASKS],
 )
-async def hide_custom_task(key: str) -> CustomTaskActionResponse:
-    """Stop rendering a custom task's tab, keeping its file untouched."""
+async def hide_custom_task(key: str, request: Request) -> CustomTaskActionResponse:
+    """Stop rendering a custom task's tab, keeping its file untouched.
+
+    On a server the task is one of the signed-in person's (ADR-255).
+    """
     from visionforge.tasks.manage import set_hidden
 
-    _get_custom_task_or_404(key)
-    changed = set_hidden(key, True)
+    root = own_root(request)
+    if root is not None:
+        changed = await set_own_hidden(root, key, True)
+        done = "user_task.hidden"
+    else:
+        _get_custom_task_or_404(key)
+        changed = set_hidden(key, True)
+        done = "custom.hidden"
     return CustomTaskActionResponse(
         key=key,
         action="hidden",
-        detail=tr("custom.hidden") if changed else tr("custom.already_hidden"),
+        detail=tr(done) if changed else tr("custom.already_hidden"),
     )
 
 
 @router.post("/custom/{key}/unhide", tags=[TAG_CUSTOM_TASKS])
-async def unhide_custom_task(key: str) -> CustomTaskActionResponse:
+async def unhide_custom_task(key: str, request: Request) -> CustomTaskActionResponse:
     """Bring a hidden custom task's tab back."""
     from visionforge.tasks.manage import set_hidden
 
-    set_hidden(key, False)
+    root = own_root(request)
+    if root is not None:
+        await set_own_hidden(root, key, False)
+    else:
+        set_hidden(key, False)
     return CustomTaskActionResponse(
         key=key, action="unhidden", detail=tr("custom.unhidden")
     )

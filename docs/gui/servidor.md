@@ -331,8 +331,11 @@ Por padrão um servidor não aceita código de ninguém: as tarefas próprias
 (`user_tasks/`) ficam desligadas. Com `--allow-user-code` cada pessoa passa a
 guardar arquivos de tarefa no próprio perfil, em **Datasets > Minhas tarefas**: a
 tarefa ganha uma aba, o formulário dela carrega e **Treinar** roda um treino
-simples, um sweep, réplicas ou uma comparação replicada. Ocultar a aba e a aba
-Código ainda não valem para uma tarefa própria num servidor.
+simples, um sweep, réplicas ou uma comparação replicada. A aba da tarefa pode
+ser ocultada em **⚙ opções** e volta em **Minhas tarefas** (**Restaurar aba**),
+e a aba **Código** mostra as funções da tarefa. Apagar uma tarefa é apagar o
+arquivo em **Minhas tarefas**: o botão **Excluir do disco** das opções da aba
+não aparece num servidor.
 
 Em **Minhas tarefas** cada tarefa aparece sob o arquivo que a registra. No
 formulário de uma tarefa própria, o campo `data.base_dir` já começa na sua
@@ -347,7 +350,15 @@ O que você, operador, precisa saber antes de ligar:
 - **O servidor nunca importa o arquivo.** Quando alguém envia um arquivo, um
   processo filho o importa e relata quais tarefas ele registra, as métricas e o
   formulário. O servidor confere esse relato campo a campo e guarda só ele
-  (`<perfil>/tasks/.index.json`).
+  (`<perfil>/tasks/.index.json`). A aba **Código** vem desse mesmo relato: o
+  processo filho lê o texto das funções da tarefa (`build_loaders`,
+  `build_model`, `compute_loss`, `compute_metrics` e o `run` de quem tem o
+  próprio loop), cortado em 2000 linhas de até 1000 caracteres por função, e o
+  servidor só o mostra. Uma tarefa guardada antes disso pede o arquivo de novo.
+- **Ocultar é por pessoa.** As chaves ocultas ficam em
+  `<perfil>/tasks/.hidden.json`, só as que o índice tem; reenviar o arquivo
+  mantém a aba oculta, e apagar o arquivo, ou reenviar um que não registra mais
+  a tarefa, esquece a chave.
 - **O treino também roda no processo filho.** O arquivo é importado de novo, a
   configuração é validada e o treino acontece lá dentro. Uma configuração que
   a tarefa recusa não dá erro no formulário: o treino começa e falha com a
@@ -376,6 +387,8 @@ O que você, operador, precisa saber antes de ligar:
 | `GET /api/custom-sources` | Lista os arquivos e as tarefas de quem está conectado. |
 | `PUT /api/custom-sources/{nome}` | Guarda o arquivo (`{"source": "<texto>"}`) e o inspeciona. Erro 422, com o erro do próprio arquivo, se ele não importar ou não registrar nenhuma tarefa; a versão anterior fica. |
 | `DELETE /api/custom-sources/{nome}` | Apaga o arquivo e as tarefas dele. |
+| `POST /api/custom/{tarefa}/hide` e `/unhide` | Oculta e restaura a aba da tarefa. `GET /api/custom-sources` diz `hidden` de cada tarefa. |
+| `GET /api/custom/{tarefa}/code-tour` | As funções da tarefa para a aba **Código**, lidas pelo processo filho na inspeção. |
 | `POST /api/custom/{tarefa}/run` | Põe na fila um treino da tarefa, com a configuração do formulário. |
 | `POST /api/custom/{tarefa}/sweep` | Põe na fila um sweep da tarefa. |
 | `POST /api/custom/{tarefa}/replicates` | Põe na fila réplicas da tarefa com seeds diferentes. |

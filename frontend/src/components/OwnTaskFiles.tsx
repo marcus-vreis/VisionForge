@@ -6,6 +6,7 @@ import {
   fetchCustomSources,
   fetchSession,
   putCustomSource,
+  unhideCustomTask,
   type CustomSources,
 } from "../api/client";
 import { useI18n } from "../i18n/useT";
@@ -56,6 +57,7 @@ export function OwnTaskFiles({ onChanged }: OwnTaskFilesProps) {
   const [sending, setSending] = useState(false);
   const [asking, setAsking] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
+  const [restoring, setRestoring] = useState<string | null>(null);
   const [problem, setProblem] = useState<Problem | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -124,6 +126,25 @@ export function OwnTaskFiles({ onChanged }: OwnTaskFilesProps) {
     }
   };
 
+  const restore = async (task: CustomSources["tasks"][number]) => {
+    setRestoring(task.key);
+    setProblem(null);
+    setNotice(null);
+    try {
+      await unhideCustomTask(task.key);
+      const next = await fetchCustomSources();
+      setNotice(words.restored(task.label));
+      await changed(next);
+    } catch (e) {
+      setProblem({
+        headline: words.restoreFailed,
+        detail: e instanceof ApiError || e instanceof Error ? e.message : String(e),
+      });
+    } finally {
+      setRestoring(null);
+    }
+  };
+
   return (
     <OwnTaskFilesView
       load={load}
@@ -131,6 +152,7 @@ export function OwnTaskFiles({ onChanged }: OwnTaskFilesProps) {
       sending={sending}
       asking={asking}
       deleting={deleting}
+      restoring={restoring}
       problem={problem}
       notice={notice}
       inputRef={input}
@@ -145,6 +167,7 @@ export function OwnTaskFiles({ onChanged }: OwnTaskFilesProps) {
         setAsking(name);
       }}
       onDelete={(name) => void remove(name)}
+      onRestore={(task) => void restore(task)}
     />
   );
 }
@@ -156,24 +179,66 @@ interface OwnTaskFilesViewProps {
   /** The file whose row is asking "delete for good?", if any. */
   asking: string | null;
   deleting: string | null;
+  /** The task whose tab is being restored, if any. */
+  restoring?: string | null;
   problem: Problem | null;
   notice: string | null;
   inputRef?: React.Ref<HTMLInputElement>;
   onPick: (file: File) => void;
   onAsk: (name: string | null) => void;
   onDelete: (name: string) => void;
+  onRestore?: (task: CustomSources["tasks"][number]) => void;
 }
 
-function TaskLine({ task }: { task: CustomSources["tasks"][number] }) {
+type OwnTask = CustomSources["tasks"][number];
+
+interface TaskLineProps {
+  task: OwnTask;
+  busy: boolean;
+  restoring: boolean;
+  onRestore?: (task: OwnTask) => void;
+}
+
+/** One task of a file; a hidden one says so and offers its tab back. */
+function TaskLine({ task, busy, restoring, onRestore }: TaskLineProps) {
+  const { t } = useI18n();
+  const words = t.ownTaskFiles;
   return (
     <li
       data-own-task={task.key}
-      style={{ display: "flex", flexWrap: "wrap", gap: 10, overflowWrap: "anywhere" }}
+      data-hidden={task.hidden ? "" : undefined}
+      style={{
+        display: "flex",
+        flexWrap: "wrap",
+        alignItems: "center",
+        gap: 10,
+        overflowWrap: "anywhere",
+      }}
     >
-      <span style={{ color: "var(--vf-text)" }}>{task.label}</span>
+      <span style={{ color: task.hidden ? "var(--vf-text-dim)" : "var(--vf-text)" }}>
+        {task.label}
+      </span>
       <span style={{ fontFamily: "var(--font-mono)", fontSize: 12, color: "var(--vf-text-dim)" }}>
         {task.key}
       </span>
+      {task.hidden && (
+        <>
+          <span style={{ fontFamily: "var(--font-mono)", fontSize: 11, color: "var(--vf-text-muted)" }}>
+            {words.hiddenTag}
+          </span>
+          {onRestore && (
+            <button
+              type="button"
+              style={{ ...BUTTON, padding: "4px 10px" }}
+              aria-label={words.restoreLabel(task.label)}
+              disabled={busy}
+              onClick={() => onRestore(task)}
+            >
+              {restoring ? words.restoring : words.restore}
+            </button>
+          )}
+        </>
+      )}
     </li>
   );
 }
@@ -202,16 +267,18 @@ export function OwnTaskFilesView({
   sending,
   asking,
   deleting,
+  restoring = null,
   problem,
   notice,
   inputRef,
   onPick,
   onAsk,
   onDelete,
+  onRestore,
 }: OwnTaskFilesViewProps) {
   const { t } = useI18n();
   const words = t.ownTaskFiles;
-  const idle = !sending && deleting === null;
+  const idle = !sending && deleting === null && restoring === null;
   return (
     <section
       data-own-task-files
@@ -339,7 +406,13 @@ export function OwnTaskFilesView({
                   {tasks.length > 0 && (
                     <ul style={{ ...LIST, gap: 4 }} aria-label={words.tasksOf(taskFileLabel(name))}>
                       {tasks.map((task) => (
-                        <TaskLine key={task.key} task={task} />
+                        <TaskLine
+                          key={task.key}
+                          task={task}
+                          busy={!idle}
+                          restoring={restoring === task.key}
+                          onRestore={onRestore}
+                        />
                       ))}
                     </ul>
                   )}
