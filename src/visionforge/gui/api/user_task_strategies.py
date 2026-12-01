@@ -291,13 +291,23 @@ def _check_replicates(req: ReplicatesRequest, task: StoredTask) -> None:
 
 
 def _check_comparison(req: ReplicatedComparisonRequest, task: StoredTask) -> None:
-    """Overrides under ``output``, repeated seeds and too many trainings.
+    """Overrides under ``output``, too many overrides, repeated seeds and trainings.
 
     Raises:
         HTTPException: 422.
     """
-    for overrides in req.variants.values():
+    for name, overrides in req.variants.items():
         _refuse_output(overrides, "profile.where_comparison")
+        if len(overrides) > MAX_OVERRIDE_KEYS:
+            raise HTTPException(
+                422,
+                tr(
+                    "user_task.too_many_overrides",
+                    variant=name[:80],
+                    overrides=len(overrides),
+                    limit=MAX_OVERRIDE_KEYS,
+                ),
+            )
     seeds = _unique_seeds(req.seeds, "compare.seeds_unique")
     _too_many(len(req.variants) * (seeds or req.n_replicates))
 

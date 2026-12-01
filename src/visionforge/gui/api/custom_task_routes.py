@@ -191,9 +191,13 @@ async def hide_custom_task(key: str, request: Request) -> CustomTaskActionRespon
     )
 
 
-@router.post("/custom/{key}/unhide", tags=[TAG_CUSTOM_TASKS])
+@router.post(
+    "/custom/{key}/unhide",
+    responses={404: {"description": NOT_FOUND_TEXT}},
+    tags=[TAG_CUSTOM_TASKS],
+)
 async def unhide_custom_task(key: str, request: Request) -> CustomTaskActionResponse:
-    """Bring a hidden custom task's tab back."""
+    """Bring a hidden custom task's tab back; 404 for a key a server person lacks."""
     from visionforge.tasks.manage import set_hidden
 
     root = own_root(request)

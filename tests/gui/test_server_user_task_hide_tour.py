@@ -158,6 +158,20 @@ def test_a_task_the_person_does_not_have_cannot_be_hidden(
     assert [task["key"] for task in _custom(client, ANA)] == ["leaf"]
 
 
+def test_a_task_the_person_does_not_have_cannot_be_restored(
+    client: TestClient, tmp_path: Path
+) -> None:
+    assert _put(client, "leaf", _task()).status_code == 200
+    assert _hide(client, "leaf").status_code == 200
+
+    answer = _unhide(client, "ghost")
+
+    assert answer.status_code == 404
+    assert "ghost" in answer.json()["detail"]
+    assert _unhide(client, "leaf", who=BIA).status_code == 404
+    assert _hidden_flags(client) == {"leaf": True}
+
+
 def test_without_the_switch_hiding_and_the_tour_stay_closed(plain: TestClient) -> None:
     closed = plain.get("/api/session", headers=ANA).json()["closed"]
     for key in (

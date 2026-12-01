@@ -1722,6 +1722,17 @@ export const pt = {
       browse: "Escolher",
       cancelled: "Cancelado.",
       pickFailed: "Falha ao abrir o seletor.",
+      own: {
+        label: "Meus checkpoints",
+        choose: "Escolher um checkpoint…",
+        loading: "Carregando…",
+        failed: "Não foi possível listar os checkpoints.",
+        empty:
+          "Nenhum checkpoint por aqui ainda. Eles vêm dos seus próprios treinos ou de um dataset que você enviou.",
+        run: "treino",
+        dataset: "dataset",
+        truncated: "Só os mais recentes aparecem; digite o caminho para usar outro.",
+      },
     },
     grid: {
       addValue: "+ valor ao grid",

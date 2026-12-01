@@ -164,7 +164,7 @@ def _executed_file(config: BaseModel, own: Path, runs: Path) -> str | None:
         weights is not None
         and config.model.backend == "ultralytics"
         and _within(weights, own)
-        and not _a_run_of_the_server(weights, runs)
+        and not a_run_of_the_server(weights, runs)
     ):
         return tr("server.detection_weights")
     spec = config.data.data_yaml
@@ -181,12 +181,18 @@ def _within(path: Path, folder: Path) -> bool:
         return False
 
 
-def _a_run_of_the_server(path: Path, runs: Path) -> bool:
+def is_server_run_name(name: str) -> bool:
+    """True when ``name``, a folder directly in ``models``, can be a server run."""
+    return not name.startswith(_NOT_THE_SERVERS_RUNS)
+
+
+def a_run_of_the_server(path: Path, runs: Path) -> bool:
+    """True when ``path`` is a file inside ``<runs>/<run>/``, a run the server wrote."""
     resolved = path.expanduser().resolve()
     if not resolved.is_relative_to(runs):
         return False
     parts = resolved.relative_to(runs).parts
-    return len(parts) > 1 and not parts[0].startswith(_NOT_THE_SERVERS_RUNS)
+    return len(parts) > 1 and is_server_run_name(parts[0])
 
 
 def profile_root(profile: Profile) -> Path:
@@ -385,9 +391,11 @@ __all__ = [
     "MODEL_NAMES",
     "OPEN_BLOCKS",
     "REWRITING",
+    "a_run_of_the_server",
     "closed_blocks",
     "confine_axes",
     "confine_config",
+    "is_server_run_name",
     "profile_root",
     "take_reads",
 ]
