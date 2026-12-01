@@ -64,6 +64,11 @@ EXIT_GRACE_S = 30.0
 # How long the reader may take to see the end of the pipe after the child exits
 # (a forked DataLoader worker can hold it open for a moment).
 _DRAIN_S = 5.0
+# The longest line a child may write on its pipe. An event is a few hundred
+# bytes and a strategy's result a few megabytes; a line is read whole before
+# it is parsed, so without a ceiling a job's code could make the server hold
+# whatever it wrote (ADR-255).
+MAX_LINE_BYTES = 64 * 1024 * 1024
 _POLL_S = 0.1
 
 # Variables passed to the child by name, compared in upper case.
@@ -261,10 +266,19 @@ class _Relay:
     put_event: Callable[[dict[str, Any]], None]
     end: dict[str, Any] | None = None
     drained: threading.Event = field(default_factory=threading.Event)
+    max_line: int = MAX_LINE_BYTES
+    # A line longer than ``max_line``: the reader stops and ``on_overflow``
+    # ends the child, which would otherwise block writing to a pipe nobody reads.
+    overflow: bool = False
+    on_overflow: Callable[[], None] = field(default=lambda: None)
 
     def read(self, stream: IO[bytes]) -> None:
         try:
-            for raw in stream:
+            while raw := stream.readline(self.max_line + 1):
+                if len(raw) > self.max_line:
+                    self.overflow = True
+                    self.on_overflow()
+                    return
                 self._take(raw)
         finally:
             self.drained.set()
@@ -294,12 +308,15 @@ class ChildJob:
         *,
         grace: float = STOP_GRACE_S,
         exit_grace: float = EXIT_GRACE_S,
+        max_line: int = MAX_LINE_BYTES,
     ) -> None:
         self._spec = {**spec, "grace": grace}
         self._token = token
         self._grace = grace
         self._exit_grace = exit_grace
-        self._relay = _Relay(put_event)
+        self._relay = _Relay(
+            put_event, max_line=max_line, on_overflow=self._end_overflowing
+        )
         self._proc: subprocess.Popen[bytes] | None = None
         self._killed = False
         self._lock = threading.Lock()
@@ -339,6 +356,14 @@ class ChildJob:
             if proc is not None and proc.poll() is None:
                 self._killed = True
                 proc.kill()
+
+    def _end_overflowing(self) -> None:
+        """Kill a child whose line passed the ceiling; the reader calls this."""
+        with self._lock:
+            proc = self._proc
+        if proc is not None and proc.poll() is None:
+            logger.warning("Job child {} wrote too long a line; killing it.", proc.pid)
+            proc.kill()
 
     def _start(self, workdir: Path, home: Path) -> subprocess.Popen[bytes]:
         env = child_env(os.environ, home)
@@ -413,6 +438,10 @@ class ChildJob:
     def _outcome(self, proc: subprocess.Popen[bytes]) -> ChildOutcome:
         code = proc.returncode
         end = self._relay.end
+        if self._relay.overflow:
+            limit = self._relay.max_line // (1024 * 1024)
+            error = tr("job.child_too_much", limit=limit)
+            return ChildOutcome("failed", error=error, returncode=code, killed=True)
         if end is not None and end.get("status") == "ok":
             report = end.get("report")
             return ChildOutcome(
@@ -439,13 +468,14 @@ async def run_in_child(
     token: CancellationToken,
     *,
     grace: float = STOP_GRACE_S,
+    max_line: int = MAX_LINE_BYTES,
 ) -> ChildOutcome:
     """Run one block or call in a child process from the event loop; see :class:`ChildJob`.
 
     If the awaiting task is cancelled (the server stops, the queue is reset) the
     child is killed rather than left training with nobody to read it.
     """
-    job = ChildJob(spec, put_event, token, grace=grace)
+    job = ChildJob(spec, put_event, token, grace=grace, max_line=max_line)
     try:
         return await asyncio.to_thread(job.supervise)
     except asyncio.CancelledError:

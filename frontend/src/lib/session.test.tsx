@@ -385,3 +385,19 @@ describe("bootSession", () => {
     }
   });
 });
+
+describe("whether the server runs a person's own task files (ADR-255)", () => {
+  it("is read from a shared server only when it is a boolean", () => {
+    expect(parseSession({ ...SERVER, user_code: true }).user_code).toBe(true);
+    expect(parseSession({ ...SERVER, user_code: false }).user_code).toBe(false);
+    for (const raw of [undefined, null, "true", 1]) {
+      expect(parseSession({ ...SERVER, user_code: raw }).user_code).toBeUndefined();
+    }
+    expect(parseSession({ server_mode: false, user_code: true }).user_code).toBeUndefined();
+  });
+
+  it("names the routes the screen asks about", () => {
+    expect(ROUTE.customSources).toBe("PUT /api/custom-sources/{name}");
+    expect(ROUTE.customTaskCodeTour).toBe("GET /api/custom/{key}/code-tour");
+  });
+});

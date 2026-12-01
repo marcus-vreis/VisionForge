@@ -37,6 +37,24 @@
       "datasets"
     ]
   },
+  "DELETE /api/custom-sources/{name}": {
+    "operationId": "delete_source_api_custom_sources__name__delete",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:name:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "UserTasksResponse"
+      },
+      "404": {},
+      "422": {}
+    },
+    "tags": [
+      "custom-tasks"
+    ]
+  },
   "DELETE /api/custom/{key}": {
     "operationId": "delete_custom_task_api_custom__key__delete",
     "parameters": [
@@ -437,6 +455,25 @@
     },
     "tags": [
       "datasets"
+    ]
+  },
+  "GET /api/custom-sources": {
+    "operationId": "list_sources_api_custom_sources_get",
+    "parameters": [
+      "header:X-VF-Lang:optional"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "UserTasksResponse"
+      },
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      }
+    },
+    "tags": [
+      "custom-tasks"
     ]
   },
   "GET /api/custom/{key}/code-tour": {
@@ -3840,6 +3877,26 @@
     },
     "tags": [
       "integrations"
+    ]
+  },
+  "PUT /api/custom-sources/{name}": {
+    "operationId": "put_source_api_custom_sources__name__put",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:name:required"
+    ],
+    "requestBody": {
+      "application/json": "SourceBody"
+    },
+    "responses": {
+      "200": {
+        "application/json": "UserTasksResponse"
+      },
+      "404": {},
+      "422": {}
+    },
+    "tags": [
+      "custom-tasks"
     ]
   },
   "PUT /api/github/token": {

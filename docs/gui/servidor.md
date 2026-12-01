@@ -101,6 +101,7 @@ visionforge gui --server --trusted-proxy 127.0.0.1 --allowed-host visionforge.me
 | `--max-actions <número>` | Quantas ações pesadas rodam ao mesmo tempo fora da fila, somando todas as pessoas. O padrão é 2. Veja "Ações que rodam na hora". |
 | `--max-queued <número>` | Quantos treinos **cada pessoa** pode ter esperando ou rodando na fila. O padrão é 3. Veja "A fila". |
 | `--quota-gb <número>` | O máximo que a pasta de **cada pessoa** pode ocupar, em GB (aceita decimais, como `0.5`). Sem ela não há limite. Veja "Cota de disco". |
+| `--allow-user-code` | Deixa cada pessoa guardar arquivos de tarefa próprios. Só inicia com `VISIONFORGE_JOB_WRAPPER` definido. Veja "Tarefas próprias num servidor". |
 | `--max-upload-gb <número>` | O maior `.zip` que uma pessoa pode enviar de uma vez como dataset, em GB. O padrão é 5. Veja "Enviar um dataset (.zip)". |
 | `--allowed-host <nome>` | O nome público pelo qual as pessoas chegam (o do proxy). |
 
@@ -323,6 +324,53 @@ e o bubblewrap não consegue criar o sandbox. Instale um
 perfil do AppArmor para o `bwrap` ou rode
 `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`.
 Decisão: ADR-254.
+
+## Tarefas próprias num servidor
+
+Por padrão um servidor não aceita código de ninguém: as tarefas próprias
+(`user_tasks/`) ficam desligadas. Com `--allow-user-code` cada pessoa passa a
+guardar arquivos de tarefa no próprio perfil, em **Datasets > Minhas tarefas**: a
+tarefa ganha uma aba, o formulário dela carrega e **Treinar** roda um treino
+simples. Sweep, réplicas, comparação replicada, ocultar a aba e a aba Código
+ainda não valem para uma tarefa própria num servidor.
+
+O que você, operador, precisa saber antes de ligar:
+
+- **Exige o sandbox.** O servidor recusa iniciar com `--allow-user-code` sem
+  `VISIONFORGE_JOB_WRAPPER`. O código da pessoa só é importado num processo
+  filho, atrás desse comando, e alcança o que o comando deixar. O servidor não
+  consegue conferir se o comando isola de fato; o log de início avisa isso.
+- **O servidor nunca importa o arquivo.** Quando alguém envia um arquivo, um
+  processo filho o importa e relata quais tarefas ele registra, as métricas e o
+  formulário. O servidor confere esse relato campo a campo e guarda só ele
+  (`<perfil>/tasks/.index.json`).
+- **O treino também roda no processo filho.** O arquivo é importado de novo, a
+  configuração é validada e o treino acontece lá dentro. Uma configuração que
+  a tarefa recusa não dá erro no formulário: o treino começa e falha com a
+  mensagem do campo.
+- **Os runs de tarefa própria ficam à parte**, em `<perfil>/models/own_code`,
+  e essa é a única pasta de runs que o sandbox desse job pode gravar. Eles
+  aparecem no Histórico, mas **Continuar**, **Testar**, Grad-CAM, predição em lote, exportar
+  ONNX e rótulos suspeitos não valem para eles: tudo que está na pasta foi
+  escrito pelo código da pessoa.
+- **Cada pessoa vê só as suas.** Os arquivos ficam em `<perfil>/tasks/`, até
+  32 arquivos de 256 KiB. Contam na cota, e com a pasta cheia o envio é
+  recusado (erro 507).
+
+| Rota | O que faz |
+|---|---|
+| `GET /api/custom-sources` | Lista os arquivos e as tarefas de quem está conectado. |
+| `PUT /api/custom-sources/{nome}` | Guarda o arquivo (`{"source": "<texto>"}`) e o inspeciona. Erro 422, com o erro do próprio arquivo, se ele não importar ou não registrar nenhuma tarefa; a versão anterior fica. |
+| `DELETE /api/custom-sources/{nome}` | Apaga o arquivo e as tarefas dele. |
+| `POST /api/custom/{tarefa}/run` | Põe na fila um treino da tarefa, com a configuração do formulário. |
+
+*Verificado:* as rotas contra processos filhos de verdade no Windows e no
+Linux, com a tarefa de exemplo do `visionforge new-task` treinando; e a
+importação e o treino dessa tarefa dentro do sandbox de exemplo (Ubuntu 24.04
+no WSL2 e na CI): a pasta de configuração, a pasta de outra pessoa e os runs
+das tarefas embutidas não existiam para ela. *Não verificado:* a GPU dentro do
+sandbox, um servidor de verdade com várias pessoas e uma tarefa que precise de
+um pacote que o ambiente não tem. Decisão: ADR-255.
 
 ## Ações que rodam na hora
 

@@ -7,6 +7,7 @@ import {
   metricOptions,
   type CustomTaskDefinition,
 } from "../lib/custom-tasks";
+import { customStrategyOpen, openCustomStrategies, useSession } from "../lib/session";
 import { exportConfigToYaml } from "../lib/yaml-config";
 import { suggestCustomTaskName } from "../lib/experiment-name";
 import { resolveSchema, visibleChildren } from "../lib/schema-form";
@@ -196,11 +197,13 @@ export function CustomTaskSteps({
   onImportApplied,
 }: CustomTaskPanelProps & { schema: JsonSchema }) {
   const t = useT();
-  const [strategy, setStrategy] = useState<PanelStrategy>("simple");
+  const session = useSession();
+  const [chosenStrategy, setStrategy] = useState<PanelStrategy>("simple");
   // App keys the step of every task by its tab key (`activeKey`), which for
   // a researcher's task is its bare key: the Treinar lock reads that entry.
   const taskKey = task.key;
   const chooseStrategy = (s: PanelStrategy) => {
+    if (!customStrategyOpen(session, s)) s = "simple";
     setStrategy(s);
     onStrategyChange?.(s);
   };
@@ -222,12 +225,15 @@ export function CustomTaskSteps({
   });
 
   // Custom tasks have no K-fold endpoint, so the selector offers exactly what the API supports.
-  const strategies: { value: PanelStrategy; label: string }[] = [
+  const allStrategies: { value: PanelStrategy; label: string }[] = [
     { value: "simple", label: t.paramPanel.blocks.simple },
     { value: "sweep", label: t.taskPanel.sweep },
     { value: "replicates", label: t.taskPanel.replicates },
     { value: "replicatedComparison", label: t.taskPanel.replicatedComparison },
   ];
+  const strategies = openCustomStrategies(session, allStrategies);
+  // A strategy chosen before the session said it is closed falls back to simple.
+  const strategy = strategies.some((s) => s.value === chosenStrategy) ? chosenStrategy : "simple";
   const strategyLabel = strategies.find((s) => s.value === strategy)?.label ?? "";
   const metrics = metricOptions(task);
   const name = typeof formData.name === "string" ? formData.name : "";

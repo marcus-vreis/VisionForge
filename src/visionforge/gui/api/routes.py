@@ -32,7 +32,7 @@ from visionforge.gui.api.dataset_tools_routes import router as dataset_tools_rou
 from visionforge.gui.api.datasets_routes import router as datasets_router
 from visionforge.gui.api.dvc_routes import build_dvc_router
 from visionforge.gui.api.evaluation_routes import (
-    _reject_group_action,
+    _reject_unresumable,
     build_evaluation_router,
 )
 from visionforge.gui.api.evidence_routes import EvidenceExports, build_evidence_router
@@ -394,7 +394,7 @@ async def resume_run(run_id: str, profile: ProfileDep) -> RunResponse:
         raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
     if _EVIDENCE_EXPORTS.is_exporting(run_dir):
         raise HTTPException(409, tr("evidence.export_busy"))
-    _reject_group_action(run_dir)
+    _reject_unresumable(run_dir, profile)
     try:
         data: dict[str, Any] = json.loads(
             (run_dir / RUN_FILENAME).read_text(encoding="utf-8")

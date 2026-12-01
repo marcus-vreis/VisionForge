@@ -79,7 +79,7 @@ USAGE = DiskUsage()
 # The heavy actions running now, outside the queue (ADR-226).
 SLOTS = ActionSlots()
 
-RouteClass = Literal["open", "owner", "confined", "off"]
+RouteClass = Literal["open", "owner", "confined", "code", "off"]
 """What a route needs before it may answer in server mode.
 
 - ``open``: reads nothing personal.
@@ -87,8 +87,11 @@ RouteClass = Literal["open", "owner", "confined", "off"]
   that is theirs.
 - ``confined``: takes a dataset path, which must sit inside that person's own
   dataset folder.
-- ``off``: acts on the server's own desktop, runs code a user brings, or holds
-  state every user would share; it has no place in server mode.
+- ``code``: keeps or reads code the signed-in person brought. It answers only
+  on a server whose operator allowed that (``--allow-user-code``, ADR-255), and
+  the code itself is only ever imported in a job's child process.
+- ``off``: acts on the server's own desktop, runs code a user brings outside
+  that, or holds state every user would share; it has no place in server mode.
 """
 
 ROUTE_CLASSES: dict[str, RouteClass] = {
@@ -130,8 +133,11 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "POST /api/custom/{key}/hide": "off",
     "POST /api/custom/{key}/replicated-comparison": "off",
     "POST /api/custom/{key}/replicates": "off",
-    "POST /api/custom/{key}/run": "off",
-    "GET /api/custom/{key}/schema": "off",
+    "POST /api/custom/{key}/run": "code",
+    "GET /api/custom/{key}/schema": "code",
+    "GET /api/custom-sources": "code",
+    "DELETE /api/custom-sources/{name}": "code",
+    "PUT /api/custom-sources/{name}": "code",
     "POST /api/custom/{key}/sweep": "off",
     "POST /api/custom/{key}/unhide": "off",
     "POST /api/dataset/audit": "confined",
@@ -513,6 +519,9 @@ class ServerMode:
     max_upload_bytes: int = int(DEFAULT_MAX_UPLOAD_GB * GIB)
     # How many jobs each person may have waiting or running (``--max-queued``).
     max_queued: int = DEFAULT_MAX_QUEUED
+    # Whether a person may bring code of their own (``--allow-user-code``,
+    # ADR-255); it is imported and run only in a job's child process.
+    user_code: bool = False
 
     @classmethod
     def from_options(
@@ -526,6 +535,7 @@ class ServerMode:
         max_actions: int | None = None,
         max_upload_gb: float | None = None,
         max_queued: int | None = None,
+        user_code: bool = False,
     ) -> ServerMode:
         """Validate what the command line gave.
 
@@ -536,12 +546,15 @@ class ServerMode:
                 ``--datasets-dir`` that is not a folder; ``--quota-gb`` without
                 ``--server`` or not above zero; ``--max-actions`` without
                 ``--server`` or below one; ``--max-queued`` likewise;
-                ``--max-upload-gb`` without ``--server`` or not above zero.
+                ``--max-upload-gb`` without ``--server`` or not above zero;
+                ``--allow-user-code`` without ``--server``.
         """
         proxies = [p.strip() for p in trusted_proxies if p.strip()]
         header = user_header.strip()
         shared = [Path(d) for d in datasets_dirs]
         if not enabled:
+            if user_code:
+                raise ServerModeError("--allow-user-code needs --server.")
             _reject_options_without_server(
                 proxies,
                 shared,
@@ -578,6 +591,7 @@ class ServerMode:
                 * GIB
             ),
             max_queued=DEFAULT_MAX_QUEUED if max_queued is None else max_queued,
+            user_code=user_code,
         )
 
     def trusts(self, client_host: str | None) -> bool:
@@ -694,19 +708,39 @@ def _not_a_page(path: str) -> bool:
     return path == "/api" or path.startswith("/api/") or path in _API_DOCUMENTS
 
 
-def answers(key: str) -> bool:
-    """True when the route ``key`` answers in server mode today."""
+def answers(key: str, user_code: bool = False) -> bool:
+    """True when the route ``key`` answers in server mode today.
+
+    ``user_code`` is the operator's ``--allow-user-code``: without it no
+    ``code`` route answers.
+    """
     kind = ROUTE_CLASSES.get(key)
+    if kind == "code":
+        return user_code and key in CODE_READY
     return kind == "open" or (kind in ("owner", "confined") and key in READY)
 
 
-def closed_routes() -> list[str]:
+def closed_routes(user_code: bool = False) -> list[str]:
     """The routes that do not answer in server mode today, for the screen.
 
     The GUI reads this from ``GET /api/session`` and hides what would answer
     404, so the list of what a server offers lives here and nowhere else.
     """
-    return sorted(key for key in ROUTE_CLASSES if not answers(key))
+    return sorted(key for key in ROUTE_CLASSES if not answers(key, user_code))
+
+
+# The ``code`` routes that answer where the operator allowed a person's own
+# code (ADR-255): the task files, the form of a task they register and a run
+# of it. Its strategies, hiding and the code tour are not here yet.
+CODE_READY: frozenset[str] = frozenset(
+    {
+        "POST /api/custom/{key}/run",
+        "GET /api/custom/{key}/schema",
+        "GET /api/custom-sources",
+        "DELETE /api/custom-sources/{name}",
+        "PUT /api/custom-sources/{name}",
+    }
+)
 
 
 class ServerModeGate:
@@ -732,7 +766,7 @@ class ServerModeGate:
             await _refuse(scope, receive, send, 404, "server.route_off")
             return
         key = route_key(scope["method"], scope["path"])
-        if key is None or not answers(key):
+        if key is None or not answers(key, mode.user_code):
             await _refuse(scope, receive, send, 404, "server.route_off")
             return
         await self._serve(mode, key, scope, receive, send)

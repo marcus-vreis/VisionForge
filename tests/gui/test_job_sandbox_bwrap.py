@@ -285,3 +285,98 @@ def test_a_real_k_fold_leaves_its_summary_on_the_servers_disk(
     summaries = list((tmp_path / ROOT / "reports").rglob("cv_summary.json"))
     assert len(summaries) == 1
     assert json.loads(summaries[0].read_text(encoding="utf-8"))["n_folds"] == 2
+
+
+_TASK = """
+from visionforge.tasks import BaseTaskConfig, TaskSpec, register_task
+
+
+@register_task(
+    key="leaf",
+    label="Leaf",
+    accent="#3a9e5f",
+    metrics={"acc": "higher"},
+    primary_metric="acc",
+)
+class Leaf(TaskSpec[BaseTaskConfig]):
+    Config = BaseTaskConfig
+"""
+
+
+def test_a_persons_task_file_is_imported_inside_the_sandbox(
+    sandbox: Any, tmp_path: Path
+) -> None:
+    """ADR-255: the code a person brings sees its own folder and no secret."""
+    from visionforge.gui.api.user_task_routes import inspect
+    from visionforge.gui.api.user_task_store import write_source
+
+    root = tmp_path / "profiles" / "ana"
+    secret = tmp_path / "config" / "token"
+    secret.parent.mkdir()
+    secret.write_text("secret", encoding="utf-8")
+    other = tmp_path / "profiles" / "bruno"
+    other.mkdir(parents=True)
+    write_source(root, "leaf", _TASK)
+    peek = f"import os\nraise RuntimeError([os.path.exists(p) for p in {[str(secret), str(other), str(root / 'tasks')]!r}])\n"
+    write_source(root, "peek", peek)
+
+    tasks, errors = asyncio.run(inspect(root))
+
+    assert errors == {"peek.py": "RuntimeError: [False, False, True]"}
+    assert [task.key for task in tasks] == ["leaf"]
+    # Read-only inside: the import left nothing in the person's folder.
+    assert sorted(p.name for p in (root / "tasks").iterdir()) == ["leaf.py", "peek.py"]
+
+
+@pytest.mark.slow
+def test_a_persons_task_trains_inside_the_sandbox(
+    sandbox: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """ADR-255: the scaffold's task, imported, validated and trained in there."""
+    from visionforge.gui.api.user_task_routes import inspect
+    from visionforge.gui.api.user_task_runs import (
+        OWN_RUNS,
+        execute_user_task,
+        own_code_folders,
+        own_code_outputs,
+    )
+    from visionforge.gui.api.user_task_store import write_source
+    from visionforge.tasks.scaffold import scaffold_task
+
+    monkeypatch.setattr(execution, "_JOB_STATES", {})
+    monkeypatch.setattr(execution, "_latest_run_id", None)
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+    root = tmp_path / "profiles" / "ana"
+    datasets = root / "datasets"
+    datasets.mkdir(parents=True)
+    trusted = root / "models" / "classification"
+    trusted.mkdir(parents=True)
+    scaffold = scaffold_task("leafdemo", directory=tmp_path / "scaffold")
+    write_source(root, "leafdemo", scaffold.read_text(encoding="utf-8"))
+    (task,), errors = asyncio.run(inspect(root))
+    assert errors == {}
+    config = {
+        "name": "demo",
+        "data": {"base_dir": str(datasets), "num_workers": 0},
+        "training": {"epochs": 2, "batch_size": 16},
+        "device": {"kind": "cpu"},
+        "n_samples": 32,
+        "output": own_code_outputs(root),
+    }
+    scope = DatasetScope(readable=(datasets,), owner="ana", own=datasets)
+    state = _begin("own_1")
+
+    async def scenario() -> None:
+        with job_folders(own_code_folders(root, scope)):
+            await asyncio.wait_for(execute_user_task(root, task, config, "own_1"), 600)
+
+    asyncio.run(scenario())
+
+    assert state.run["status"] == "completed", state.run["error"]
+    run_dir = Path(state.run["run_dir"])
+    assert run_dir.is_relative_to(root / "models" / OWN_RUNS)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert record["status"] == "completed"
+    assert (run_dir / "best_model.pth").is_file()
+    # The runs of the built-in tasks were not there for it to write into.
+    assert list(trusted.iterdir()) == []

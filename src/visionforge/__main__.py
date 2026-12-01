@@ -470,6 +470,15 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     gui_parser.add_argument(
+        "--allow-user-code",
+        action="store_true",
+        help=(
+            "in --server mode, let each person keep task files of their own. "
+            "Their code is imported and run only in a job's process, so this "
+            "needs VISIONFORGE_JOB_WRAPPER set to a command that confines it"
+        ),
+    )
+    gui_parser.add_argument(
         "--max-queued",
         type=int,
         default=None,
@@ -681,7 +690,13 @@ def _run_gui_command(args: argparse.Namespace, parser: argparse.ArgumentParser) 
         token_cipher()
         if args.server:
             # A sandbox command that is not there would fail every job later.
-            wrapper_command()
+            wrapper = wrapper_command()
+            if args.allow_user_code and not wrapper:
+                raise JobWrapperError(
+                    "--allow-user-code needs VISIONFORGE_JOB_WRAPPER: a person's "
+                    "code may only run behind the sandbox command the variable "
+                    "names."
+                )
         server_mode = ServerMode.from_options(
             enabled=args.server,
             trusted_proxies=args.trusted_proxy,
@@ -691,6 +706,7 @@ def _run_gui_command(args: argparse.Namespace, parser: argparse.ArgumentParser) 
             max_actions=args.max_actions,
             max_upload_gb=args.max_upload_gb,
             max_queued=args.max_queued,
+            user_code=args.allow_user_code,
         )
     except (ServerModeError, TokenKeyError, JobWrapperError) as exc:
         parser.error(str(exc))

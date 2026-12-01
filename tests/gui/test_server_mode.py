@@ -188,6 +188,7 @@ def test_a_local_install_reports_no_session(monkeypatch: pytest.MonkeyPatch) -> 
         "max_queued": None,
         "github_oauth": False,
         "tokens_encrypted": None,
+        "user_code": None,
     }
 
 

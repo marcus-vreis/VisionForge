@@ -442,6 +442,33 @@ export async function fetchTasks(): Promise<{ tasks: TaskDescriptor[] }> {
   return request<{ tasks: TaskDescriptor[] }>("/tasks");
 }
 
+/** The task files a person keeps on a shared server and the tasks they register
+ *  (ADR-255). `sources` are file names without `.py`. */
+export interface CustomSources {
+  sources: string[];
+  tasks: TaskDescriptor[];
+}
+
+export async function fetchCustomSources(): Promise<CustomSources> {
+  return request<CustomSources>("/custom-sources");
+}
+
+/** Keep `source` as the file `name`. The server imports it in an isolated
+ *  process first: 422 carries that import's own error as `detail`. */
+export async function putCustomSource(name: string, source: string): Promise<CustomSources> {
+  return request<CustomSources>(`/custom-sources/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source }),
+  });
+}
+
+export async function deleteCustomSource(name: string): Promise<CustomSources> {
+  return request<CustomSources>(`/custom-sources/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
+}
+
 /** A custom task's Config schema — drives the generic form. */
 export async function fetchCustomSchema(key: string): Promise<JsonSchema> {
   return request<JsonSchema>(`/custom/${key}/schema`);

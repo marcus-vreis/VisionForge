@@ -157,6 +157,7 @@ def _submit_job(
     profile: Profile | None = None,
     resume_dir: Path | None = None,
     lane: str = LOCAL_LANE,
+    folders: JobFolders | None = None,
 ) -> RunResponse:
     """Queue a training job and report whether it started or is waiting.
 
@@ -179,7 +180,9 @@ def _submit_job(
     lang = current_lang()
     scope = current_scope()
     reads = take_reads()
-    folders = job_folders_for(profile, scope)
+    # A run of a person's own code names narrower folders than the profile's
+    # (ADR-255).
+    folders = folders or job_folders_for(profile, scope)
 
     async def start_in_lang() -> None:
         if lane == LOCAL_LANE:

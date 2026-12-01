@@ -33,6 +33,8 @@ _GROWING = re.compile(
 
 def grows(route: str) -> bool:
     """True when ``route`` (``"METHOD /api/template"``) writes new data to disk."""
+    if route == "PUT /api/custom-sources/{name}":
+        return True  # a person's task file (ADR-255)
     return route.startswith("POST ") and _GROWING.search(route) is not None
 
 
