@@ -63,6 +63,12 @@ export function taskFileLabel(name: string): string {
   return `${name}.py`;
 }
 
+/** The tasks the file `name` (without `.py`) registers, in the index's order. */
+export function tasksOf(listing: CustomSources, name: string): CustomSources["tasks"] {
+  const file = taskFileLabel(name);
+  return listing.tasks.filter((task) => task.source === file);
+}
+
 /** What the screen says about a send that did not keep the file. */
 export interface Problem {
   headline: string;

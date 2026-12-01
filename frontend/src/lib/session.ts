@@ -188,6 +188,12 @@ export function quotaFull(quota: Quota | null | undefined): boolean {
   return !!quota && quota.used_bytes >= quota.limit_bytes;
 }
 
+/** The signed-in person's own datasets folder on a shared server (the server
+ *  lists it first in `dataset_dirs`); null on a local install. */
+export function ownDatasetsDir(session: Session): string | null {
+  return session.server_mode ? (session.dataset_dirs[0] ?? null) : null;
+}
+
 /** True when `route` answers for this session. */
 export function routeOpen(session: Session, route: string | null): boolean {
   return route === null || !session.closed.includes(route);

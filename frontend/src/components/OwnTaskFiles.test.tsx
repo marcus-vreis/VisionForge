@@ -25,6 +25,7 @@ const LISTING: CustomSources = {
       custom: true,
       metrics: {},
       primary_metric: "acc",
+      source: "meu_modelo.py",
     },
   ],
 };
@@ -61,6 +62,15 @@ describe("the person's own task files on a shared server (ADR-255)", () => {
     expect(markup).toContain(`aria-label="${pt.ownTaskFiles.deleteLabel("outra")}"`);
     expect(markup).toContain('accept=".py"');
     expect(markup).not.toContain(pt.ownTaskFiles.confirm("outra"));
+  });
+
+  it("shows each task under the file that registers it, and none under a file with no task", () => {
+    const markup = view();
+    const [, first = "", second = ""] = markup.split("<li data-own-task-file=");
+    expect(first).toContain('data-own-task="meu_modelo"');
+    expect(first).toContain(pt.ownTaskFiles.tasksOf("meu_modelo.py"));
+    expect(second).not.toContain("data-own-task=");
+    expect(second).not.toContain(pt.ownTaskFiles.tasksOf("outra.py"));
   });
 
   it("says the file is imported in isolation", () => {

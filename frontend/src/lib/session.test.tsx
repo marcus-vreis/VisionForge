@@ -16,10 +16,13 @@ import {
   LOCAL_SESSION,
   ROUTE,
   bootSession,
+  customStrategyOpen,
   datasetsOffered,
   getSession,
   gigabytes,
+  openCustomStrategies,
   openStrategies,
+  ownDatasetsDir,
   parseSession,
   quotaFull,
   routeOpen,
@@ -399,5 +402,66 @@ describe("whether the server runs a person's own task files (ADR-255)", () => {
   it("names the routes the screen asks about", () => {
     expect(ROUTE.customSources).toBe("PUT /api/custom-sources/{name}");
     expect(ROUTE.customTaskCodeTour).toBe("GET /api/custom/{key}/code-tour");
+  });
+
+  const STRATEGIES = [
+    { value: "simple" },
+    { value: "sweep" },
+    { value: "replicates" },
+    { value: "replicatedComparison" },
+  ];
+  const STRATEGY_ROUTES = [
+    ROUTE.customTaskSweep,
+    ROUTE.customTaskReplicates,
+    ROUTE.customTaskReplicatedComparison,
+  ];
+
+  it("offers a person's task every strategy where the server runs their code", () => {
+    // What the server lists as closed with --allow-user-code: not the strategies.
+    const withCode: Session = { ...SERVER, user_code: true, closed: [...SERVER.closed] };
+    expect(openCustomStrategies(withCode, STRATEGIES).map((s) => s.value)).toEqual([
+      "simple",
+      "sweep",
+      "replicates",
+      "replicatedComparison",
+    ]);
+    expect(customStrategyOpen(withCode, "replicatedComparison")).toBe(true);
+  });
+
+  it("keeps only the single run where the server does not", () => {
+    const without: Session = {
+      ...SERVER,
+      user_code: false,
+      closed: [...SERVER.closed, ...STRATEGY_ROUTES],
+    };
+    expect(openCustomStrategies(without, STRATEGIES).map((s) => s.value)).toEqual(["simple"]);
+    for (const strategy of ["sweep", "replicates", "replicatedComparison"]) {
+      expect(customStrategyOpen(without, strategy)).toBe(false);
+    }
+    expect(customStrategyOpen(without, "simple")).toBe(true);
+  });
+
+  it("names the strategy routes as the server's route classes do", () => {
+    expect(STRATEGY_ROUTES).toEqual([
+      "POST /api/custom/{key}/sweep",
+      "POST /api/custom/{key}/replicates",
+      "POST /api/custom/{key}/replicated-comparison",
+    ]);
+  });
+});
+
+describe("ownDatasetsDir", () => {
+  it("is the first folder of the session on a server, the person's own", () => {
+    const session: Session = {
+      ...LOCAL_SESSION,
+      server_mode: true,
+      dataset_dirs: ["/p/ana/datasets", "/shared"],
+    };
+    expect(ownDatasetsDir(session)).toBe("/p/ana/datasets");
+  });
+
+  it("is null on a local install and on a server that lists no folder", () => {
+    expect(ownDatasetsDir({ ...LOCAL_SESSION, dataset_dirs: ["/x"] })).toBeNull();
+    expect(ownDatasetsDir({ ...LOCAL_SESSION, server_mode: true })).toBeNull();
   });
 });

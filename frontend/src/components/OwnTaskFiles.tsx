@@ -9,10 +9,10 @@ import {
   type CustomSources,
 } from "../api/client";
 import { useI18n } from "../i18n/useT";
-import type { TaskDescriptor } from "../lib/custom-tasks";
 import {
   sendTaskFile,
   taskFileLabel,
+  tasksOf,
   problemOf,
   type Problem,
 } from "../lib/own-task-files";
@@ -164,7 +164,7 @@ interface OwnTaskFilesViewProps {
   onDelete: (name: string) => void;
 }
 
-function TaskLine({ task }: { task: TaskDescriptor }) {
+function TaskLine({ task }: { task: CustomSources["tasks"][number] }) {
   return (
     <li
       data-own-task={task.key}
@@ -275,69 +275,77 @@ export function OwnTaskFilesView({
         <>
           <div style={HEADING}>{words.filesHeading}</div>
           <ul style={LIST}>
-            {listing.sources.map((name) => (
-              <li
-                key={name}
-                data-own-task-file={name}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  flexWrap: "wrap",
-                  gap: 12,
-                  padding: "10px 12px",
-                  border: "1px solid var(--vf-panel-stroke)",
-                  borderRadius: 10,
-                }}
-              >
-                <span
+            {listing.sources.map((name) => {
+              const tasks = tasksOf(listing, name);
+              return (
+                <li
+                  key={name}
+                  data-own-task-file={name}
                   style={{
-                    flex: "1 1 200px",
-                    minWidth: 0,
-                    fontFamily: "var(--font-mono)",
-                    color: "var(--vf-text)",
-                    overflowWrap: "anywhere",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: 8,
+                    padding: "10px 12px",
+                    border: "1px solid var(--vf-panel-stroke)",
+                    borderRadius: 10,
                   }}
                 >
-                  {taskFileLabel(name)}
-                </span>
-                {asking === name ? (
-                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
-                    <span>{words.confirm(name)}</span>
-                    <button
-                      type="button"
-                      style={BUTTON}
-                      disabled={!idle}
-                      onClick={() => onDelete(name)}
+                  <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+                    <span
+                      style={{
+                        flex: "1 1 200px",
+                        minWidth: 0,
+                        fontFamily: "var(--font-mono)",
+                        color: "var(--vf-text)",
+                        overflowWrap: "anywhere",
+                      }}
                     >
-                      {deleting === name ? words.deleting : words.confirmYes}
-                    </button>
-                    <button type="button" style={BUTTON} disabled={!idle} onClick={() => onAsk(null)}>
-                      {words.confirmNo}
-                    </button>
+                      {taskFileLabel(name)}
+                    </span>
+                    {asking === name ? (
+                      <div
+                        style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: 8 }}
+                      >
+                        <span>{words.confirm(name)}</span>
+                        <button
+                          type="button"
+                          style={BUTTON}
+                          disabled={!idle}
+                          onClick={() => onDelete(name)}
+                        >
+                          {deleting === name ? words.deleting : words.confirmYes}
+                        </button>
+                        <button
+                          type="button"
+                          style={BUTTON}
+                          disabled={!idle}
+                          onClick={() => onAsk(null)}
+                        >
+                          {words.confirmNo}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        style={BUTTON}
+                        aria-label={words.deleteLabel(name)}
+                        disabled={!idle}
+                        onClick={() => onAsk(name)}
+                      >
+                        {words.delete}
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  <button
-                    type="button"
-                    style={BUTTON}
-                    aria-label={words.deleteLabel(name)}
-                    disabled={!idle}
-                    onClick={() => onAsk(name)}
-                  >
-                    {words.delete}
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
-      {load === "ready" && listing.tasks.length > 0 && (
-        <>
-          <div style={HEADING}>{words.tasksHeading}</div>
-          <ul style={{ ...LIST, gap: 4 }}>
-            {listing.tasks.map((task) => (
-              <TaskLine key={task.key} task={task} />
-            ))}
+                  {tasks.length > 0 && (
+                    <ul style={{ ...LIST, gap: 4 }} aria-label={words.tasksOf(taskFileLabel(name))}>
+                      {tasks.map((task) => (
+                        <TaskLine key={task.key} task={task} />
+                      ))}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}

@@ -111,6 +111,18 @@ export function buildCustomForm(schema: JsonSchema): Record<string, unknown> {
   return (defaultsFromSchema(schema, defs) ?? {}) as Record<string, unknown>;
 }
 
+/** The schema defaults, with `data.base_dir` set to `ownDir` when the task
+ *  leaves it empty. A task's own default is never replaced, and no field is
+ *  added to a Config that does not have one. */
+export function seedCustomForm(schema: JsonSchema, ownDir: string | null): Record<string, unknown> {
+  const form = buildCustomForm(schema);
+  const data = form.data;
+  if (!ownDir || typeof data !== "object" || data === null || Array.isArray(data)) return form;
+  const block = data as Record<string, unknown>;
+  if (block.base_dir !== "" && block.base_dir !== null) return form;
+  return { ...form, data: { ...block, base_dir: ownDir } };
+}
+
 /**
  * The payload a custom-task run expects: the form as-is, with the live device
  * selection injected (the DeviceSelector owns it globally, so the schema form
