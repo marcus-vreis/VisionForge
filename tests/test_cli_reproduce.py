@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextvars
 import json
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -336,6 +337,97 @@ def test_a_replicate_set_reproduces_on_cpu_end_to_end(
     assert report["environment_diff"]["device"]["same"] is True
     for path, raw in originals.items():
         assert (path / "run.json").read_bytes() == raw
+
+
+@pytest.fixture
+def task_registry() -> Iterator[None]:
+    from visionforge.tasks import clear_task_registry
+
+    clear_task_registry()
+    yield
+    clear_task_registry()
+
+
+def test_a_custom_task_missing_from_user_tasks_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    task_registry: None,
+) -> None:
+    config = {
+        "name": "mine",
+        "data": {"base_dir": str(tmp_path)},
+        "training": {"epochs": 1, "seed": 3},
+    }
+    record = {"task": "custom:mine", "config": config, "metrics": {"mae": 0.5}}
+    bundle = _record_bundle(tmp_path, record)
+    monkeypatch.chdir(tmp_path)  # no user_tasks/ here
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    _assert_exit_2(capsys, code, "'mine'")
+    assert not (tmp_path / "out" / "models").exists()
+
+
+def test_a_custom_task_replicate_set_reproduces_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    task_registry: None,
+) -> None:
+    """Two seeds of the scaffold's task, bundled, one re-trained from user_tasks/."""
+    from visionforge.core.replicates import run_replicates
+    from visionforge.core.run_groups import replicates_report, write_run_group
+    from visionforge.tasks import clear_task_registry, get_task
+    from visionforge.tasks.runner import CustomTaskRunner
+    from visionforge.tasks.scaffold import scaffold_task
+
+    monkeypatch.chdir(tmp_path)
+    task_file = scaffold_task("repro_task")  # ./user_tasks/repro_task.py
+    runner = CustomTaskRunner(get_task("repro_task"))
+    models = tmp_path / "original" / "models"
+    config = runner.config_type.model_validate(
+        {
+            "name": "mine",
+            "data": {"base_dir": str(tmp_path)},
+            "training": {"epochs": 1, "batch_size": 16},
+            "output": {"models_dir": str(models)},
+            "device": {"kind": "cpu"},
+            "n_samples": 32,
+        }
+    ).model_dump(mode="json")
+    trials = run_replicates(runner, config, [0, 1], "mae")
+    group_dir = write_run_group(
+        kind="replicates",
+        group_id="g-repro",
+        name="mine",
+        config=config,
+        report=replicates_report(trials, [0, 1], "mae"),
+        report_json=None,
+        models_dir=models,
+    )
+    bundle = export_experiment_bundle(group_dir, tmp_path / "custom.zip")
+    clear_task_registry()  # the reproduction finds the task on its own
+    capsys.readouterr()
+
+    out = tmp_path / "repro"
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), "--output", str(out)])
+
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    assert code == 0, report
+    assert (report["kind"], report["seed"]) == ("replicates", 0)
+    assert report["verdict"] == "inside_interval"
+    # The custom engine names a run folder ``<name>_<timestamp>``.
+    run_dir = Path(report["run_dir"])
+    assert run_dir.parent == out / "models"
+    assert run_dir.name.startswith("mine_s0_repro_")
+    assert (run_dir / "run.json").is_file()
+    row = next(m for m in report["metrics"] if m["name"] == "mae")
+    assert row["pi95"] is not None
+    assert row["inside"] is True
+    # Same code, seed and CPU: the deterministic retraining gives the record back.
+    assert row["delta"] == pytest.approx(0.0, abs=1e-6)
+    assert task_file.name in captured.err
+    assert "not checked" in captured.err
 
 
 def test_an_output_that_is_a_file_exits_2(

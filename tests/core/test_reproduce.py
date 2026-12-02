@@ -251,9 +251,77 @@ def test_task_of_names_the_runner_task() -> None:
     assert task_of({}, {"block": "classification"}) == "multiclass"
 
 
-def test_custom_tasks_are_not_supported_yet() -> None:
-    with pytest.raises(ReproduceError, match="custom:mine"):
-        task_of({"task": "custom:mine"}, {"task": "custom:mine"})
+def test_a_custom_task_is_dispatched_by_its_recorded_key() -> None:
+    # A custom task's config names no task; run.json stamps ``custom:<key>``.
+    assert task_of({"task": "custom:mine"}, {"name": "mine"}) == "custom:mine"
+
+
+def test_a_custom_task_without_a_key_is_refused() -> None:
+    with pytest.raises(ReproduceError, match="without a key"):
+        task_of({"task": "custom:"}, {"name": "mine"})
+
+
+def _custom_record(tmp_path: Path) -> dict[str, Any]:
+    (tmp_path / "data").mkdir(exist_ok=True)
+    return {
+        "experiment": "mine",
+        "task": "custom:mine",
+        "config": {
+            "name": "mine",
+            "data": {"base_dir": str(tmp_path / "data")},
+            "training": {"epochs": 1, "seed": 5},
+            "output": {"models_dir": str(tmp_path / "old")},
+        },
+        "metrics": {"mae": 0.4, "test_mae": 0.5, "total_epochs": 1},
+        "artifacts": {},
+    }
+
+
+def test_plan_of_a_custom_task_single_run(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "run.json").write_text(
+        json.dumps(_custom_record(tmp_path)), encoding="utf-8"
+    )
+    plan = plan_reproduction(_bundle(tmp_path, run_dir), output=tmp_path / "out")
+    assert (plan.kind, plan.task, plan.seed) == ("single", "custom:mine", 5)
+    assert plan.config["name"] == "mine_repro"
+    assert plan.config["data"]["base_dir"] == str(tmp_path / "data")
+    assert plan.config["output"]["models_dir"] == str(tmp_path / "out" / "models")
+    # A custom task writes its scores under the names it declared, test_ or not.
+    assert recorded_value(plan, "mae", "test") == pytest.approx(0.4)
+    assert recorded_value(plan, "test_mae", "test") == pytest.approx(0.5)
+
+
+def test_plan_of_a_custom_task_replicate_group(tmp_path: Path) -> None:
+    # The group inherits ``task: custom:<key>`` from the child it reads.
+    models = tmp_path / "models"
+    trials = []
+    for seed, mae in ((0, 0.4), (1, 0.6)):
+        child = models / f"mine_s{seed}" / "20260101_000000"
+        child.mkdir(parents=True)
+        (child / "run.json").write_text(
+            json.dumps({"task": "custom:mine", "metrics": {"mae": mae}}),
+            encoding="utf-8",
+        )
+        trials.append(
+            ReplicateTrial(
+                seed=seed, status="success", metrics={"mae": mae}, run_dir=str(child)
+            )
+        )
+    group = write_run_group(
+        kind="replicates",
+        group_id="g-mine",
+        name="mine",
+        config=_custom_record(tmp_path)["config"],
+        report=replicates_report(trials, [0, 1], "mae"),
+        report_json=None,
+        models_dir=models,
+    )
+    plan = plan_reproduction(_bundle(tmp_path, group), seed=1)
+    assert (plan.kind, plan.task, plan.seed) == ("replicates", "custom:mine", 1)
+    assert plan.config["name"] == "mine_s1_repro"
+    assert recorded_value(plan, "mae", "test") == pytest.approx(0.6)
 
 
 def test_a_custom_task_group_stopped_before_any_run_json_is_refused(
@@ -710,6 +778,34 @@ def test_a_single_run_reproduction_has_no_interval(tmp_path: Path) -> None:
     assert report["metrics"][0]["delta"] == pytest.approx(-0.05)
     assert report["environment_diff"]["torch"]["same"] is False
     assert report["environment_diff"]["device"]["same"] is True
+
+
+def _warnings_of(plan: ReproductionPlan) -> list[str]:
+    from loguru import logger
+
+    messages: list[str] = []
+    sink = logger.add(messages.append, level="WARNING", format="{message}")
+    try:
+        run_reproduction(plan, lambda task: FakeRunner({R2: 0.8}))
+    finally:
+        logger.remove(sink)
+    return messages
+
+
+def test_a_custom_model_from_user_models_is_named_on_the_log(tmp_path: Path) -> None:
+    run_dir = _single_run(tmp_path)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    record["config"]["model"]["custom_model"] = "my_net"
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    plan = plan_reproduction(_bundle(tmp_path, run_dir))
+    (message,) = [m for m in _warnings_of(plan) if "my_net" in m]
+    assert "user_models/" in message
+    assert "not checked" in message
+
+
+def test_no_custom_model_no_warning_about_it(tmp_path: Path) -> None:
+    plan = plan_reproduction(_bundle(tmp_path, _single_run(tmp_path)))
+    assert not [m for m in _warnings_of(plan) if "user_models/" in m]
 
 
 def test_a_replicate_seed_outside_the_interval_is_reported(tmp_path: Path) -> None:

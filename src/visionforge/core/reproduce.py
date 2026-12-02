@@ -21,6 +21,12 @@ quantile and the same clipping to the metric's domain as the recorded ``ci95``
 back into any record. The bundle is read member by member from the ZIP;
 nothing is extracted, and the original run is never written to: the new run
 gets its own name (``<name>_repro``) and lands in the outputs folder.
+
+A researcher-defined task is planned under its recorded ``custom:<key>``; the
+dispatcher finds its code in this machine's ``user_tasks/``, since a bundle
+carries no code (ADR-259). A config naming ``model.custom_model`` likewise
+builds that model from this machine's ``user_models/``. Neither is checked
+against the code that trained the record: the run.json records no hash of it.
 """
 
 from __future__ import annotations
@@ -58,6 +64,8 @@ Split = Literal["test", "validation"]
 Verdict = Literal["inside_interval", "outside_interval", "no_interval"]
 
 REPRO_SUFFIX = "_repro"
+# How a researcher-defined task's run.json names its task (``tasks.engine``).
+CUSTOM_PREFIX = "custom:"
 # The versions that can move a metric between two otherwise identical runs.
 ENVIRONMENT_KEYS = ("python", "torch", "torchvision", "visionforge")
 # Where a config names its dataset; ``data_yaml`` exists only for detection.
@@ -184,15 +192,18 @@ def _section(config: Mapping[str, Any], key: str) -> Mapping[str, Any]:
 def task_of(record: Mapping[str, Any], config: Mapping[str, Any]) -> str:
     """The task the runner dispatcher knows the config by.
 
+    A researcher-defined task is ``custom:<key>``, as its run.json stamps it.
+
     Raises:
-        ReproduceError: for a researcher-defined task or a classification
-            config whose block is not a plain training.
+        ReproduceError: for a record that does not say its task, a
+            ``custom:`` without a key, or a classification config whose
+            block is not a plain training.
     """
     top = record.get("task")
-    if isinstance(top, str) and top.startswith("custom:"):
-        raise ReproduceError(
-            f"reproducing the custom task '{top}' is not supported yet"
-        )
+    if isinstance(top, str) and top.startswith(CUSTOM_PREFIX):
+        if not top.removeprefix(CUSTOM_PREFIX):
+            raise ReproduceError("the bundle names a custom task without a key")
+        return top
     if top is None and "task" not in config and "block" not in config:
         # Every built-in config names its task or its classification block. A
         # custom task's group stopped before any seed wrote run.json inherits
@@ -547,6 +558,18 @@ def _current_record(run_dir: Path | None) -> dict[str, Any]:
     return {"environment": capture_environment()}
 
 
+def _warn_own_model(config: Mapping[str, Any]) -> None:
+    """Say on the log that a ``model.custom_model`` is built from local code."""
+    name = _section(config, "model").get("custom_model")
+    if isinstance(name, str) and name:
+        logger.warning(
+            "The config names the custom model '{}': it is built from "
+            "user_models/ on this machine. The bundle does not carry that code, "
+            "and whether it is the code that trained the record is not checked.",
+            name,
+        )
+
+
 def run_reproduction(
     plan: ReproductionPlan, runner_for: Callable[[str], TaskRunner]
 ) -> dict[str, Any]:
@@ -555,7 +578,7 @@ def run_reproduction(
     The compared metrics are the runner's final ones (test split), or its
     validation ones when the task has no test split, plus every metric the
     group's aggregates name. ``runner_for`` is the dispatcher of ``visionforge
-    run`` (``cli_strategies.runner_for``).
+    run`` plus the researcher's tasks (``cli_strategies.reproduce_runner_for``).
 
     Raises:
         ValueError: the config does not validate for its task (nothing trained),
@@ -565,6 +588,7 @@ def run_reproduction(
     """
     runner = runner_for(plan.task)
     cfg = runner.config_type.model_validate(plan.config)
+    _warn_own_model(plan.config)
     result: RunResult = runner.run(cfg)
     if result.status != _SUCCESS:
         raise RuntimeError(f"the reproduction training failed: {result.error}")
