@@ -8399,6 +8399,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Amended 2026-11-18: four gaps found in review.** A metric the reproduction reports as NaN or infinite, where the group has a `pi95`, counts as outside (exit 1); before, it left the verdict at `no_interval` and exit 0. A replicate group whose reproduction has no test split exits 2: the group's aggregates are test scores and cannot judge validation ones. The recorded value and the delta are reported only for the seed's own finished run: a single run re-trained with `--seed` other than its recorded seed, or a replicate that stopped or failed, gets `recorded: null`. A `--output` that is a file, or a config whose `training` or `output` is not a mapping, exits 2 instead of a traceback.
 
+**Amended 2026-12-02 (ADR-259):** a researcher-defined task is no longer refused: its single run and its replicate group are reproduced with the task's code from the local `user_tasks/`.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18
@@ -9871,3 +9873,32 @@ The screen shows a chooser fed by the route in the weights field when the sessio
 Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now answers 404 for a key the person does not have, as `hide` does (it answered 200 "Aba restaurada" and changed nothing). A paired comparison of a person's own task with a variant of more than `MAX_OVERRIDE_KEYS` (64) overrides is refused with 422 before it is queued (`user_task.too_many_overrides`); its report used to be refused after every training.
 
 **Verified:** `tests/gui/test_server_mode_own_checkpoints.py`: the lists for each task on a fixture tree (runs, a stray file, `_filtered`, `own_code`, `resume.pt`, `.safetensors`, a dataset's files); every listed file accepted by `confine_config` for classification and detection; the detection files the rule refuses absent from the list; another person's files never listed; a directory link (a junction where symlinks are not allowed) out of the folder not followed; newest first, the entry limit, the depth and scan bounds; a local install. `tests/gui/test_server_user_task_hide_tour.py` and `test_server_user_task_strategies.py` cover the 404 and the 422. *Not verified:* a file symbolic link (the test skips where the account cannot create one), a real server with several people, the screen in a browser.
+
+## ADR-259 — `visionforge reproduce` re-trains a researcher-defined task from the local `user_tasks/`
+
+**Date:** 2026-12-02
+**Status:** Accepted
+**Extends:** ADR-210 (`visionforge reproduce`), ADR-058 (custom tasks), ADR-048 (custom models), ADR-135 (experiment bundle)
+
+**Context:** ADR-210 refused a bundle whose run.json says `task: custom:<key>` with exit 2, "not supported yet". The roadmap listed reproduction of researcher-defined tasks as the next step, and the 1.0.0 criteria ask for a stability guarantee for `user_tasks/` and `user_models/`. A bundle never carries code: `experiment_bundle` leaves out every path under `user_tasks/` and `user_models/` (`_PRIVATE_NAMES`), and its documentation says it executes nothing. A built-in task is reproduced with the VisionForge installed on the reproducer's machine, and the environment diff shows the version; a custom task has no version, and its run.json records no hash of its file.
+
+**Decision:**
+
+- A single run or a `replicates` group of a researcher-defined task is reproduced like a built-in one. `core.reproduce.task_of` returns the recorded `custom:<key>` (a `custom:` without a key exits 2); the seed, the dataset, the name `<name>_repro`, the outputs and the verdict (the 95% prediction interval of ADR-210) are unchanged. K-fold, sweep and paired comparison bundles still exit 2.
+- The code is the reproducer's own. `cli_strategies.reproduce_runner_for` sends `custom:<key>` to `tasks.registry.get_task`, which imports the files of `user_tasks/` in the working folder (the discovery the local GUI uses, ADR-058), and trains through `CustomTaskRunner`, the runner the replicate group itself used. Built-in tasks still go to `runner_for`. A key that no local file registers exits 2 before any training, with the registry's message (the key, the tasks available, `user_tasks/`). `core` still receives the dispatcher as an argument and imports nothing from `tasks/`.
+- The log (stderr) names the file the task's code came from and says that the bundle does not carry it and that its sameness with the code that trained the record is not checked. A config that names `model.custom_model` gets the same warning for `user_models/`, where the model factory already built it from before this change.
+- The JSON on stdout keeps its keys; the metrics compared are the custom runner's (the names the task declared, plus `test_<name>` when it has a test loader), read against the record by name as `run_groups` writes them.
+
+**Reason:** loading the task from the reproducer's `user_tasks/` keeps the trust boundary where ADR-005/048/058 put it: the user's own filesystem runs the user's own Python, and a ZIP received from someone else is still data that runs nothing. Carrying the task's source in the bundle and executing it on reproduction would make opening a bundle run a stranger's code; that is a change to the security model and to ADR-135, and it is not taken here. The researcher who publishes a custom task publishes its file next to the bundle, and the reproducer places it in `user_tasks/`, as with any other task file.
+
+**Consequences:** a published replicate set of a custom task can be checked with one command, given the task's file and the data. The verdict says whether the reproduced seed falls in the group's prediction interval; it cannot say that the local file is the one that trained the record, so a different file reads as a different result, not as an error. The warning says so on every run.
+
+**Known limits:** no hash of the task file or of a `user_models/` file is recorded in run.json, so the comparison of code is left to the reproducer. `user_tasks/` is read relative to the working folder; there is no flag to point elsewhere. A task's file that fails to import is logged and skipped by discovery, so it reads as a key that is not registered.
+
+**Verified:** `tests/core/test_reproduce.py`: `task_of` returns `custom:<key>` and refuses an empty key; the plan of a custom single run and of a real `write_run_group` replicate group (task inherited from the child), with name, seed, dataset, outputs and the recorded values under the declared names; the `model.custom_model` warning, and no warning without it. `tests/test_cli_reproduce.py`: a custom bundle whose key is not in `user_tasks/` exits 2 naming it, with no run folder; end to end on CPU, the task `visionforge new-task` scaffolds trained as two seeds with `run_replicates` and `CustomTaskRunner`, grouped, bundled, the registry cleared, and `visionforge reproduce` run from the folder holding `user_tasks/`: exit 0, `inside_interval`, the run under `--output`, a delta of 0 for the retrained seed and the warning naming `repro_task.py` on stderr. *Not verified:* a GPU, a Level 2 task (its own `run`), a task with a test loader, and a `user_models/` model trained end to end through `reproduce`.
+
+**Alternatives considered:**
+
+- *The bundle carries the task's file and `reproduce` imports it.* It would make a received ZIP run code; rejected for the trust reason above.
+- *Record a hash of the task file in run.json and refuse a mismatch.* It changes the run.json contract (ADR-013) and every custom run's record; left for a later decision, and with it the choice between refusing and only reporting a mismatch.
+- *Accept `custom:<key>` in `runner_for`.* It would also open custom tasks in `visionforge run` strategy envelopes, a change of that command that this decision does not need.
