@@ -265,7 +265,9 @@ visionforge reproduce evidence.zip --data datasets/my_dataset
   verified bundle and prints one JSON comparing it with the record: for a
   replicate set, whether the new seed falls inside the 95% prediction interval
   of one seed computed from the set's mean and std (exit code 1 when a metric
-  falls outside it), and the library/device differences.
+  falls outside it), and the library/device differences. A task of your own
+  is reproduced with its file from `user_tasks/` in the folder the command
+  runs in: the bundle carries no code.
 
   `visionforge export` sends a run to a third-party exporter that an installed
   package declares under the `visionforge.exporters` entry-point group
@@ -678,7 +680,9 @@ visionforge reproduce evidencia.zip --data datasets/meu_dataset
   o registro: num conjunto de réplicas, se a semente nova cai no intervalo de
   predição de 95% de uma semente, calculado da média e do desvio do conjunto
   (código de saída 1 quando uma métrica fica fora dele), e as diferenças de
-  bibliotecas e dispositivo.
+  bibliotecas e dispositivo. Uma tarefa própria é reproduzida com o arquivo
+  dela em `user_tasks/` da pasta onde o comando roda: o pacote não carrega
+  código.
 
   `visionforge export` envia um run para um exportador de terceiros que um
   pacote instalado declara no grupo de entry-points `visionforge.exporters`

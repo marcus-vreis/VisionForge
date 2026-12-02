@@ -108,6 +108,43 @@ def runner_for(task: str) -> Any:
     raise ValueError(tr("cli.strategy_task", task=task, tasks=", ".join(_RUNNER_TASKS)))
 
 
+def reproduce_runner_for(task: str) -> Any:
+    """``runner_for``, plus a researcher-defined task (``custom:<key>``) for ``reproduce``.
+
+    The task's code is the one registered from ``user_tasks/`` in the working
+    folder, the same discovery the GUI uses (ADR-058); a bundle carries no
+    code, so the log names the file it came from (ADR-259).
+
+    Raises:
+        ValueError: for a task without a built-in runner, or a key that no
+            file in ``user_tasks/`` registers.
+    """
+    from visionforge.core.reproduce import CUSTOM_PREFIX
+
+    if not task.startswith(CUSTOM_PREFIX):
+        return runner_for(task)
+    import sys
+
+    from loguru import logger
+
+    from visionforge.tasks.registry import get_task
+    from visionforge.tasks.runner import CustomTaskRunner
+
+    try:
+        info = get_task(task.removeprefix(CUSTOM_PREFIX))
+    except KeyError as exc:
+        raise ValueError(exc.args[0] if exc.args else str(exc)) from None
+    module = sys.modules.get(getattr(info.spec_cls, "__module__", ""))
+    logger.warning(
+        "The code of '{}' is the one in {} on this machine. The bundle does not "
+        "carry it, and whether it is the code that trained the record is not "
+        "checked.",
+        task,
+        getattr(module, "__file__", None) or "user_tasks/",
+    )
+    return CustomTaskRunner(info)
+
+
 def _run_id(name: str, infix: str = "") -> str:
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     return f"{name}_{infix}{timestamp}"

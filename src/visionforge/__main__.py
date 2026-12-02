@@ -210,7 +210,7 @@ def _run_reproduce_command(
     dataset cannot be reproduced; 1 when the training fails or a metric falls
     outside the recorded interval; 0 otherwise.
     """
-    from visionforge.cli_strategies import runner_for
+    from visionforge.cli_strategies import reproduce_runner_for
     from visionforge.core.reproduce import (
         exit_code,
         plan_reproduction,
@@ -231,7 +231,7 @@ def _run_reproduce_command(
         except OSError as exc:
             parser.exit(2, f"visionforge: {_one_line(exc)}\n")
         try:
-            report = run_reproduction(plan, runner_for)
+            report = run_reproduction(plan, reproduce_runner_for)
         except ValueError as exc:
             parser.exit(2, f"visionforge: {_one_line(exc)}\n")
         except RuntimeError as exc:

@@ -187,6 +187,15 @@ configuração direto do ZIP, sem extraí-lo, e treina pelo mesmo caminho de
 `visionforge run`. Funciona com um run único e com um conjunto de réplicas;
 K-fold, sweep e comparação pareada ainda não são suportados.
 
+- **Tarefa própria:** o bundle de uma tarefa de `user_tasks/` (`custom:<chave>`)
+  também é reproduzido, mas o bundle não carrega o código da tarefa. Coloque o
+  arquivo da tarefa em `user_tasks/` e rode o comando dessa pasta; uma chave que
+  nenhum arquivo dali registra sai com código 2 antes de treinar. O log diz de
+  qual arquivo veio o código e avisa que ele não é comparado com o que treinou o
+  registro: um arquivo diferente dá outro resultado, não um erro. Um config com
+  `model.custom_model` constrói o modelo de `user_models/` da mesma pasta, com o
+  mesmo aviso.
+
 - **Semente:** num run único, a semente registrada (ou `--seed`). Num conjunto
   de réplicas, `--seed` precisa ser uma das sementes do conjunto; sem ela, vale
   a primeira semente que terminou.
