@@ -34,3 +34,28 @@ Pré-requisitos e comportamento:
   as predições nos quadros depois de mudar dataset, seed ou versão.
 - A gravação em si é `frontend/scripts/record-demo-video.mjs`; os seletores
   são os textos em inglês da GUI, então uma mudança de rótulo quebra o script.
+
+## Corte final: abertura, início rápido e ponteiro
+
+O vídeo publicado (v2) não é a saída direta da gravação: parte do MP4 que
+`record_demo_video.py` gera e o refaz com `scripts/compose_demo_cut.py`, sem
+gravar nem treinar de novo (por isso `visionforge-demo-run.json` continua
+valendo para o treino que aparece na tela).
+
+1. Decodifique o MP4 gravado em `<n>.jpg`, um por quadro a 25 fps (por exemplo
+   com `cv2.VideoCapture`), em uma pasta nova.
+2. Renderize o cartão de abertura em 1920x1080: o quadro do passo Data
+   desfocado e coberto por um véu claro, "VisionForge" em Bricolage Grotesque
+   (acento coral da GUI) e "Train, compare and explain vision models" em
+   Familjen Grotesk, com as fontes de `frontend/node_modules/@fontsource-variable`.
+3. `python scripts/compose_demo_cut.py --source <quadros> --card <card.png>
+   --out <pasta> --work <pasta nova>` gera MP4, GIF, WebM e os 6 PNG.
+
+O corte: cartão por 1,4 s e fusão de 0,3 s para o passo Data (0,9 s);
+Strategy com 5 seeds e Review/TRAIN a 1,5x (cerca de 1,8 s, sem o passo
+Model); o treino, a média ± IC e o Grad-CAM como gravados, com 2 s no quadro
+final; o ponteiro que ficava parado sobre as curvas é apagado por
+`cv2.inpaint`. Os índices e a caixa do ponteiro são constantes do script e
+valem para a gravação de referência: se regravar, confira-os (a caixa fica
+sobre o gráfico de perda, a partir do clique na aba Results até o clique em
+View results).
