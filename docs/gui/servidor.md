@@ -162,6 +162,55 @@ servidor, no `Dockerfile` ou nele, entra com duas contas pela página de login
 Authelia, e o proxy na mesma máquina que o VisionForge (`--trusted-proxy
 127.0.0.1`).
 
+### Testar tarefas próprias numa máquina local
+
+Para experimentar **Minhas tarefas** (`--allow-user-code`) com a pilha acima, use o
+override [`deploy/server/docker-compose.user-code.yml`](../../deploy/server/docker-compose.user-code.yml).
+Ele troca o comando do VisionForge (acrescenta `--allow-user-code`), define
+`VISIONFORGE_JOB_WRAPPER` com o `job-sandbox-bwrap.sh` montado no contêiner e
+constrói `visionforge:cpu-sandbox`, a imagem de CPU mais o bubblewrap. O
+provedor continua o de teste: qualquer nome entra, e os dois segredos são
+gerados na hora e só existem no seu terminal. Só para teste: o override
+desliga o seccomp, o AppArmor e o mascaramento do `/proc` do contêiner, que o
+bubblewrap precisa para montar o sandbox. Não use num servidor compartilhado.
+
+```powershell
+$env:OAUTH2_PROXY_COOKIE_SECRET = .venv\Scripts\python.exe -c "import base64,secrets; print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode())"
+$env:OAUTH2_PROXY_CLIENT_SECRET = .venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(24))"
+docker compose -f deploy/server/docker-compose.yml build visionforge
+docker compose -f deploy/server/docker-compose.yml -f deploy/server/docker-compose.user-code.yml up --build -d --wait
+```
+
+Abra `http://localhost:4180`, entre com qualquer nome e vá a **Datasets >
+Minhas tarefas**. A mesma conferência pela API, entrando pelo formulário do
+provedor como o navegador:
+
+```powershell
+.venv\Scripts\python.exe -c "import sys; sys.path.insert(0, 'scripts'); import check_server_proxy as c; r = c.login('http://localhost:4180', 'http://localhost:9080', 'marcus').get_json('/api/custom-sources'); print(r.status, r.body)"
+```
+
+`200` com `{"sources":[],"tasks":[]}` quer dizer que as tarefas próprias estão
+ligadas (sem o override a rota responde `404`). Para conferir só o sandbox:
+
+```powershell
+docker compose -f deploy/server/docker-compose.yml -f deploy/server/docker-compose.user-code.yml exec -e VISIONFORGE_JOB_WORKDIR=/tmp visionforge bash /opt/vf-deploy/job-sandbox-bwrap.sh --ro /opt/venv --ro /opt/python /opt/venv/bin/python -c "print('dentro do sandbox')"
+```
+
+Para encerrar e apagar os runs da pilha (o volume `visionforge-outputs`):
+
+```powershell
+docker compose -f deploy/server/docker-compose.yml -f deploy/server/docker-compose.user-code.yml down -v
+```
+
+Os dois `-f` valem para todo comando `docker compose` desta pilha, inclusive
+o `down`.
+
+*Não verificado:* o override rodando (o `docker compose config` valida; a
+pilha não foi subida porque o Docker não estava ativo), o bubblewrap dentro do
+contêiner no Docker Desktop com WSL2 e uma tarefa própria treinando nele.
+Nenhum cache de pesos é montado no sandbox, então uma tarefa que baixa pesos
+pré-treinados não tem onde gravá-los.
+
 ## Onde ficam os datasets
 
 No modo servidor uma pessoa só consegue apontar para duas áreas do disco:

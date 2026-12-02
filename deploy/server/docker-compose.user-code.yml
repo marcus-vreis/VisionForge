@@ -1,0 +1,58 @@
+# Override for trying "Minhas tarefas" (--allow-user-code, ADR-255) on a local
+# machine with the stack of docker-compose.yml. Test only: it loosens the
+# container so bubblewrap can build the job sandbox inside it (ADR-254).
+#
+#   docker compose -f deploy/server/docker-compose.yml build visionforge
+#   docker compose -f deploy/server/docker-compose.yml \
+#     -f deploy/server/docker-compose.user-code.yml up --build -d --wait
+#   # then open http://localhost:4180 (docs/gui/servidor.md, "Testar tarefas
+#   # próprias numa máquina local")
+#
+# The two secrets of docker-compose.yml are still read from the environment.
+# Nothing here is a secret.
+
+services:
+  visionforge:
+    # The CPU image plus bubblewrap, built on top of the one the base file
+    # builds (hence the separate `build visionforge` first). The production
+    # image does not carry bubblewrap.
+    image: visionforge:cpu-sandbox
+    build:
+      context: ../..
+      dockerfile_inline: |
+        FROM visionforge:cpu
+        USER root
+        RUN apt-get update \
+            && apt-get install -y --no-install-recommends bubblewrap \
+            && rm -rf /var/lib/apt/lists/*
+        USER forge
+    command:
+      - visionforge
+      - gui
+      - --server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --trusted-proxy
+      - 172.30.42.10
+      - --datasets-dir
+      - /work/datasets
+      - --allow-user-code
+    environment:
+      # `bash` in front because the file's mode bit may not survive a bind
+      # mount from Windows. The Python environment (/opt/venv) and the
+      # interpreter it links to (/opt/python) are mounted read-only inside the
+      # sandbox; no weight cache is bound, so a job that needs pretrained
+      # weights has nowhere to put them.
+      VISIONFORGE_JOB_WRAPPER: bash /opt/vf-deploy/job-sandbox-bwrap.sh --ro /opt/venv --ro /opt/python
+    volumes:
+      - ./job-sandbox-bwrap.sh:/opt/vf-deploy/job-sandbox-bwrap.sh:ro
+    # bubblewrap needs user namespaces and a fresh /proc, which Docker's
+    # default seccomp profile, AppArmor profile and masked /proc paths refuse.
+    # This removes that confinement from the container: do not use it on a
+    # shared host.
+    security_opt:
+      - seccomp=unconfined
+      - apparmor=unconfined
+      - systempaths=unconfined
