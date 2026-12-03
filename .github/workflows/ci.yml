@@ -63,12 +63,13 @@ jobs:
 
       - uses: astral-sh/setup-uv@v10.4.0
 
+      # Every job that tests the checkout installs uv.lock (ADR-261), so a run
+      # sees the versions a developer gets from the lock, not the newest PyPI
+      # releases of the day. --locked fails when pyproject.toml changed and the
+      # lock was not regenerated. newest-deps.yml installs the newest releases
+      # once a week.
       - name: Install dependencies
-        run: |
-          uv venv
-          source .venv/bin/activate
-          uv pip install -e ".[dev]"
-          uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        run: uv sync --locked --extra dev --extra cpu --python 3.13
 
       - name: Spell check (codespell)
         run: |
@@ -134,15 +135,11 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Install dependencies
-        run: |
-          uv venv --python ${{ matrix.python-version }}
-          # bin/ on Linux, Scripts/ on Windows.
-          if [ "$RUNNER_OS" = "Windows" ]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
-          uv pip install -e ".[dev]"
-          uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        run: uv sync --locked --extra dev --extra cpu --python ${{ matrix.python-version }}
 
       - name: Run tests
         run: |
+          # bin/ on Linux, Scripts/ on Windows.
           if [ "$RUNNER_OS" = "Windows" ]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
           pytest \
             --cov=src \
@@ -189,11 +186,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Install dependencies
-        run: |
-          uv venv
-          source .venv/bin/activate
-          uv pip install -e ".[dev]"
-          uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        run: uv sync --locked --extra dev --extra cpu --python 3.13
 
       - name: Train one epoch for real
         run: |
@@ -220,11 +213,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Install dependencies
-        run: |
-          uv venv
-          source .venv/bin/activate
-          uv pip install -e ".[dev]"
-          uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        run: uv sync --locked --extra dev --extra cpu --python 3.13
 
       - name: Run every task through a live server
         run: |
@@ -267,11 +256,7 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
 
       - name: Install dependencies
-        run: |
-          uv venv
-          source .venv/bin/activate
-          uv pip install -e ".[dev]"
-          uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        run: uv sync --locked --extra dev --extra cpu --python 3.13
 
       - name: Run jobs inside the reference sandbox
         run: |
@@ -341,11 +326,7 @@ jobs:
       - uses: astral-sh/setup-uv@v10.4.0
 
       - name: Install dependencies
-        run: |
-          uv venv
-          source .venv/bin/activate
-          uv pip install -e ".[dev]"
-          uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+        run: uv sync --locked --extra dev --extra cpu --python 3.13
 
       - uses: actions/setup-node@v7.1.0
         with:

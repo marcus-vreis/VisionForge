@@ -9941,3 +9941,33 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Re-train the variants on n′ new seeds and judge the new mean difference by the replication interval `d̄ ± t · s_d · √(1/n + 1/n′)`.* It asks whether the effect repeats with other seeds, at the cost of a whole new comparison (V·n′ trainings); left as a possible optional mode.
 - *An equivalence test (TOST) between the recorded and the reproduced effect.* It needs a margin Δ that the record does not hold, so it would change the contract, and with five seeds it almost never passes.
 - *Judge each variant alone by ADR-210 and call that the verdict.* It judges numbers the comparison does not claim and fails a repeated difference under a uniform shift.
+
+## ADR-261 — CI installs `uv.lock`; a weekly workflow tests the newest releases
+
+**Date:** 2026-12-03
+**Status:** Accepted
+**Relates to:** ADR-198 (one torch fork per hardware extra), ADR-139 (installed distribution), ADR-186 (pytest on push)
+
+**Context:** every job of `ci.yml` that tests the checkout installed with `uv pip install -e ".[dev]"` and then the newest CPU torch, so each run resolved the newest PyPI releases of that day and `uv.lock` was never read by CI. Two things followed. A pull request was judged by versions nobody had locally: in #470 a test passed on a machine with starlette 0.52.1 and failed in CI, which installed 1.10.0. And the lock drifted from `pyproject.toml` with nothing failing: it recorded the package as 0.22.3 while it was 0.23.0, lacked the `server` extra and `cryptography` in `dev` (ADR-253), and kept the old `comet-ml` and `wandb` pins. The project owner chose to install the lock in CI and to keep a separate, scheduled run on the newest releases.
+
+**Decision:**
+
+- The jobs `main`, `tests` (all four legs), `detection`, `selftest`, `sandbox` and `e2e` install with `uv sync --locked --extra dev --extra cpu --python <version>`. `cpu` is in the hardware conflict group of `[tool.uv]` and `dev` is not, so the pair resolves to the lock's CPU fork. `uv sync` installs the package editable and nothing outside the lock.
+- `--locked`, not `--frozen`: `--frozen` installs what the lock says even when `pyproject.toml` has moved on, which is how the drift above went unnoticed; `--locked` fails the install when the lock needs regenerating. A change to dependencies in `pyproject.toml` ships with its `uv lock` in the same pull request.
+- The version bump keeps the lock in step: `[tool.bumpversion]` rewrites the package's own `version` in `uv.lock`, since `--locked` also fails on a root version that differs from `pyproject.toml`.
+- `licenses` keeps installing the newest releases (it checks what `pip install visionforge-studio` brings today, #225) and `distribution` keeps installing the built wheel with pip (ADR-139). Neither tests the checkout's dependency set.
+- `.github/workflows/newest-deps.yml` runs on Mondays at 06:00 UTC and by `workflow_dispatch`, never on a push or a pull request, so it cannot be a required check. On the `tests` matrix (ubuntu and windows, Python 3.12 and 3.13) it installs the way `ci.yml` did before this ADR, prints `uv pip freeze` and runs `pytest` without the coverage gate. A red run is a finding: fix the code or the test so it holds on both versions, or bound the dependency in `pyproject.toml`, then regenerate the lock.
+- The lock was regenerated with `uv lock` without `--upgrade` (uv 0.13.1): the package goes to 0.23.0, `server` and `cryptography` in `dev` enter, `comet-ml` 3.58.12 → 3.59.0, `wandb` 0.31.0 → 0.31.2, `cwevals` 0.0.1b1 → 0.0.1b3, and four packages only `wandb` used leave (`googleapis-common-protos`, `opentelemetry-exporter-http-transport`, `opentelemetry-exporter-otlp-common`, `opentelemetry-exporter-otlp-proto-http`). Nothing installed by `dev` and `cpu` changed version.
+- The required checks keep their names.
+
+**Consequences:** a pull request's CI uses the versions `uv sync --locked --extra <hardware> --extra dev` gives a developer, so a local pass and a CI pass mean the same thing. A new release upstream no longer turns an unrelated pull request red; it shows up in the weekly run instead, and moving to it is an explicit change of the lock (`uv lock --upgrade-package <name>`, or a Dependabot pull request). The lock now ages between upgrades, and a security fix in a dependency reaches CI only when the lock takes it. `tests/test_ci_lock.py` fails when the lock's package version or extras differ from `pyproject.toml`, when the bump entry no longer matches the lock, when a job listed above stops installing the lock, and when `newest-deps.yml` gains a trigger other than the schedule and the dispatch.
+
+**Known limits:** the newest-releases run notifies only through GitHub's default for scheduled workflows (mail to whoever last changed the cron); it opens no issue. `setup-uv` installs the newest uv in both workflows, as before; a uv release that reads the lock differently would fail `--locked` in every pull request until the lock is regenerated with it.
+
+**Verified:** `uv lock --check` passes on the regenerated lock; a dry bump (`bump-my-version bump patch --no-commit --no-tag --allow-dirty`, reverted) rewrote `uv.lock` to the new version and `uv lock --check` still passed; with the previous lock, three of the five tests of `tests/test_ci_lock.py` fail. The pull request's own CI ran every job above from the lock.
+
+**Alternatives considered:**
+
+- *`uv sync --frozen`.* Reproducible, but it installs a stale lock without a word, which is the failure this decision is about.
+- *Keep the newest releases in every pull request and refresh the local environment more often.* Each pull request would still be judged by the versions of its day, and a release upstream would keep failing unrelated work.
+- *A newest-releases job inside `ci.yml`, allowed to fail.* It would run on every pull request, cost a matrix each time and show a red mark that reviewers learn to ignore.
