@@ -206,9 +206,11 @@ def _run_reproduce_command(
 ) -> None:
     """Re-train one seed of a verified bundle and print the comparison as JSON.
 
-    Exit 2 before any training when the bundle, its kind, the seed or the
-    dataset cannot be reproduced; 1 when the training fails or a metric falls
-    outside the recorded interval; 0 otherwise.
+    A paired comparison re-trains every variant on that seed and is judged on
+    the paired differences (ADR-260). Exit 2 before any training when the
+    bundle, its kind, the seed or the dataset cannot be reproduced; 1 when a
+    training fails or a metric (a comparison: a difference) falls outside the
+    recorded interval; 0 otherwise.
     """
     from visionforge.cli_strategies import reproduce_runner_for
     from visionforge.core.reproduce import (
@@ -626,7 +628,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--seed",
         type=int,
         metavar="N",
-        help="seed to train (a replicate group: one of its seeds; default: the first)",
+        help=(
+            "seed to train (a replicate group: one of its seeds; a paired "
+            "comparison: one every variant finished; default: the first)"
+        ),
     )
     reproduce_parser.add_argument(
         "--output",
