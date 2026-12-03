@@ -18,7 +18,22 @@ serve.
 | A mudança X é melhor que a minha configuração? | Comparação replicada | teste pareado entre variantes |
 
 As estratégias disponíveis mudam com a tarefa. A classificação tem **Grid
-search** e **Random search**; a regressão tem **Sweep** no lugar deles.
+search** e **Random search**; as outras tarefas têm **Sweep** no lugar deles.
+A tabela vale igual para a interface e para `visionforge run` (seção
+[Pela linha de comando](#pela-linha-de-comando)):
+
+| Tarefa | Treino simples | Réplicas | Comparação replicada | Busca de hiperparâmetros | K-fold |
+| --- | --- | --- | --- | --- | --- |
+| Classificação | sim | sim | sim | Grid search e Random search | sim |
+| Regressão | sim | sim | sim | Sweep | sim |
+| Segmentação | sim | sim | sim | Sweep | sim |
+| Detecção | sim | sim | sim | Sweep | não |
+| Anomalia | sim | sim | sim | não (recusado) | não |
+
+O sweep de anomalia é recusado porque a tarefa não tem split de validação
+rotulado: as combinações seriam ordenadas pela métrica do teste, o mesmo teste
+que depois avalia o modelo escolhido. O K-fold de detecção e de anomalia
+ainda não existe.
 
 ## Treino simples
 
