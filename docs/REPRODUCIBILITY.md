@@ -184,8 +184,8 @@ visionforge reproduce evidencia.zip --seed 1 --output saida_repro
 
 O comando verifica o bundle (como `verify-bundle`), lê o `run.json` e a
 configuração direto do ZIP, sem extraí-lo, e treina pelo mesmo caminho de
-`visionforge run`. Funciona com um run único e com um conjunto de réplicas;
-K-fold, sweep e comparação pareada ainda não são suportados.
+`visionforge run`. Funciona com um run único, com um conjunto de réplicas e com
+uma comparação pareada (seção abaixo); K-fold e sweep ainda não são suportados.
 
 - **Tarefa própria:** o bundle de uma tarefa de `user_tasks/` (`custom:<chave>`)
   também é reproduzido, mas o bundle não carrega o código da tarefa. Coloque o
@@ -225,3 +225,45 @@ desvio registrados (n ≥ 2) e cortado ao domínio da métrica como o `ci95`.
 predição ou sem intervalo, 1 fora dele ou treino com falha, 2 entrada inválida
 (bundle, tipo, semente ou dataset), antes de qualquer treino. Os logs do treino
 vão para a saída de erro.
+
+### Comparação pareada
+
+Uma comparação pareada publica uma **diferença** entre variantes, então o
+veredito é sobre ela (ADR-260). O comando retreina cada variante uma vez, na
+mesma semente: `--seed` precisa ser uma semente do grupo que **todas** as
+variantes terminaram; sem ela, vale a primeira assim. Cada variante treina com os
+`overrides` registrados, num run `<nome>_<variante>_s<semente>_repro`. São V
+treinos, contra V·n do original.
+
+Para cada par de variantes (A, B), na ordem do grupo, e cada métrica, as
+diferenças registradas `d_s = x_A(s) − x_B(s)` são refeitas a partir das
+sementes que as duas terminaram (n pares), com média `d̄` e desvio `s_d`. A
+diferença nova `d' = x_A' − x_B'` está dentro se
+
+`d' ∈ d̄ ± t(1 − 0,025/m; n−1) · s_d · √(1 + 1/n)`,
+
+com m = V(V−1)/2 pares: o 5% é dividido entre os pares (Bonferroni). Com duas
+variantes, m = 1 e o quantil é o mesmo das réplicas; com três variantes e cinco
+sementes, ele passa de 2,776 para 3,961. O intervalo não é cortado ao domínio da
+métrica: a diferença de duas métricas em [0, 1] vive em [−1, 1]. Com menos de
+dois pares não há intervalo (`no_interval`); com todas as diferenças iguais
+(`s_d = 0`), só a mesma diferença passa. O sinal é sempre A − B, também numa
+métrica em que menor é melhor (`direction` diz qual é o caso).
+
+Antes de treinar, o comando confere o `mean_difference` e o `n_pairs` de cada
+comparação registrada contra as sementes das variantes; se não batem, o bundle
+é inconsistente e o comando sai com código 2.
+
+O JSON traz `pairs` (por par e métrica: `variant_a`, `variant_b`, `n_pairs`,
+`mean_difference`, `std_difference`, a diferença `recorded` da semente,
+`reproduced`, `delta`, `pi95`, `family_size`, `quantile_level`, `t_quantile` e
+`inside`) e `variants` (por variante: `run_dir`, as métricas julgadas como numa
+semente de réplica e o `verdict` dela). O `verdict` do comando e o código de
+saída são os dos pares: 1 se alguma diferença sair do intervalo. O veredito de
+cada variante é só informativo: as duas variantes podem mudar juntas (outra GPU,
+outra versão de biblioteca) sem que a diferença mude.
+
+O que isso responde: **a diferença pareada se repete numa semente registrada?**
+O que não garante: que a significância ou a conclusão da comparação se repetem;
+uma semente não pode dizer isso. Com poucas sementes o intervalo é largo, e
+"dentro" diz pouco.
