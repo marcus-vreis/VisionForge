@@ -44,6 +44,33 @@ Strategies available per task (the Run column is in `gui/api/training_routes.py`
 | detection | `/api/detection/run` | none | `/api/detection/sweep` | `/api/detection/compare` | `/api/detection/replicates` | `/api/detection/replicated-comparison` |
 | anomaly | `/api/anomaly/run` | none | `/api/anomaly/sweep` | `/api/anomaly/compare` | `/api/anomaly/replicates` | `/api/anomaly/replicated-comparison` |
 
+#### Strategy parity: GUI and `visionforge run`
+
+Criterion 2 of `1.0.0` (`docs/ROADMAP.md`) asks for the five strategies in both the GUI
+and `visionforge run` for the five tasks. Each cell below holds on both surfaces: the
+HTTP route and the task panel, and the command, with a plain YAML (single run, the
+classification blocks) or a `strategy:` envelope (ADR-184). `tests/test_strategy_parity.py`
+asserts every cell on both surfaces without training, and fails when this table, a route,
+a panel option or an envelope kind drifts from it.
+
+<!-- strategy-parity:start -->
+| Task | Single run | Replicates | Paired comparison | Sweep | K-fold |
+|---|---|---|---|---|---|
+| classification | yes | yes | yes | yes (blocks `grid_search`, `random_search`) | yes (block `cross_validation`) |
+| regression | yes | yes | yes | yes | yes |
+| segmentation | yes | yes | yes | yes | yes |
+| anomaly | yes | yes | yes | refused, ADR-131: no labelled validation split to rank on (`sweep.anomaly_selection_unavailable`: 422, exit 2) | absent, deferred by ADR-041: no route, no panel option, exit 2 (`cli.cv_unavailable`) |
+| detection | yes | yes | yes | yes | absent, deferred by ADR-041: no route, no panel option, exit 2 (`cli.cv_unavailable`) |
+<!-- strategy-parity:end -->
+
+No cell differs between the two surfaces. Open for the owner: no ADR says K-fold is
+statistically invalid for detection or anomaly; ADR-041 only deferred it, so whether
+those two cells fall under "where statistically valid" is still undecided. Outside the
+five strategies: the single-seed model comparison (`/api/<task>/compare`, ADR-044) has
+no envelope kind for regression, segmentation, detection or anomaly (classification has
+block `model_comparison`), and researcher-defined tasks have no strategies on the
+command line (ADR-184).
+
 Sweeps, comparisons and replicates are task-agnostic: they drive any task through the
 `TaskRunner` Protocol (`core/task_runner.py`, ADR-041), so a new task gets them by
 providing a runner.

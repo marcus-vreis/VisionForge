@@ -1,0 +1,632 @@
+"""Strategy parity between the GUI and `visionforge run` (criterion 2 of `1.0.0`).
+
+``MATRIX`` states, once, what each of the five strategies is for each of the
+five built-in tasks: supported, refused on purpose, or absent. Every surface is
+checked against that one cell, so a strategy that one surface offers and the
+other does not fails here. Nothing trains:
+
+- the HTTP API: each request goes through its route's validation and stops at
+  ``submission._submit_job``, which a recorder replaces;
+- the GUI panels: the strategy options each task panel lists and the handlers
+  ``App.tsx`` wires to them, read from the TSX source;
+- ``visionforge run``: a plain config through ``build_task_block`` (the block
+  the command would run), a strategy envelope through ``main`` up to the
+  orchestrator, which a sentinel replaces.
+
+A refusal is asserted by its message. The inventory tests fail when a task, a
+strategy, a route or a panel option appears that the matrix does not place.
+The same matrix is published in ``docs/dev/DOMAIN.md``; a test keeps them equal.
+"""
+
+from __future__ import annotations
+
+import contextvars
+import importlib
+import re
+import sys
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Literal, get_args
+
+import pytest
+import yaml
+from fastapi.testclient import TestClient
+
+import visionforge.__main__ as main_mod
+import visionforge.cli_strategies as cli
+from visionforge.gui.api import strategy_routes, submission
+from visionforge.gui.api.schemas import RunResponse
+from visionforge.utils.anomaly_config import AnomalyConfig
+from visionforge.utils.config import ExperimentConfig
+from visionforge.utils.detection_config import DetectionConfig
+from visionforge.utils.messages import message, using_lang
+from visionforge.utils.regression_config import RegressionConfig
+from visionforge.utils.segmentation_config import SegmentationConfig
+from visionforge.utils.selftest import TASKS as SELFTEST_TASKS
+from visionforge.utils.selftest import build_cases
+
+_ROOT = Path(__file__).resolve().parent.parent
+_FRONTEND = _ROOT / "frontend" / "src"
+_DOMAIN = _ROOT / "docs" / "dev" / "DOMAIN.md"
+
+CLASSIFICATION = "classification"
+REGRESSION = "regression"
+SEGMENTATION = "segmentation"
+ANOMALY = "anomaly"
+DETECTION = "detection"
+TASKS = (CLASSIFICATION, REGRESSION, SEGMENTATION, ANOMALY, DETECTION)
+
+SINGLE = "single"
+REPLICATES = "replicates"
+PAIRED = "paired_comparison"
+SWEEP = "sweep"
+KFOLD = "kfold"
+STRATEGIES = (SINGLE, REPLICATES, PAIRED, SWEEP, KFOLD)
+
+Status = Literal["supported", "refused", "absent"]
+SUPPORTED: Status = "supported"
+REFUSED: Status = "refused"
+ABSENT: Status = "absent"
+
+
+@dataclass(frozen=True)
+class Cell:
+    """What one strategy is for one task, the same on both surfaces."""
+
+    status: Status
+    # The decision that keeps the cell from being "supported".
+    adr: str = ""
+    # The catalog key both surfaces answer a refused cell with.
+    message_key: str = ""
+
+
+_YES = Cell(SUPPORTED)
+# ADR-131: anomaly has no labelled validation split, so a sweep would rank
+# its trials on test AUROC. The route answers 422, the command exits 2.
+_ANOMALY_SWEEP = Cell(REFUSED, "ADR-131", "sweep.anomaly_selection_unavailable")
+# ADR-041 deferred K-fold for detection and anomaly and ADR-184 kept the
+# command to the tasks the GUI has it for: no route, no panel option, and the
+# command exits 2 naming the tasks that have it. Whether these two cells are
+# outside "where statistically valid" is the owner's call (docs/dev/DOMAIN.md).
+_KFOLD_DEFERRED = Cell(ABSENT, "ADR-041", "cli.cv_unavailable")
+
+MATRIX: dict[str, dict[str, Cell]] = {
+    CLASSIFICATION: dict.fromkeys(STRATEGIES, _YES),
+    REGRESSION: dict.fromkeys(STRATEGIES, _YES),
+    SEGMENTATION: dict.fromkeys(STRATEGIES, _YES),
+    ANOMALY: {
+        SINGLE: _YES,
+        REPLICATES: _YES,
+        PAIRED: _YES,
+        SWEEP: _ANOMALY_SWEEP,
+        KFOLD: _KFOLD_DEFERRED,
+    },
+    DETECTION: {
+        SINGLE: _YES,
+        REPLICATES: _YES,
+        PAIRED: _YES,
+        SWEEP: _YES,
+        KFOLD: _KFOLD_DEFERRED,
+    },
+}
+
+_CELLS = [(task, strategy) for task in TASKS for strategy in STRATEGIES]
+
+# Classification runs K-fold and its searches as blocks of a plain run, in the
+# GUI (`POST /api/experiment/run`) and in a plain YAML for `visionforge run`.
+_CLASSIFICATION_BLOCK = {
+    SINGLE: ("classification",),
+    KFOLD: ("cross_validation",),
+    SWEEP: ("grid_search", "random_search"),
+}
+# What every other value of `ExperimentConfig.block` is: none of the five.
+_OTHER_BLOCKS = frozenset(
+    {"transfer_learning", "model_comparison", "batch_prediction", "export_onnx"}
+)
+_LR = "training.learning_rate"
+
+
+# ── requests ────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture(scope="module")
+def base_configs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, Any]]:
+    """Each task's self-test config, over a tiny dataset built on disk."""
+    workdir = tmp_path_factory.mktemp("parity")
+    cases = build_cases(workdir, TASKS, ("simple",))
+    configs = {case.task: dict(case.payload) for case in cases}
+    assert set(configs) == set(TASKS)
+    for task in (REGRESSION, SEGMENTATION, ANOMALY, DETECTION):
+        # `visionforge run` dispatches on `task`; the routes default it.
+        configs[task]["task"] = task
+    return configs
+
+
+def _block_config(base: dict[str, Any], block: str) -> dict[str, Any]:
+    """The classification config that runs ``block``, with a small setup."""
+    setups: dict[str, dict[str, Any]] = {
+        "classification": {},
+        "cross_validation": {"cross_validation": {"n_folds": 2, "fold_seed": 0}},
+        "grid_search": {"grid_search": {"hyperparameters": {_LR: [0.001, 0.002]}}},
+        "random_search": {
+            "random_search": {
+                "n_trials": 2,
+                "search_space": {_LR: {"type": "choice", "options": [0.001, 0.002]}},
+            }
+        },
+    }
+    return {**base, "block": block, **setups[block]}
+
+
+def _options(strategy: str) -> dict[str, Any]:
+    """The options of a strategy request, the same in HTTP and in YAML."""
+    options: dict[str, dict[str, Any]] = {
+        REPLICATES: {"seeds": [1, 2]},
+        PAIRED: {
+            "seeds": [1, 2],
+            "variants": {"baseline": {}, "lr_high": {_LR: 0.002}},
+        },
+        SWEEP: {"mode": "grid", "search_space": {_LR: [0.001, 0.002]}},
+        KFOLD: {"n_folds": 2, "shuffle": True, "fold_seed": 0},
+    }
+    return options[strategy]
+
+
+_ROUTE_SUFFIX = {
+    SINGLE: "run",
+    REPLICATES: "replicates",
+    PAIRED: "replicated-comparison",
+    SWEEP: "sweep",
+    KFOLD: "cv",
+}
+
+
+def gui_requests(
+    task: str, strategy: str, base: dict[str, Any]
+) -> list[tuple[str, dict[str, Any]]]:
+    """``(path, body)`` of each request that asks the server for the cell."""
+    if task == CLASSIFICATION and strategy in _CLASSIFICATION_BLOCK:
+        return [
+            ("/api/experiment/run", _block_config(base, block))
+            for block in _CLASSIFICATION_BLOCK[strategy]
+        ]
+    path = f"/api/{task}/{_ROUTE_SUFFIX[strategy]}"
+    if strategy == SINGLE:
+        return [(path, base)]
+    return [(path, {"config": base, **_options(strategy)})]
+
+
+def _gui_path(task: str, strategy: str) -> str:
+    if task == CLASSIFICATION and strategy in _CLASSIFICATION_BLOCK:
+        return "/api/experiment/run"
+    return f"/api/{task}/{_ROUTE_SUFFIX[strategy]}"
+
+
+# ── HTTP API ────────────────────────────────────────────────────────────────
+
+
+@pytest.fixture
+def submitted(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """The ``(task, strategy)`` of each job a route queued; nothing runs."""
+    from visionforge.gui import security
+
+    monkeypatch.setattr(
+        security, "DEFAULT_POLICY", security.HostPolicy(extra=frozenset({"testserver"}))
+    )
+    seen: list[tuple[str, str]] = []
+
+    def record(
+        run_id: str, label: str, task: str, strategy: str, start: Any, **_: Any
+    ) -> RunResponse:
+        seen.append((task, strategy))
+        return RunResponse(run_id=run_id, status="queued")
+
+    monkeypatch.setattr(submission, "_submit_job", record)
+    return seen
+
+
+@pytest.fixture(scope="module")
+def client() -> Iterator[TestClient]:
+    from visionforge.gui.server import app
+
+    yield TestClient(app, raise_server_exceptions=True)
+
+
+def _queued_label(task: str, strategy: str, path: str, body: dict[str, Any]) -> str:
+    """The strategy name the queue records for a request that was accepted."""
+    if path == "/api/experiment/run":
+        return str(body["block"])
+    return {
+        SINGLE: "simple",
+        REPLICATES: "replicates",
+        PAIRED: "replicated-comparison",
+        SWEEP: "sweep:grid",
+        KFOLD: "cv",
+    }[strategy]
+
+
+@pytest.mark.parametrize(("task", "strategy"), _CELLS)
+def test_the_api_answers_each_cell_as_the_matrix_says(
+    task: str,
+    strategy: str,
+    base_configs: dict[str, dict[str, Any]],
+    client: TestClient,
+    submitted: list[tuple[str, str]],
+) -> None:
+    cell = MATRIX[task][strategy]
+    for path, body in gui_requests(task, strategy, base_configs[task]):
+        submitted.clear()
+        with using_lang("en"):
+            resp = client.post(path, json=body, headers={"X-VF-Lang": "en"})
+        if cell.status == SUPPORTED:
+            assert resp.status_code == 200, resp.text
+            assert submitted == [(task, _queued_label(task, strategy, path, body))]
+        elif cell.status == REFUSED:
+            assert resp.status_code == 422, resp.text
+            assert resp.json()["detail"] == message("en", cell.message_key)
+            assert submitted == []
+        else:
+            # No route: the SPA's catch-all answers the POST with 405.
+            assert resp.status_code in (404, 405), resp.text
+            assert submitted == []
+
+
+def _task_post_routes() -> set[str]:
+    """Every POST route of the app that starts a job for a built-in task."""
+    from visionforge.gui.server import app
+
+    pattern = re.compile(
+        r"^/api/(experiment/run$|(classification|regression|segmentation"
+        r"|anomaly|detection)/)"
+    )
+    return {
+        path
+        for route in app.routes
+        if pattern.match(path := getattr(route, "path", ""))
+        and "POST" in getattr(route, "methods", set())
+        and "/dataset/" not in path
+    }
+
+
+# The single-seed model comparison of ADR-044: outside the five strategies.
+_COMPARE_ROUTES = {
+    f"/api/{task}/compare" for task in (REGRESSION, SEGMENTATION, ANOMALY, DETECTION)
+}
+
+
+def test_every_task_route_is_a_cell_of_the_matrix() -> None:
+    expected = {
+        _gui_path(task, strategy)
+        for task, strategy in _CELLS
+        if MATRIX[task][strategy].status != ABSENT
+    }
+    assert _task_post_routes() == expected | _COMPARE_ROUTES
+
+
+def test_the_routes_cover_the_five_tasks_and_no_other() -> None:
+    by_config = {
+        ExperimentConfig: CLASSIFICATION,
+        RegressionConfig: REGRESSION,
+        SegmentationConfig: SEGMENTATION,
+        AnomalyConfig: ANOMALY,
+        DetectionConfig: DETECTION,
+    }
+    assert set(strategy_routes._RUNNERS) == set(by_config)
+    assert set(SELFTEST_TASKS) == {*TASKS, "custom"}
+
+
+def test_every_classification_block_is_placed() -> None:
+    blocks = set(get_args(ExperimentConfig.model_fields["block"].annotation))
+    placed = {b for group in _CLASSIFICATION_BLOCK.values() for b in group}
+    assert blocks == placed | _OTHER_BLOCKS
+    assert not placed & _OTHER_BLOCKS
+
+
+# ── visionforge run ─────────────────────────────────────────────────────────
+
+# The task each built-in task's config names in YAML.
+_CLI_TASK = {
+    CLASSIFICATION: "multiclass",
+    REGRESSION: REGRESSION,
+    SEGMENTATION: SEGMENTATION,
+    ANOMALY: ANOMALY,
+    DETECTION: DETECTION,
+}
+_SINGLE_BLOCK = {
+    CLASSIFICATION: "ClassificationBlock",
+    REGRESSION: "RegressionBlock",
+    SEGMENTATION: "SegmentationBlock",
+    ANOMALY: "AnomalyBlock",
+    DETECTION: "DetectionBlock",
+}
+_BLOCK_CLASS = {
+    "classification": "ClassificationBlock",
+    "cross_validation": "CrossValidationBlock",
+    "grid_search": "GridSearchBlock",
+    "random_search": "RandomSearchBlock",
+}
+_ENVELOPE_KIND = {
+    REPLICATES: "replicates",
+    PAIRED: "replicated_comparison",
+    SWEEP: "sweep",
+    KFOLD: "cv",
+}
+# The orchestrator each envelope kind ends in, per task where it differs.
+_ORCHESTRATORS: dict[str, tuple[str, str]] = {
+    "replicates": ("visionforge.core.replicates", "run_replicates"),
+    "replicated_comparison": (
+        "visionforge.core.replicated_comparison",
+        "run_replicated_comparison",
+    ),
+    "sweep": ("visionforge.core.sweep", "run_sweep"),
+    "cv:regression": (
+        "visionforge.blocks.regression_cv",
+        "run_regression_cross_validation",
+    ),
+    "cv:segmentation": (
+        "visionforge.blocks.segmentation_cv",
+        "run_segmentation_cross_validation",
+    ),
+}
+
+
+class _Reached(Exception):
+    """Raised by an orchestrator stand-in: validation passed, training would start."""
+
+
+@pytest.fixture
+def orchestrators(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every orchestrator `visionforge run` can reach raises ``_Reached`` with its name."""
+    for key, (module, name) in _ORCHESTRATORS.items():
+
+        def stand_in(*args: Any, _key: str = key, **kwargs: Any) -> Any:
+            raise _Reached(_key)
+
+        monkeypatch.setattr(importlib.import_module(module), name, stand_in)
+
+
+def _cli_config(task: str, base: dict[str, Any]) -> dict[str, Any]:
+    return {**base, "task": _CLI_TASK[task]}
+
+
+def _write(tmp_path: Path, raw: dict[str, Any]) -> Path:
+    path = tmp_path / "run.yaml"
+    path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+    return path
+
+
+def _run_main(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    monkeypatch.setenv("VISIONFORGE_LANG", "en")
+    monkeypatch.setattr(sys, "argv", ["visionforge", "run", str(path)])
+    # A copy of the context keeps the language the command binds from leaking.
+    contextvars.copy_context().run(main_mod.main)
+
+
+def _plain_runs(
+    task: str, strategy: str, config: dict[str, Any]
+) -> list[tuple[dict[str, Any], str]]:
+    """``(plain YAML, block class)`` for a cell run without an envelope, else []."""
+    if task == CLASSIFICATION and strategy in _CLASSIFICATION_BLOCK:
+        return [
+            (_block_config(config, block), _BLOCK_CLASS[block])
+            for block in _CLASSIFICATION_BLOCK[strategy]
+        ]
+    if strategy == SINGLE:
+        return [(config, _SINGLE_BLOCK[task])]
+    return []
+
+
+def _assert_envelope(
+    task: str,
+    strategy: str,
+    cell: Cell,
+    path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    kind = _ENVELOPE_KIND[strategy]
+    if cell.status == SUPPORTED:
+        with pytest.raises(_Reached) as reached:
+            _run_main(monkeypatch, path)
+        expected = f"cv:{task}" if kind == "cv" else kind
+        assert str(reached.value) == expected
+        return
+    with pytest.raises(SystemExit) as exit_info:
+        _run_main(monkeypatch, path)
+    assert exit_info.value.code == 2
+    params = (
+        {"task": task, "tasks": f"{REGRESSION}, {SEGMENTATION}"}
+        if cell.message_key == "cli.cv_unavailable"
+        else {}
+    )
+    assert message("en", cell.message_key, **params) in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("task", "strategy"), _CELLS)
+@pytest.mark.usefixtures("orchestrators")
+def test_visionforge_run_answers_each_cell_as_the_matrix_says(
+    task: str,
+    strategy: str,
+    base_configs: dict[str, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    cell = MATRIX[task][strategy]
+    config = _cli_config(task, base_configs[task])
+    plain = _plain_runs(task, strategy, config)
+    if plain:
+        # A plain YAML: the command runs the block `build_task_block` returns.
+        assert cell.status == SUPPORTED
+        for raw, name in plain:
+            _, block = main_mod.build_task_block(_write(tmp_path, raw))
+            assert type(block).__name__ == name
+        return
+    path = _write(
+        tmp_path,
+        {
+            "strategy": {"kind": _ENVELOPE_KIND[strategy], **_options(strategy)},
+            "config": config,
+        },
+    )
+    _assert_envelope(task, strategy, cell, path, monkeypatch, capsys)
+
+
+@pytest.mark.parametrize(
+    ("kind", "key"),
+    [("sweep", "cli.sweep_classification"), ("cv", "cli.cv_unavailable")],
+)
+@pytest.mark.usefixtures("orchestrators")
+def test_a_classification_envelope_points_to_its_block(
+    kind: str,
+    key: str,
+    base_configs: dict[str, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Classification's sweep and K-fold are blocks; the envelope says so (ADR-184)."""
+    strategy = SWEEP if kind == "sweep" else KFOLD
+    path = _write(
+        tmp_path,
+        {
+            "strategy": {"kind": kind, **_options(strategy)},
+            "config": _cli_config(CLASSIFICATION, base_configs[CLASSIFICATION]),
+        },
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        _run_main(monkeypatch, path)
+    assert exit_info.value.code == 2
+    params = (
+        {"task": "multiclass", "tasks": f"{REGRESSION}, {SEGMENTATION}"}
+        if kind == "cv"
+        else {}
+    )
+    assert message("en", key, **params) in capsys.readouterr().err
+
+
+def test_every_envelope_kind_is_a_strategy_of_the_matrix() -> None:
+    assert set(cli.STRATEGY_KINDS) == set(_ENVELOPE_KIND.values())
+    assert set(cli._RUNNER_TASKS) == {"binary", *_CLI_TASK.values()}
+
+
+# ── GUI panels ──────────────────────────────────────────────────────────────
+
+_PANEL = {
+    CLASSIFICATION: "ParamPanel",
+    REGRESSION: "RegressionPanel",
+    SEGMENTATION: "SegmentationPanel",
+    ANOMALY: "AnomalyPanel",
+    DETECTION: "DetectionPanel",
+}
+# Panel option value -> strategy of the matrix; None is outside the five.
+_PANEL_VALUE: dict[str, str | None] = {
+    "simple": SINGLE,
+    "classification": SINGLE,
+    "replicates": REPLICATES,
+    "replicatedComparison": PAIRED,
+    "sweep": SWEEP,
+    "grid_search": SWEEP,
+    "random_search": SWEEP,
+    "cv": KFOLD,
+    "cross_validation": KFOLD,
+    "compare": None,
+}
+# The handler App.tsx must pass for a panel to submit a group strategy. A
+# classification sweep or K-fold is a block of the plain run, with no handler.
+_HANDLER = {
+    REPLICATES: "onReplicates",
+    PAIRED: "onReplicatedComparison",
+    SWEEP: "onSweep",
+    KFOLD: "onCv",
+}
+
+
+def panel_options(task: str) -> list[str]:
+    """The option values the task panel passes to ``useOpenStrategies``."""
+    source = (_FRONTEND / "components" / f"{_PANEL[task]}.tsx").read_text(
+        encoding="utf-8"
+    )
+    call = re.search(
+        r'useOpenStrategies(?:<[^>]*>)?\(\s*"(\w+)",\s*\[(.*?)\]\);', source, re.DOTALL
+    )
+    assert call is not None, f"no useOpenStrategies call in {_PANEL[task]}.tsx"
+    assert call.group(1) == task
+    constants = dict(re.findall(r'const ([A-Z_]+) = "(\w+)";', source))
+    return [
+        quoted or constants[name]
+        for quoted, name in re.findall(r'value:\s*(?:"(\w+)"|([A-Z_]+))', call.group(2))
+    ]
+
+
+def _app_element(component: str) -> str:
+    app = (_FRONTEND / "App.tsx").read_text(encoding="utf-8")
+    element = re.search(rf"<{component}\n(.*?)\n\s*/>", app, re.DOTALL)
+    assert element is not None, f"App.tsx does not render <{component}>"
+    return element.group(1)
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_each_panel_offers_the_supported_cells(task: str) -> None:
+    options = panel_options(task)
+    unknown = sorted(set(options) - set(_PANEL_VALUE))
+    assert not unknown, f"{_PANEL[task]} offers {unknown}: place them in the matrix"
+    offered = {_PANEL_VALUE[v] for v in options} - {None}
+    supported = {s for s in STRATEGIES if MATRIX[task][s].status == SUPPORTED}
+    assert offered == supported
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_app_wires_a_handler_for_each_offered_group_strategy(task: str) -> None:
+    props = _app_element(_PANEL[task])
+    for strategy in STRATEGIES:
+        if MATRIX[task][strategy].status != SUPPORTED or strategy not in _HANDLER:
+            continue
+        if task == CLASSIFICATION and strategy in _CLASSIFICATION_BLOCK:
+            continue
+        assert f"{_HANDLER[strategy]}=" in props, (task, strategy)
+
+
+def test_the_panel_strategy_type_lists_no_other_value() -> None:
+    source = (_FRONTEND / "components" / "ExperimentHeader.tsx").read_text(
+        encoding="utf-8"
+    )
+    union = re.search(r"export type PanelStrategy =(.*?);", source, re.DOTALL)
+    assert union is not None
+    values = set(re.findall(r'"(\w+)"', union.group(1)))
+    assert values <= set(_PANEL_VALUE)
+
+
+# ── the published matrix ────────────────────────────────────────────────────
+
+_DOC_WORD: dict[Status, str] = {
+    SUPPORTED: "yes",
+    REFUSED: "refused",
+    ABSENT: "absent",
+}
+
+
+def _doc_rows() -> dict[str, list[str]]:
+    text = _DOMAIN.read_text(encoding="utf-8")
+    start = text.index("<!-- strategy-parity:start -->")
+    end = text.index("<!-- strategy-parity:end -->")
+    rows: dict[str, list[str]] = {}
+    for line in text[start:end].splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) == 1 + len(STRATEGIES) and cells[0] in TASKS:
+            rows[cells[0]] = cells[1:]
+    return rows
+
+
+def test_domain_md_publishes_this_matrix() -> None:
+    rows = _doc_rows()
+    assert set(rows) == set(TASKS)
+    for task in TASKS:
+        for strategy, text in zip(STRATEGIES, rows[task], strict=True):
+            cell = MATRIX[task][strategy]
+            word = re.match(r"\w+", text)
+            assert word is not None, (task, strategy, text)
+            assert word.group() == _DOC_WORD[cell.status], (task, strategy, text)
+            if cell.adr:
+                assert cell.adr in text, (task, strategy, text)
