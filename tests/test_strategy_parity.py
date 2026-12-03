@@ -280,12 +280,13 @@ def _task_post_routes() -> set[str]:
         r"^/api/(experiment/run$|(classification|regression|segmentation"
         r"|anomaly|detection)/)"
     )
+    # The OpenAPI document, not ``app.routes``: newer FastAPI hides an included
+    # router's children there (tests/gui/test_server_mode.py).
+    paths: dict[str, dict[str, Any]] = app.openapi()["paths"]
     return {
         path
-        for route in app.routes
-        if pattern.match(path := getattr(route, "path", ""))
-        and "POST" in getattr(route, "methods", set())
-        and "/dataset/" not in path
+        for path, operations in paths.items()
+        if pattern.match(path) and "post" in operations and "/dataset/" not in path
     }
 
 
