@@ -191,6 +191,20 @@ filename = "pyproject.toml"
 search   = 'version = "{current_version}"'
 replace  = 'version = "{new_version}"'
 
+# uv.lock records the package's own version, and CI installs with
+# `uv sync --locked` (ADR-261), which fails when the lock disagrees with
+# pyproject.toml. Rewriting it here keeps the bump commit installable.
+[[tool.bumpversion.files]]
+filename = "uv.lock"
+search   = """
+name = "visionforge-studio"
+version = "{current_version}"
+"""
+replace  = """
+name = "visionforge-studio"
+version = "{new_version}"
+"""
+
 # CITATION.cff is a data file, so it cannot read the installed metadata the way
 # the package does — it has to be rewritten by the bump or it silently ships a
 # stale version to anyone who cites the project.
