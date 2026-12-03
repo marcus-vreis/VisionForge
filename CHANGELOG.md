@@ -49,6 +49,8 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ### Changed
 
+- CI: os jobs que testam o checkout instalam o `uv.lock` (`uv sync --locked --extra dev --extra cpu`) em vez das versões mais novas do PyPI, e falham quando o lock não acompanha o `pyproject.toml`. O workflow semanal `newest-deps.yml` (segunda-feira e por `workflow_dispatch`, nunca em PR) roda a suíte com as versões mais novas. `bump-my-version` passa a reescrever a versão do pacote no `uv.lock` (ADR-261).
+
 - GUI, comparação replicada: o rótulo de efeito `undefined` (tamanho de efeito NaN) aparece como "indefinido" em vez da chave crua; quando o teste usou menos pares que os compartilhados, a coluna de pares mostra "N de M pares testados (K empatados)" (`n_tested`); e um aviso nomeia as seeds de cada variante que saíram das médias, do ranking e dos testes por métrica não finita (`non_finite_seeds`, ou a contagem `n_non_finite` quando só ela existe). Relatórios antigos, sem esses campos, aparecem como antes (ADR-061, ADR-177, ADR-187).
 
 - K-fold, todas as tarefas com a opção: `select_on: last` com `early_stopping_patience` acima de 0 passa a ser recusado com uma mensagem que explica o motivo. Na classificação o erro vem ao carregar o config; na regressão e na segmentação, como 422 no pedido do K-fold, também pela CLI. A parada antecipada lê a validação do próprio fold, então a última época ainda seria escolhida por ela (ADR-242). O mesmo vale para `scheduler.kind: plateau`, que reduz a taxa de aprendizado lendo essa validação: `select_on: last` com ele também é recusado nos mesmos três pontos.
