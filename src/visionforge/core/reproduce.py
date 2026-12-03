@@ -27,13 +27,27 @@ dispatcher finds its code in this machine's ``user_tasks/``, since a bundle
 carries no code (ADR-259). A config naming ``model.custom_model`` likewise
 builds that model from this machine's ``user_models/``. Neither is checked
 against the code that trained the record: the run.json records no hash of it.
+
+A paired comparison (``replicated_comparison``, ADR-061) is reproduced by
+re-training every variant on one seed they all finished, and its verdict is on
+the quantity the comparison publishes: the paired difference (ADR-260). For
+each pair of variants (A, B) and each metric, the recorded differences
+``d_s = x_A(s) - x_B(s)`` are rebuilt from the group's children over the seeds
+both finished, and the reproduced difference ``x_A' - x_B'`` must fall inside
+``d̄ ± t(1 - 0.025/m, n-1) · s_d · sqrt(1 + 1/n)``, the prediction interval of
+one new difference with a Bonferroni split over the ``m = V(V-1)/2`` pairs. It
+answers "does the paired difference repeat on one seed?"; it does not say that
+the comparison's significance or conclusion would repeat. Each variant is also
+judged against its own aggregates as a replicate seed is, for information.
 """
 
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import math
+import statistics
 import zipfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -42,24 +56,41 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
 from loguru import logger
+from scipy import stats
 
 from visionforge.core.experiment_bundle import (
     RUN_FILENAME,
     read_run_record,
     verify_experiment_bundle,
 )
+from visionforge.core.replicated_comparison import _set_nested
 from visionforge.core.replicates import (
     _clip_to_domain,
     _t_critical_95,
     metric_domain,
 )
 from visionforge.core.run_groups import _writes_bare_names
+from visionforge.core.significance import infer_direction
 from visionforge.utils.environment import capture_environment
 
 if TYPE_CHECKING:
     from visionforge.core.task_runner import RunResult, TaskRunner
 
-Kind = Literal["single", "replicates"]
+Kind = Literal["single", "replicates", "replicated_comparison"]
+COMPARISON: Kind = "replicated_comparison"
+# What the paired verdict answers and what it does not; printed in its report.
+PAIRED_QUESTION = (
+    "Does the paired difference between two variants repeat when both are "
+    "re-trained on one recorded seed?"
+)
+PAIRED_LIMIT = (
+    "It does not say that the comparison's significance or conclusion would "
+    "repeat: one seed cannot say that."
+)
+# How close a recorded mean_difference must be to the one rebuilt from the
+# children; both come from the same JSON floats, only the summing order differs.
+_DIFFERENCE_RTOL = 1e-9
+_DIFFERENCE_ATOL = 1e-12
 Split = Literal["test", "validation"]
 Verdict = Literal["inside_interval", "outside_interval", "no_interval"]
 
@@ -91,6 +122,17 @@ class BundleRecord:
 
 
 @dataclass(frozen=True)
+class VariantPlan:
+    """One variant of a paired comparison: its label, its config and its seed's entry."""
+
+    label: str
+    # The recorded config with the variant's overrides, then the new run's
+    # name, seed, dataset and outputs.
+    config: dict[str, Any]
+    child: dict[str, Any]
+
+
+@dataclass(frozen=True)
 class ReproductionPlan:
     """Everything decided before training: what to train and what to compare with."""
 
@@ -102,11 +144,29 @@ class ReproductionPlan:
     # The seed's own entry in a replicate group (None for a single run).
     child: dict[str, Any] | None
     # The config the new run trains: recorded one, new seed, name, data, outputs.
+    # For a paired comparison, the base config; the variants train their own.
     config: dict[str, Any]
     # False when the bundle's recorded scores belong to another seed (a single
     # run re-trained with --seed) or to a replicate that did not finish: then
     # there is no recorded value or delta to report.
     recorded_is_this_seed: bool = True
+    # A paired comparison's variants, in the group's order (empty otherwise).
+    variants: tuple[VariantPlan, ...] = ()
+
+
+@dataclass(frozen=True)
+class PairedInterval:
+    """The prediction interval of one new paired difference, and what built it."""
+
+    n: int
+    mean: float
+    std: float
+    family_size: int
+    # The two-sided level of each pair's quantile: 1 - 0.025/m.
+    quantile_level: float
+    t_quantile: float
+    low: float
+    high: float
 
 
 def _read_member(bundle: zipfile.ZipFile, name: str) -> bytes:
@@ -156,10 +216,10 @@ def read_bundle_record(bundle_path: Path | str) -> BundleRecord:
 
 
 def bundle_kind(record: Mapping[str, Any]) -> Kind:
-    """``single`` for one training, ``replicates`` for a replicate group.
+    """``single``, ``replicates`` or ``replicated_comparison``, from the record.
 
     Raises:
-        ReproduceError: for any other group kind (K-fold, sweep, comparison).
+        ReproduceError: for any other group kind (K-fold, sweep).
     """
     block = record.get("block")
     group = record.get("group")
@@ -171,9 +231,11 @@ def bundle_kind(record: Mapping[str, Any]) -> Kind:
         kind = group.get("kind") if isinstance(group, dict) else None
     if kind == "replicates" and isinstance(group, dict):
         return "replicates"
+    if kind == COMPARISON and isinstance(group, dict):
+        return COMPARISON
     raise ReproduceError(
         f"reproducing a '{kind}' bundle is not supported yet; "
-        "supported: a single run and a replicates group"
+        "supported: a single run, a replicates group and a paired comparison"
     )
 
 
@@ -231,13 +293,18 @@ def pick_seed(
 
     A single run trains ``requested`` or its recorded ``training.seed``. A
     replicate group trains ``requested`` when it is one of the group's seeds,
-    else the first seed that finished (the first child when none did).
+    else the first seed that finished (the first child when none did). A
+    paired comparison trains a seed every variant finished: ``requested``, or
+    the first such seed of the group; it has no single entry to return.
 
     Raises:
-        ReproduceError: the seed is not one of the group's, or none is recorded.
+        ReproduceError: the seed is not one of the group's, a comparison's
+            variants did not all finish it, or none is recorded.
     """
     if kind == "single":
         return _single_seed(config, requested)
+    if kind == COMPARISON:
+        return _comparison_seed(record["group"], requested), None
     return _group_seed(record["group"], requested)
 
 
@@ -276,6 +343,64 @@ def _group_seed(
     if seeds:
         return seeds[0], None
     raise ReproduceError("the replicate group records no seed")
+
+
+def _is_seed(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def variant_children(group: Mapping[str, Any]) -> dict[str, list[dict[str, Any]]]:
+    """Each variant's recorded children (one per seed), in the group's order.
+
+    Raises:
+        ReproduceError: the comparison records fewer than two variants.
+    """
+    variants = group.get("variants")
+    children: dict[str, list[dict[str, Any]]] = {}
+    if isinstance(variants, Mapping):
+        for label, entry in variants.items():
+            rows = entry.get("children") if isinstance(entry, Mapping) else None
+            children[str(label)] = [c for c in rows or [] if isinstance(c, dict)]
+    if len(children) < 2:
+        raise ReproduceError(
+            "the paired comparison records fewer than two variants; nothing to compare"
+        )
+    return children
+
+
+def _finished_seeds(children: list[dict[str, Any]]) -> set[int]:
+    return {
+        int(c["seed"])
+        for c in children
+        if c.get("status") == _SUCCESS and _is_seed(c.get("seed"))
+    }
+
+
+def _comparison_seed(group: Mapping[str, Any], requested: int | None) -> int:
+    """``requested`` when every variant finished it, else the first such seed."""
+    finished = [_finished_seeds(c) for c in variant_children(group).values()]
+    common = set.intersection(*finished)
+    seeds = [int(s) for s in group.get("seeds") or [] if _is_seed(s)]
+    usable = [s for s in seeds or sorted(common) if s in common]
+    listed = ", ".join(str(s) for s in usable) or "none"
+    if requested is not None:
+        if requested not in seeds:
+            group_seeds = ", ".join(str(s) for s in seeds) or "none"
+            raise ReproduceError(
+                f"seed {requested} is not one of the group's seeds: {group_seeds}"
+            )
+        if requested not in common:
+            raise ReproduceError(
+                f"seed {requested} was not finished by every variant; "
+                f"seeds every variant finished: {listed}"
+            )
+        return requested
+    if not usable:
+        raise ReproduceError(
+            "no seed was finished by every variant of the paired comparison; "
+            "nothing to reproduce"
+        )
+    return usable[0]
 
 
 def dataset_section(
@@ -366,7 +491,7 @@ def plan_reproduction(
     task = task_of(bundle.record, bundle.config)
     chosen, child = pick_seed(kind, bundle.record, bundle.config, seed)
     base = str(bundle.config.get("name") or bundle.record.get("experiment") or "run")
-    name = f"{base}_s{chosen}" if kind == "replicates" else base
+    name = base if kind == "single" else f"{base}_s{chosen}"
     config = reproduction_config(
         bundle.config,
         name=f"{name}{REPRO_SUFFIX}",
@@ -374,6 +499,12 @@ def plan_reproduction(
         data=dataset_section(bundle.config, task, data),
         output=output,
     )
+    variants: tuple[VariantPlan, ...] = ()
+    if kind == COMPARISON:
+        check_recorded_differences(bundle.record["group"])
+        variants = _variant_plans(
+            bundle, task, base=base, seed=chosen, data=data, output=output
+        )
     return ReproductionPlan(
         bundle=bundle.path,
         kind=kind,
@@ -385,7 +516,58 @@ def plan_reproduction(
         recorded_is_this_seed=_recorded_is_this_seed(
             kind, bundle.config, chosen, child
         ),
+        variants=variants,
     )
+
+
+def _variant_plans(
+    bundle: BundleRecord,
+    task: str,
+    *,
+    base: str,
+    seed: int,
+    data: Path | None,
+    output: Path | None,
+) -> tuple[VariantPlan, ...]:
+    """Each variant's config: the recorded one, its overrides, then the new run's.
+
+    The run is named ``<name>_<variant>_s<seed>_repro``, the name the
+    comparison gave that seed's run plus the suffix.
+
+    Raises:
+        ReproduceError: an override names a path the recorded config does not
+            have, or the variant records no overrides mapping.
+    """
+    group = bundle.record["group"]
+    children = variant_children(group)
+    plans: list[VariantPlan] = []
+    for label, entry in group["variants"].items():
+        overrides = entry.get("overrides") or {}
+        if not isinstance(overrides, Mapping):
+            raise ReproduceError(
+                f"variant '{label}' records overrides that are not a mapping"
+            )
+        variant = copy.deepcopy(bundle.config)
+        for path, value in overrides.items():
+            try:
+                _set_nested(variant, str(path), value)
+            except ValueError as exc:
+                raise ReproduceError(f"variant '{label}': {exc}") from exc
+        config = reproduction_config(
+            variant,
+            name=f"{base}_{label}_s{seed}{REPRO_SUFFIX}",
+            seed=seed,
+            data=dataset_section(variant, task, data),
+            output=output,
+        )
+        # pick_seed chose a seed every variant finished, so this child exists.
+        child = next(
+            c
+            for c in children[str(label)]
+            if c.get("seed") == seed and c.get("status") == _SUCCESS
+        )
+        plans.append(VariantPlan(label=str(label), config=config, child=child))
+    return tuple(plans)
 
 
 def _recorded_is_this_seed(
@@ -394,6 +576,8 @@ def _recorded_is_this_seed(
     """Whether the bundle's recorded scores come from ``seed``'s finished run."""
     if kind == "single":
         return _section(config, "training").get("seed") == seed
+    if kind == COMPARISON:
+        return True  # the seed was picked among those every variant finished
     return child is not None and child.get("status") == _SUCCESS
 
 
@@ -456,7 +640,20 @@ def prediction_intervals(
     it), clipped to the metric's domain (only when every observed value is inside it). A metric
     without ``n >= 2`` and a finite mean and std gets none.
     """
-    aggregates = (record.get("group") or {}).get("aggregates") or {}
+    return _prediction_intervals((record.get("group") or {}).get("aggregates") or {})
+
+
+def _recorded_intervals(
+    aggregates: Mapping[str, Any],
+) -> dict[str, tuple[float, float]]:
+    """``recorded_intervals`` over one aggregates mapping (a comparison's variant)."""
+    return recorded_intervals({"group": {"aggregates": aggregates}})
+
+
+def _prediction_intervals(
+    aggregates: Mapping[str, Any],
+) -> dict[str, tuple[float, float]]:
+    """``prediction_intervals`` over one aggregates mapping."""
     intervals: dict[str, tuple[float, float]] = {}
     for name, agg in aggregates.items():
         if not isinstance(agg, Mapping):
@@ -527,6 +724,203 @@ def overall_verdict(rows: list[dict[str, Any]]) -> Verdict:
     return "inside_interval" if all(checked) else "outside_interval"
 
 
+def paired_differences(
+    a: list[dict[str, Any]], b: list[dict[str, Any]], metric: str
+) -> dict[int, float]:
+    """``seed -> x_A(seed) - x_B(seed)`` over the seeds both variants finished.
+
+    ``a`` and ``b`` are two variants' recorded children. A seed whose metric
+    is missing or not finite on either side is not a pair, as in the
+    comparison's own tests (``significance.paired_comparison``).
+    """
+
+    def values(children: list[dict[str, Any]]) -> dict[int, float]:
+        out: dict[int, float] = {}
+        for child in children:
+            if child.get("status") != _SUCCESS or not _is_seed(child.get("seed")):
+                continue
+            value = _finite((child.get("metrics") or {}).get(metric))
+            if value is not None:
+                out[int(child["seed"])] = value
+        return out
+
+    x_a, x_b = values(a), values(b)
+    return {seed: x_a[seed] - x_b[seed] for seed in sorted(set(x_a) & set(x_b))}
+
+
+def _mean_and_std(values: list[float]) -> tuple[float | None, float | None]:
+    """Mean and sample std (ddof=1) when finite; the std needs two values.
+
+    ``statistics`` sums exactly, so equal values give their own value as the
+    mean and a std of exactly 0. A difference that overflowed to infinity
+    leaves both undefined.
+    """
+    if not all(math.isfinite(v) for v in values):
+        return None, None
+    mean = _finite(statistics.mean(values)) if values else None
+    try:
+        std = _finite(statistics.stdev(values)) if len(values) >= 2 else None
+    except OverflowError:  # a spread too large for a float
+        std = None
+    return mean, std
+
+
+def paired_prediction_interval(
+    differences: list[float], family_size: int
+) -> PairedInterval | None:
+    """The prediction interval of one new paired difference, Bonferroni over pairs.
+
+    ``d̄ ± t(1 - 0.025/m, n-1) · s_d · sqrt(1 + 1/n)``, ``s_d`` the sample
+    standard deviation (ddof=1). With ``m = 1`` the quantile is ADR-210's
+    ``t(0.975, n-1)``. Not clipped to any domain: a difference of two [0, 1]
+    scores lives in [-1, 1], and the name-based guess of ``metric_domain`` is
+    about the scores, not their difference. None below two differences or
+    when the mean or the deviation is not finite; with every difference equal
+    (``s_d = 0``) the interval is the point ``d̄``, as a replicate group's
+    with ``std = 0``.
+    """
+    n = len(differences)
+    if n < 2 or family_size < 1:
+        return None
+    mean, std = _mean_and_std(differences)
+    if mean is None or std is None:
+        return None
+    level = 1 - 0.025 / family_size
+    quantile = float(stats.t.ppf(level, n - 1))
+    half = quantile * std * math.sqrt(1 + 1 / n)
+    if not math.isfinite(mean - half) or not math.isfinite(mean + half):
+        return None  # an unbounded interval would pass anything
+    return PairedInterval(
+        n=n,
+        mean=mean,
+        std=std,
+        family_size=family_size,
+        quantile_level=level,
+        t_quantile=quantile,
+        low=mean - half,
+        high=mean + half,
+    )
+
+
+def check_recorded_differences(group: Mapping[str, Any]) -> None:
+    """Refuse a comparison whose recorded ``mean_difference`` its children contradict.
+
+    Each recorded comparison says ``mean_difference = mean(x_A - x_B)`` over
+    ``n_pairs`` seeds, with A its ``label_a``. The verdict is built from the
+    children, so a record that disagrees with them would be judged with
+    numbers it does not state; it is refused instead.
+
+    Raises:
+        ReproduceError: a comparison names a variant the group does not record,
+            or its ``mean_difference`` or ``n_pairs`` does not match the
+            children's.
+    """
+    children = variant_children(group)
+    for entry in group.get("comparisons") or []:
+        if not isinstance(entry, Mapping):
+            continue
+        recorded = _finite(entry.get("mean_difference"))
+        if recorded is None:
+            continue
+        a, b = str(entry.get("label_a")), str(entry.get("label_b"))
+        metric = str(entry.get("metric") or group.get("metric"))
+        if a not in children or b not in children:
+            raise ReproduceError(
+                f"the bundle is inconsistent: its comparison of '{a}' and '{b}' "
+                "names a variant the group does not record"
+            )
+        diffs = list(paired_differences(children[a], children[b], metric).values())
+        rebuilt, _ = _mean_and_std(diffs)
+        n_pairs = entry.get("n_pairs")
+        if (
+            rebuilt is None
+            or not math.isclose(
+                rebuilt, recorded, rel_tol=_DIFFERENCE_RTOL, abs_tol=_DIFFERENCE_ATOL
+            )
+            or (_is_seed(n_pairs) and n_pairs != len(diffs))
+        ):
+            raise ReproduceError(
+                f"the bundle is inconsistent: the recorded mean difference of "
+                f"'{metric}' between '{a}' and '{b}' is {recorded} over "
+                f"{n_pairs} pairs, but its variants' seeds give {rebuilt} over "
+                f"{len(diffs)}"
+            )
+
+
+def _difference(
+    a: Mapping[str, float | None], b: Mapping[str, float | None], name: str
+) -> tuple[bool, float | None]:
+    """Whether both runs reported ``name``, and ``x_A' - x_B'`` when both are finite."""
+    if name not in a or name not in b:
+        return False, None
+    x_a, x_b = a[name], b[name]
+    if x_a is None or x_b is None:
+        return True, None
+    return True, _finite(x_a - x_b)
+
+
+def _direction(group: Mapping[str, Any], name: str) -> str:
+    """Whether ``name`` is better high or low: the group's word for its metric."""
+    recorded = group.get("metric_direction")
+    if name == group.get("metric") and recorded in ("higher", "lower"):
+        return str(recorded)
+    return infer_direction(name)
+
+
+def compare_pairs(
+    group: Mapping[str, Any],
+    seed: int,
+    names: list[str],
+    reproduced: Mapping[str, Mapping[str, float | None]],
+) -> list[dict[str, Any]]:
+    """One row per pair of variants and metric: the paired-difference check.
+
+    Pairs are taken in the group's variant order, the difference is always
+    ``A - B`` with A the earlier variant, as the comparison records it, and
+    the metric's direction is reported, never used to flip the sign: the
+    interval is two-sided. ``recorded`` is the difference of the reproduced
+    seed in the record; ``inside`` is judged as ``compare_metrics`` does: a
+    difference the runs reported as None (a NaN on either side) with an
+    interval is outside, one they did not report at all is not judged.
+    """
+    children = variant_children(group)
+    pairs = list(itertools.combinations(children, 2))
+    family = len(pairs)
+    rows: list[dict[str, Any]] = []
+    for a, b in pairs:
+        for name in names:
+            diffs = paired_differences(children[a], children[b], name)
+            interval = paired_prediction_interval(list(diffs.values()), family)
+            reported, new = _difference(
+                reproduced.get(a, {}), reproduced.get(b, {}), name
+            )
+            old = diffs.get(seed)
+            inside: bool | None = None
+            if interval is not None and reported:
+                inside = new is not None and interval.low <= new <= interval.high
+            mean, std = _mean_and_std(list(diffs.values()))
+            rows.append(
+                {
+                    "variant_a": a,
+                    "variant_b": b,
+                    "name": name,
+                    "direction": _direction(group, name),
+                    "n_pairs": len(diffs),
+                    "mean_difference": mean,
+                    "std_difference": std,
+                    "recorded": old,
+                    "reproduced": new,
+                    "delta": None if old is None or new is None else new - old,
+                    "pi95": [interval.low, interval.high] if interval else None,
+                    "family_size": family,
+                    "quantile_level": 1 - 0.025 / family,
+                    "t_quantile": interval.t_quantile if interval else None,
+                    "inside": inside,
+                }
+            )
+    return rows
+
+
 def environment_diff(
     recorded: Mapping[str, Any], current: Mapping[str, Any]
 ) -> dict[str, dict[str, Any]]:
@@ -586,12 +980,12 @@ def run_reproduction(
             test split (``ReproduceError``).
         RuntimeError: the training failed.
     """
+    if plan.kind == COMPARISON:
+        return _run_comparison(plan, runner_for)
     runner = runner_for(plan.task)
     cfg = runner.config_type.model_validate(plan.config)
     _warn_own_model(plan.config)
-    result: RunResult = runner.run(cfg)
-    if result.status != _SUCCESS:
-        raise RuntimeError(f"the reproduction training failed: {result.error}")
+    result = _train(runner, cfg)
     reproduced: dict[str, float | None] = {
         k: _finite(v) for k, v in runner.metrics(result).items()
     }
@@ -630,21 +1024,112 @@ def run_reproduction(
     }
 
 
+def _train(runner: TaskRunner, cfg: Any) -> RunResult:
+    result: RunResult = runner.run(cfg)
+    if result.status != _SUCCESS:
+        raise RuntimeError(f"the reproduction training failed: {result.error}")
+    return result
+
+
+def _run_comparison(
+    plan: ReproductionPlan, runner_for: Callable[[str], TaskRunner]
+) -> dict[str, Any]:
+    """Train every variant on the plan's seed and judge the paired differences.
+
+    Every variant's config is validated before the first one trains. The
+    command's verdict is the pairs' (outside when any pair's difference left
+    its interval); each variant's own check against its aggregates, as a
+    replicate seed is judged (ADR-210), is reported beside it and does not
+    change the verdict (ADR-260).
+
+    Raises:
+        ValueError: a variant's config does not validate (nothing trained), or
+            a variant's run had no test split while the group recorded test
+            scores (``ReproduceError``).
+        RuntimeError: a training failed.
+    """
+    runner = runner_for(plan.task)
+    configs = [runner.config_type.model_validate(v.config) for v in plan.variants]
+    group: Mapping[str, Any] = plan.record["group"]
+    reproduced: dict[str, dict[str, float | None]] = {}
+    variants: dict[str, dict[str, Any]] = {}
+    first_run: Path | None = None
+    for variant, cfg in zip(plan.variants, configs, strict=True):
+        _warn_own_model(variant.config)
+        logger.info("Reproduction: variant '{}', seed {}", variant.label, plan.seed)
+        result = _train(runner, cfg)
+        aggregates = group["variants"][variant.label].get("aggregates") or {}
+        metrics = {k: _finite(v) for k, v in runner.metrics(result).items()}
+        if not metrics:
+            if aggregates:
+                raise ReproduceError(
+                    f"the reproduced run of variant '{variant.label}' has no test "
+                    "split, but the comparison recorded test scores; pass --data "
+                    "with the dataset's test split"
+                )
+            metrics = {k: _finite(v) for k, v in result.selection_metrics.items()}
+        reproduced[variant.label] = metrics
+        if first_run is None:
+            first_run = result.run_dir
+        names = list(dict.fromkeys([*metrics, *map(str, aggregates)]))
+        recorded_metrics = variant.child.get("metrics") or {}
+        rows = compare_metrics(
+            names,
+            {name: _finite(recorded_metrics.get(name)) for name in names},
+            metrics,
+            _recorded_intervals(aggregates),
+            _prediction_intervals(aggregates),
+        )
+        variants[variant.label] = {
+            "run_dir": str(result.run_dir) if result.run_dir is not None else None,
+            "metrics": rows,
+            "verdict": overall_verdict(rows),
+        }
+    names = list(
+        dict.fromkeys(name for metrics in reproduced.values() for name in metrics)
+    )
+    for entry in group["variants"].values():
+        names.extend(
+            n for n in map(str, entry.get("aggregates") or {}) if n not in names
+        )
+    pairs = compare_pairs(group, plan.seed, names, reproduced)
+    return {
+        "bundle": str(plan.bundle),
+        "kind": plan.kind,
+        "seed": plan.seed,
+        "environment_diff": environment_diff(plan.record, _current_record(first_run)),
+        "question": PAIRED_QUESTION,
+        "not_guaranteed": PAIRED_LIMIT,
+        "pairs": pairs,
+        "variants": variants,
+        "verdict": overall_verdict(pairs),
+    }
+
+
 def exit_code(verdict: str) -> int:
     """1 when a metric left its 95% prediction interval, else 0."""
     return 1 if verdict == "outside_interval" else 0
 
 
 __all__ = [
+    "COMPARISON",
+    "PAIRED_LIMIT",
+    "PAIRED_QUESTION",
     "BundleRecord",
+    "PairedInterval",
     "ReproduceError",
     "ReproductionPlan",
+    "VariantPlan",
     "bundle_kind",
+    "check_recorded_differences",
     "compare_metrics",
+    "compare_pairs",
     "dataset_section",
     "environment_diff",
     "exit_code",
     "overall_verdict",
+    "paired_differences",
+    "paired_prediction_interval",
     "pick_seed",
     "plan_reproduction",
     "prediction_intervals",
@@ -654,4 +1139,5 @@ __all__ = [
     "reproduction_config",
     "run_reproduction",
     "task_of",
+    "variant_children",
 ]

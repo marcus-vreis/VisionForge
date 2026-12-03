@@ -267,7 +267,10 @@ visionforge reproduce evidence.zip --data datasets/my_dataset
   of one seed computed from the set's mean and std (exit code 1 when a metric
   falls outside it), and the library/device differences. A task of your own
   is reproduced with its file from `user_tasks/` in the folder the command
-  runs in: the bundle carries no code.
+  runs in: the bundle carries no code. A paired comparison re-trains every
+  variant on one seed and is judged on each pair's difference, against the
+  prediction interval of one paired difference: it checks that the difference
+  repeats, not that its significance does.
 
   `visionforge export` sends a run to a third-party exporter that an installed
   package declares under the `visionforge.exporters` entry-point group
@@ -682,7 +685,10 @@ visionforge reproduce evidencia.zip --data datasets/meu_dataset
   (código de saída 1 quando uma métrica fica fora dele), e as diferenças de
   bibliotecas e dispositivo. Uma tarefa própria é reproduzida com o arquivo
   dela em `user_tasks/` da pasta onde o comando roda: o pacote não carrega
-  código.
+  código. Uma comparação pareada retreina cada variante numa semente e é
+  julgada pela diferença de cada par, contra o intervalo de predição de uma
+  diferença pareada: confere que a diferença se repete, não que a
+  significância se repete.
 
   `visionforge export` envia um run para um exportador de terceiros que um
   pacote instalado declara no grupo de entry-points `visionforge.exporters`

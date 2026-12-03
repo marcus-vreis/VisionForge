@@ -200,7 +200,7 @@ def test_a_missing_bundle_exits_2(
     _assert_exit_2(capsys, code, "none.zip")
 
 
-@pytest.mark.parametrize("kind", ["kfold", "sweep", "replicated_comparison"])
+@pytest.mark.parametrize("kind", ["kfold", "sweep"])
 def test_an_unsupported_kind_exits_2_naming_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -211,6 +211,114 @@ def test_an_unsupported_kind_exits_2_naming_it(
     bundle = _record_bundle(tmp_path, _group_record(tmp_path, kind))
     code = _invoke(monkeypatch, ["reproduce", str(bundle)])
     _assert_exit_2(capsys, code, f"'{kind}' bundle is not supported yet")
+
+
+def _comparison_record(tmp_path: Path) -> dict[str, Any]:
+    """Two variants over three seeds; A - B is 0.02, 0.03 and 0.04 (mean 0.03)."""
+
+    def children(label: str, values: list[float]) -> list[dict[str, Any]]:
+        return [
+            {"seed": s, "variant": label, "status": "success", "metrics": {R2: v}}
+            for s, v in enumerate(values)
+        ]
+
+    return {
+        "config": _config(tmp_path),
+        "metrics": {"total_epochs": 6},
+        "block": "replicated_comparison",
+        "group": {
+            "kind": "replicated_comparison",
+            "metric": R2,
+            "metric_direction": "higher",
+            "seeds": [0, 1, 2],
+            "variants": {
+                "A": {"overrides": {}, "children": children("A", [0.72, 0.74, 0.76])},
+                "B": {"overrides": {}, "children": children("B", [0.70, 0.71, 0.72])},
+            },
+            "comparisons": [
+                {
+                    "label_a": "A",
+                    "label_b": "B",
+                    "metric": R2,
+                    "n_pairs": 3,
+                    "mean_difference": 0.03,
+                }
+            ],
+        },
+    }
+
+
+class PerVariantRunner(FakeRunner):
+    """A ``FakeRunner`` whose value depends on the variant in the run's name."""
+
+    def __init__(self, values: dict[str, float]) -> None:
+        super().__init__(0.0)
+        self.values = values
+
+    def run(self, cfg: Any) -> RunResult:
+        value = self.values[cfg.name.split("_")[1]]  # reg_<variant>_s<seed>_repro
+        return RunResult(metrics={R2: value}, status="success")
+
+
+@pytest.mark.parametrize(
+    ("values", "code", "verdict"),
+    [
+        # pi95 of one difference: 0.03 ± t(0.975; 2)·0.01·sqrt(4/3) = ±0.04968.
+        ({"A": 0.80, "B": 0.76}, 0, "inside_interval"),
+        ({"A": 0.90, "B": 0.70}, 1, "outside_interval"),
+    ],
+)
+def test_a_paired_comparison_is_judged_by_its_difference(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    values: dict[str, float],
+    code: int,
+    verdict: str,
+) -> None:
+    monkeypatch.setattr(cli, "runner_for", lambda task: PerVariantRunner(values))
+    bundle = _record_bundle(tmp_path, _comparison_record(tmp_path))
+    exit_ = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    report = json.loads(capsys.readouterr().out)
+    assert exit_ == code
+    assert (report["kind"], report["seed"], report["verdict"]) == (
+        "replicated_comparison",
+        0,
+        verdict,
+    )
+    (row,) = report["pairs"]
+    assert (row["variant_a"], row["variant_b"], row["n_pairs"]) == ("A", "B", 3)
+    assert row["pi95"] == pytest.approx([-0.019682, 0.079682], abs=1e-6)
+    assert set(report["variants"]) == {"A", "B"}
+    assert "significance" in report["not_guaranteed"]
+
+
+def test_a_comparison_whose_record_contradicts_its_seeds_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake: FakeRunner,
+) -> None:
+    record = _comparison_record(tmp_path)
+    record["group"]["comparisons"][0]["mean_difference"] = -0.03  # B - A
+    bundle = _record_bundle(tmp_path, record)
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    _assert_exit_2(capsys, code, "the bundle is inconsistent")
+    assert not (tmp_path / "out" / "models").exists()
+
+
+def test_a_comparison_seed_a_variant_did_not_finish_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake: FakeRunner,
+) -> None:
+    record = _comparison_record(tmp_path)
+    record["group"]["variants"]["B"]["children"][1]["status"] = "failed"
+    record["group"]["comparisons"] = []
+    bundle = _record_bundle(tmp_path, record)
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), "--seed", "1"])
+    _assert_exit_2(capsys, code, "seeds every variant finished: 0, 2")
 
 
 def test_a_seed_outside_the_group_exits_2_listing_its_seeds(
@@ -337,6 +445,66 @@ def test_a_replicate_set_reproduces_on_cpu_end_to_end(
     assert report["environment_diff"]["device"]["same"] is True
     for path, raw in originals.items():
         assert (path / "run.json").read_bytes() == raw
+
+
+def test_a_paired_comparison_reproduces_on_cpu_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """Two variants over two seeds of a 1-epoch regression, bundled, both re-trained."""
+    from visionforge.utils.selftest_data import build_regression_dataset
+
+    base = build_regression_dataset(tmp_path / "dataset", rows=8)
+    config = _config(tmp_path, name="pair")
+    config["data"].update(
+        {
+            "base_dir": str(base),
+            "num_workers": 0,
+            "pin_memory": False,
+            "transforms": {"image_size": 32},
+        }
+    )
+    config["output"] = {
+        key: str(tmp_path / "original" / key.removesuffix("_dir"))
+        for key in ("models_dir", "graphics_dir", "logs_dir", "reports_dir")
+    }
+    strategy = {
+        "kind": "replicated_comparison",
+        "seeds": [0, 1],
+        "variants": {"base": {}, "slow": {"training.learning_rate": 0.0001}},
+    }
+    envelope = tmp_path / "run.yaml"
+    envelope.write_text(
+        yaml.safe_dump({"strategy": strategy, "config": config}), encoding="utf-8"
+    )
+    assert _invoke(monkeypatch, ["run", str(envelope)]) == 0
+    (group_dir,) = (tmp_path / "original" / "models" / "pair_comparison").iterdir()
+    bundle = export_experiment_bundle(group_dir, tmp_path / "pair.zip")
+    capsys.readouterr()
+
+    out = tmp_path / "repro"
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), "--output", str(out)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0, report
+    assert (report["kind"], report["seed"]) == ("replicated_comparison", 0)
+    assert report["verdict"] == "inside_interval"
+    assert set(report["variants"]) == {"base", "slow"}
+    for label, variant in report["variants"].items():
+        run_dir = Path(variant["run_dir"])
+        assert run_dir.is_relative_to(out / "models" / f"pair_{label}_s0_repro")
+        assert (run_dir / "run.json").is_file()
+    rows = {r["name"]: r for r in report["pairs"]}
+    assert set(rows) >= {"r2", "mae", "rmse"}
+    for row in rows.values():
+        assert (row["variant_a"], row["variant_b"]) == ("base", "slow")
+        assert (row["n_pairs"], row["family_size"]) == (2, 1)
+        assert row["pi95"] is not None
+        assert row["inside"] is True
+        # Same code, seed and CPU: the retrained difference is the recorded one.
+        assert row["delta"] == pytest.approx(0.0, abs=1e-6)
+    assert report["environment_diff"]["torch"]["same"] is True
 
 
 @pytest.fixture
