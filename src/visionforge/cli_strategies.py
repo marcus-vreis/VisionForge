@@ -321,7 +321,7 @@ def _run_cv(
 def _run_model_comparison(
     options: dict[str, Any], config: dict[str, Any], models_dir: Path
 ) -> dict[str, Any]:
-    from visionforge.core.comparison import run_model_comparison
+    from visionforge.core.comparison import run_model_comparison, validate_model_names
     from visionforge.core.run_groups import finish_model_comparison
     from visionforge.gui.api.schemas import ComparisonRequest
 
@@ -332,6 +332,8 @@ def _run_model_comparison(
     req = ComparisonRequest.model_validate({**options, "config": config})
     runner = runner_for(task)
     complete = _complete(runner, req.config)
+    # A bad name fails here, before the first architecture trains.
+    validate_model_names(runner.config_type, complete, req.model_names)
     metric = req.metric or runner.primary_metric()
     trials = run_model_comparison(runner, complete, req.model_names, metric)
     return finish_model_comparison(

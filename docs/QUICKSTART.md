@@ -187,7 +187,9 @@ Model comparison (each architecture trains once, on the config's seed, ranked
 by its final evaluation metric; detection, regression, segmentation, anomaly;
 classification uses `block: model_comparison`). One seed cannot say
 one model is better: for that, use `replicated_comparison` with a `model.name`
-variant per architecture.
+variant per architecture. Every name in `model_names` is checked
+against the task's architectures before the first one trains; an unknown
+name exits with status 2 and lists every name the task does not accept.
 
 ```yaml
 strategy:
@@ -417,7 +419,9 @@ Comparação de modelos (cada arquitetura treina uma vez, na seed da
 configuração, ordenada pela métrica da avaliação final; detecção, regressão,
 segmentação e anomalia; a classificação usa `block: model_comparison`). Uma
 seed não diz que um modelo é melhor: para isso, use `replicated_comparison`
-com uma variante de `model.name` por arquitetura.
+com uma variante de `model.name` por arquitetura. Cada nome de `model_names` é
+conferido com as arquiteturas da tarefa antes do primeiro treino; um nome
+desconhecido sai com código 2 e lista todos os que a tarefa não aceita.
 
 ```yaml
 strategy:

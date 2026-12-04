@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from loguru import logger
+from pydantic import ValidationError
 
 from visionforge.core.cancellation import STOPPED, STOPPED_NOTE, is_cancelled
 from visionforge.core.task_runner import (
@@ -25,6 +26,7 @@ from visionforge.core.task_runner import (
     runner_cancel_token,
     runner_metric_direction,
 )
+from visionforge.utils.messages import tr
 
 
 @dataclass
@@ -38,6 +40,55 @@ class ComparisonTrial:
     error: str = ""
     # The architecture's own run folder (ADR-124).
     run_dir: str | None = None
+
+
+def _trial_config(base_config_dict: dict[str, Any], arch: str) -> dict[str, Any]:
+    """The config dict of the trial that trains ``arch``."""
+    return {
+        **base_config_dict,
+        "model": {**base_config_dict.get("model", {}), "name": arch},
+    }
+
+
+def _reason(error: Any) -> str:
+    """A pydantic error's message, without the "Value error, " a validator gets."""
+    if error["type"] == "value_error":
+        return str(error["ctx"]["error"])
+    return str(error["msg"])
+
+
+def validate_model_names(
+    config_type: Any, base_config_dict: dict[str, Any], model_names: list[str]
+) -> None:
+    """Refuse the architectures the task config rejects before any of them trains.
+
+    Each name is checked as its trial would check it: the base config with
+    ``model.name`` overridden, validated by the task's own config class. Only
+    errors under ``model`` count, so a problem elsewhere in the base config is
+    not blamed on the names.
+
+    Raises:
+        ValueError: naming every rejected architecture, and the task config's
+            reason for the first one.
+    """
+    reasons: dict[str, str] = {}
+    for arch in dict.fromkeys(model_names):
+        try:
+            config_type.model_validate(_trial_config(base_config_dict, arch))
+        except ValidationError as exc:
+            model_errors = [e for e in exc.errors() if e["loc"][:1] == ("model",)]
+            if model_errors:
+                reasons[arch] = _reason(model_errors[0])
+    if reasons:
+        first = next(iter(reasons))
+        raise ValueError(
+            tr(
+                "compare.model_names_invalid",
+                names=", ".join(reasons),
+                first=first,
+                reason=reasons[first],
+            )
+        )
 
 
 def run_model_comparison(
@@ -62,7 +113,12 @@ def run_model_comparison(
 
     ``progress_callback`` receives the live stream: each architecture as one unit,
     announced, its epochs, and closed (``UnitProgress``), then a single ``end``.
+
+    Raises:
+        ValueError: when the task does not accept one of ``model_names`` (see
+            :func:`validate_model_names`); nothing has trained then.
     """
+    validate_model_names(runner.config_type, base_config_dict, model_names)
     token = runner_cancel_token(runner)
     trials: list[ComparisonTrial] = []
     progress = UnitProgress(progress_callback, len(model_names))
@@ -71,11 +127,9 @@ def run_model_comparison(
         trial = ComparisonTrial(model_arch=arch)
         progress.start(runner, index, {"model.name": arch})
         try:
-            trial_dict = {
-                **base_config_dict,
-                "model": {**base_config_dict.get("model", {}), "name": arch},
-            }
-            cfg = runner.config_type.model_validate(trial_dict)
+            cfg = runner.config_type.model_validate(
+                _trial_config(base_config_dict, arch)
+            )
             result: RunResult = runner.run(cfg)
             trial.status = result.status
             trial.metrics = runner.metrics(result)
@@ -130,4 +184,4 @@ def _release_trial_memory() -> None:
         torch.cuda.empty_cache()
 
 
-__all__ = ["ComparisonTrial", "run_model_comparison"]
+__all__ = ["ComparisonTrial", "run_model_comparison", "validate_model_names"]

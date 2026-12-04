@@ -29,7 +29,11 @@ from loguru import logger
 from pydantic import ValidationError
 
 from visionforge.core.cancellation import CancellationToken
-from visionforge.core.comparison import ComparisonTrial, run_model_comparison
+from visionforge.core.comparison import (
+    ComparisonTrial,
+    run_model_comparison,
+    validate_model_names,
+)
 from visionforge.core.replicated_comparison import (
     run_replicated_comparison,
     validate_variants,
@@ -194,6 +198,7 @@ def _start_comparison(
     """Validate the base config and queue a model-comparison run.
 
     Raises:
+        HTTPException: 422 naming every architecture the task does not accept.
         RequestValidationError: 422 if the base task config is invalid.
     """
     # Every trial and the report inherit the profile's output folders from the
@@ -202,6 +207,11 @@ def _start_comparison(
     # Fail fast on a bad base config; each trial re-validates with its override.
     confine_config(_validated(config_type, req.config), profile)
     confine_axes(config_type, {"model.name": req.model_names})
+    # A bad name fails here, before the first architecture trains.
+    try:
+        validate_model_names(config_type, req.config, req.model_names)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
     metric = req.metric or runner.primary_metric()
     name = _job_name(req.config, _COMPARISON)

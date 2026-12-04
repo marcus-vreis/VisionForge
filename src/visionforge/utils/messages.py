@@ -2669,6 +2669,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "As seeds da comparação precisam ser distintas.",
         "en": "Comparison seeds must be unique.",
     },
+    "compare.model_names_invalid": {
+        "pt": (
+            "A tarefa não aceita estas arquiteturas de model_names: {names}. "
+            "Nada foi treinado. {first}: {reason}"
+        ),
+        "en": (
+            "The task does not accept these model_names architectures: {names}. "
+            "Nothing was trained. {first}: {reason}"
+        ),
+    },
     "replicates.seeds_unique": {
         "pt": "As seeds das réplicas precisam ser distintas.",
         "en": "Replicate seeds must be unique.",

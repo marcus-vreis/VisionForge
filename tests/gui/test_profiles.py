@@ -1156,11 +1156,21 @@ class TestEverySubmissionIsScoped:
         }
         return configs[kind]
 
-    @staticmethod
-    def _body(shape: str, cfg: dict[str, Any]) -> dict[str, Any]:
+    # Two architectures each task accepts, keyed by the config's model.name:
+    # the comparison refuses an unknown one before queuing (ADR-263).
+    _COMPARE_NAMES: dict[str, list[str]] = {
+        "resnet18": ["resnet18", "resnet34"],
+        "yolo11n": ["yolo11n", "yolov8n"],
+        "unet": ["unet", "fcn_resnet50"],
+        "autoencoder": ["autoencoder", "patchcore"],
+    }
+
+    @classmethod
+    def _body(cls, shape: str, cfg: dict[str, Any]) -> dict[str, Any]:
+        names = cls._COMPARE_NAMES.get(cfg.get("model", {}).get("name", ""), [])
         extra: dict[str, dict[str, Any]] = {
             "run": {},
-            "compare": {"model_names": ["resnet18", "resnet34"]},
+            "compare": {"model_names": names},
             "sweep": {"search_space": {"training.learning_rate": [0.001, 0.01]}},
             "cv": {"n_folds": 2},
             "replicates": {"seeds": [1, 2]},

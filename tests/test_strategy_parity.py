@@ -363,6 +363,8 @@ _ARCHITECTURES = {
     ANOMALY: ["autoencoder", "patchcore"],
     DETECTION: ["fasterrcnn_mobilenet_v3_large_fpn", "fasterrcnn_resnet50_fpn"],
 }
+# The tasks whose comparison is a request and an envelope kind, not a block.
+_COMPARE_TASKS = (REGRESSION, SEGMENTATION, ANOMALY, DETECTION)
 # The orchestrator each envelope kind ends in, per task where it differs.
 _ORCHESTRATORS: dict[str, tuple[str, str]] = {
     "replicates": ("visionforge.core.replicates", "run_replicates"),
@@ -601,6 +603,59 @@ def test_visionforge_run_reaches_the_model_comparison_of_each_task(
     with pytest.raises(_Reached) as reached:
         _run_main(monkeypatch, path)
     assert str(reached.value) == MODEL_COMPARISON_KIND
+
+
+# A name the task does not accept, placed after valid ones so that checking
+# one name per trial would already have trained the first.
+_BAD_NAMES = ["not_a_model", "resnet9000"]
+
+
+def _with_bad_names(task: str) -> list[str]:
+    first, second = _ARCHITECTURES[task]
+    return [first, _BAD_NAMES[0], second, _BAD_NAMES[1]]
+
+
+@pytest.mark.parametrize("task", _COMPARE_TASKS)
+def test_the_api_refuses_unknown_architectures_before_queuing(
+    task: str,
+    base_configs: dict[str, dict[str, Any]],
+    client: TestClient,
+    submitted: list[tuple[str, str]],
+) -> None:
+    resp = client.post(
+        f"/api/{task}/compare",
+        json={"config": base_configs[task], "model_names": _with_bad_names(task)},
+        headers={"X-VF-Lang": "en"},
+    )
+    assert resp.status_code == 422, resp.text
+    assert ", ".join(_BAD_NAMES) in resp.json()["detail"]
+    assert submitted == []
+
+
+@pytest.mark.parametrize("task", _COMPARE_TASKS)
+@pytest.mark.usefixtures("orchestrators")
+def test_visionforge_run_refuses_unknown_architectures_before_training(
+    task: str,
+    base_configs: dict[str, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = _write(
+        tmp_path,
+        {
+            "strategy": {
+                "kind": MODEL_COMPARISON_KIND,
+                "model_names": _with_bad_names(task),
+            },
+            "config": _cli_config(task, base_configs[task]),
+        },
+    )
+    # Exits 2 without reaching the orchestrator (which would raise _Reached).
+    with pytest.raises(SystemExit) as exit_info:
+        _run_main(monkeypatch, path)
+    assert exit_info.value.code == 2
+    assert ", ".join(_BAD_NAMES) in capsys.readouterr().err
 
 
 # ── GUI panels ──────────────────────────────────────────────────────────────

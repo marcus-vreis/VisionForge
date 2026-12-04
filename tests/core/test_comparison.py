@@ -1,8 +1,11 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
-from visionforge.core.comparison import run_model_comparison
+import pytest
+from pydantic import BaseModel, Field, model_validator
+
+from visionforge.core.comparison import run_model_comparison, validate_model_names
 from visionforge.core.task_runner import RunResult
 
 
@@ -75,3 +78,81 @@ class TestRunModelComparison:
         base: dict[str, Any] = {"name": "exp", "model": {"name": "resnet18"}}
         run_model_comparison(runner, base, ["a"], "r2")
         assert base["model"]["name"] == "resnet18"
+
+
+class _Model(BaseModel):
+    name: Literal["a", "b", "c"] = "a"
+
+
+class _Training(BaseModel):
+    epochs: int = Field(default=1, ge=1)
+
+
+class _TaskConfig(BaseModel):
+    """A task config whose ``model.name`` accepts only a, b and c."""
+
+    name: str = "exp"
+    model: _Model = _Model()
+    training: _Training = _Training()
+
+
+class _StrictRunner(_FakeRunner):
+    config_type = _TaskConfig  # type: ignore[assignment]
+
+    def run(self, cfg: Any) -> RunResult:
+        return super().run(cfg.model_dump())
+
+
+_STRICT_BASE: dict[str, Any] = {"name": "exp", "model": {"name": "a"}}
+
+
+class TestValidateModelNames:
+    def test_accepts_names_the_task_config_accepts(self) -> None:
+        validate_model_names(_TaskConfig, _STRICT_BASE, ["a", "b", "c"])
+
+    def test_lists_every_invalid_name_in_request_order(self) -> None:
+        with pytest.raises(ValueError, match="nope, zzz") as exc_info:
+            validate_model_names(_TaskConfig, _STRICT_BASE, ["a", "nope", "b", "zzz"])
+        # The task config's own reason, which names the accepted values.
+        assert "nope: " in str(exc_info.value)
+        assert "'c'" in str(exc_info.value)
+
+    def test_a_repeated_invalid_name_is_listed_once(self) -> None:
+        with pytest.raises(ValueError) as exc_info:
+            validate_model_names(_TaskConfig, _STRICT_BASE, ["nope", "a", "nope"])
+        assert str(exc_info.value).count("nope") == 2  # the list and the reason
+
+    def test_a_validator_reason_is_quoted_without_the_pydantic_prefix(self) -> None:
+        class _Detector(BaseModel):
+            name: str = "yolo"
+
+            @model_validator(mode="after")
+            def known(self) -> _Detector:
+                if self.name != "yolo":
+                    raise ValueError(f"'{self.name}' is not a detector")
+                return self
+
+        class _DetectionConfig(BaseModel):
+            model: _Detector = _Detector()
+
+        with pytest.raises(ValueError) as exc_info:
+            validate_model_names(_DetectionConfig, {}, ["yolo", "rcnn"])
+        assert str(exc_info.value).endswith("rcnn: 'rcnn' is not a detector")
+
+    def test_an_error_outside_model_is_not_blamed_on_the_names(self) -> None:
+        base = {**_STRICT_BASE, "training": {"epochs": 0}}
+        validate_model_names(_TaskConfig, base, ["a", "b"])
+
+
+class TestRunModelComparisonRefusesInvalidNames:
+    def test_nothing_trains_when_a_later_name_is_invalid(self) -> None:
+        runner = _StrictRunner({"a": 0.1, "b": 0.2})
+        with pytest.raises(ValueError, match="nope"):
+            run_model_comparison(runner, _STRICT_BASE, ["a", "b", "nope"], "r2")
+        assert runner.seen == []
+
+    def test_valid_names_still_train_in_order(self) -> None:
+        runner = _StrictRunner({"a": 0.1, "b": 0.2})
+        trials = run_model_comparison(runner, _STRICT_BASE, ["a", "b"], "r2")
+        assert runner.seen == ["a", "b"]
+        assert [t.model_arch for t in trials] == ["b", "a"]
