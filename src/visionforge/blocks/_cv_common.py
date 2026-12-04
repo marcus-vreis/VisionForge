@@ -61,6 +61,10 @@ class CrossValidationReport:
     aggregate: dict[str, dict[str, float | int | None]]
     # The rule that picked each fold's epoch (ADR-242).
     select_on: str = "best"
+    # How the folds were drawn, so ``visionforge reproduce`` can draw the same
+    # ones again (ADR-268); None from a runner that does not say.
+    shuffle: bool | None = None
+    fold_seed: int | None = None
 
 
 def fold_drop_last(n_train: int, batch_size: int) -> bool:
@@ -398,6 +402,8 @@ def run_folds(context: FoldContext, task: FoldTask) -> CrossValidationReport:
         folds=folds,
         aggregate=aggregate_folds(folds, task.metrics.aggregate_names),
         select_on=context.select_on,
+        shuffle=context.split.shuffle,
+        fold_seed=context.split.seed,
     )
 
 

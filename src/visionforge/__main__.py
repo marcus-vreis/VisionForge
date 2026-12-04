@@ -211,12 +211,13 @@ def _run_reproduce_command(
 
     A paired comparison re-trains every variant on that seed and is judged on
     the paired differences (ADR-260); a sweep re-trains its winner and reports
-    the delta with no verdict (ADR-267). Exit 2 before any training when the
+    the delta with no verdict (ADR-267); a K-fold re-runs on its recorded folds
+    and is judged on its means (ADR-268). Exit 2 before any training when the
     bundle, its kind, the seed or the dataset cannot be reproduced; 1 when a
     training fails or a metric (a comparison: a difference) falls outside the
     recorded interval; 0 otherwise.
     """
-    from visionforge.cli_strategies import reproduce_runner_for
+    from visionforge.cli_strategies import reproduce_kfold, reproduce_runner_for
     from visionforge.core.reproduce import (
         exit_code,
         plan_reproduction,
@@ -237,7 +238,7 @@ def _run_reproduce_command(
         except OSError as exc:
             parser.exit(2, f"visionforge: {_one_line(exc)}\n")
         try:
-            report = run_reproduction(plan, reproduce_runner_for)
+            report = run_reproduction(plan, reproduce_runner_for, reproduce_kfold)
         except ValueError as exc:
             parser.exit(2, f"visionforge: {_one_line(exc)}\n")
         except RuntimeError as exc:
@@ -635,7 +636,7 @@ def _build_parser() -> argparse.ArgumentParser:
         help=(
             "seed to train (a replicate group: one of its seeds; a paired "
             "comparison: one every variant finished; default: the first; a "
-            "sweep: the winner's seed by default)"
+            "sweep or a K-fold: any seed, by default the recorded one)"
         ),
     )
     reproduce_parser.add_argument(

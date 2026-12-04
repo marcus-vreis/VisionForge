@@ -196,7 +196,7 @@ def _copy_sweep_group(group: dict[str, Any], report: dict[str, Any]) -> None:
 
 
 def _copy_kfold_group(group: dict[str, Any], report: dict[str, Any]) -> None:
-    """Copy fold children and their reported aggregates."""
+    """Copy fold children, their reported aggregates and how the folds were made."""
     children = [_fold_child(row) for row in report.get("fold_results") or []]
     group.update(
         {
@@ -205,6 +205,12 @@ def _copy_kfold_group(group: dict[str, Any], report: dict[str, Any]) -> None:
             "n_finished": _count(children),
             "children": children,
             "aggregates": report.get("aggregate") or {},
+            # The epoch rule and the partition: what `visionforge reproduce`
+            # needs to re-run the same folds (ADR-268). None when the report
+            # does not say; a reproduction refuses such a record.
+            "select_on": report.get("select_on"),
+            "shuffle": report.get("shuffle"),
+            "fold_seed": report.get("fold_seed"),
         }
     )
 
@@ -934,6 +940,10 @@ def finish_kfold(
         "metric": cv.metric,
         # The rule that picked each fold's epoch (ADR-242).
         "select_on": cv.select_on,
+        # How the folds were drawn (ADR-268); a CV runner that does not say
+        # leaves them None.
+        "shuffle": getattr(cv, "shuffle", None),
+        "fold_seed": getattr(cv, "fold_seed", None),
         "fold_results": [asdict(f) for f in cv.folds],
         "aggregate": cv.aggregate,
         "successful_folds": sum(1 for f in cv.folds if f.status == _SUCCESS),

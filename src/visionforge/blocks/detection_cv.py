@@ -366,6 +366,9 @@ def run_detection_cross_validation(
         folds=folds,
         aggregate=_cv_common.aggregate_folds(folds, METRIC_NAMES),
         select_on=select_on,
+        # How the folds were drawn, for the group and `reproduce` (ADR-268).
+        shuffle=shuffle,
+        fold_seed=seed,
     )
 
 

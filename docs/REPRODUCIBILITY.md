@@ -185,8 +185,8 @@ visionforge reproduce evidencia.zip --seed 1 --output saida_repro
 O comando verifica o bundle (como `verify-bundle`), lê o `run.json` e a
 configuração direto do ZIP, sem extraí-lo, e treina pelo mesmo caminho de
 `visionforge run`. Funciona com um run único, com um conjunto de réplicas, com
-uma comparação pareada e com um sweep (seções abaixo); K-fold ainda não é
-suportado.
+uma comparação pareada, com um sweep e com um K-fold de regressão,
+segmentação ou detecção (seções abaixo).
 
 - **Tarefa própria:** o bundle de uma tarefa de `user_tasks/` (`custom:<chave>`)
   também é reproduzido, mas o bundle não carrega o código da tarefa. Coloque o
@@ -209,7 +209,8 @@ suportado.
 - **Semente:** num run único, a semente registrada (ou `--seed`). Num conjunto
   de réplicas, `--seed` precisa ser uma das sementes do conjunto; sem ela, vale
   a primeira semente que terminou. Num sweep, a semente da vencedora (ou
-  `--seed`).
+  `--seed`). Num K-fold, a semente registrada (ou `--seed`), com os mesmos
+  folds.
 - **Dataset:** `--data` substitui o caminho registrado (na detecção, um arquivo
   vira `data_yaml` e uma pasta vira `base_dir`). Sem `--data`, o caminho
   registrado é usado se existir nesta máquina; um bundle público guarda só o
@@ -314,3 +315,56 @@ repetem. Para afirmar que uma configuração é melhor que outra, use uma
 comparação pareada com várias sementes, que tem veredito (seção acima). Um
 sweep de classificação (blocos `grid_search`, `random_search` e
 `model_comparison`) ainda sai com código 2.
+
+### K-fold
+
+Um K-fold registra, por métrica, a média, o desvio e o número de folds. O
+comando roda o K-fold **inteiro** de novo (K treinos, o custo do original) e
+julga a média nova (ADR-268). O veredito é **provisório**; o motivo está no fim
+desta seção.
+
+- **O que treina:** o config registrado, com o nome `<nome>_repro`, o mesmo
+  K, os mesmos folds e a mesma regra de época. Para isso o grupo do K-fold
+  passou a gravar `select_on` (época melhor ou última), `shuffle` e `fold_seed`
+  (como o `KFold` do scikit-learn sorteou os folds). Na semente registrada; com
+  `--seed`, outra semente nos mesmos folds.
+- **Bundle antigo:** um K-fold gravado antes desses campos sai com código 2,
+  antes de procurar o dataset, com uma mensagem que nomeia os campos que
+  faltam. Rodar o K-fold de novo com esta versão gera um bundle reproduzível.
+- **Veredito:** para cada métrica, a média nova `m̄'` está dentro se
+
+  `m̄' ∈ m̄ ± t(0,975; n−1) · s · √(2 · (1/n + n_te/n_tr))`,
+
+  com `m̄`, `s` e `n` registrados e `n_te/n_tr ≈ 1/(K−1)` (o `KFold` faz folds
+  de `n//K` ou `n//K + 1` amostras). Com K = 5 a meia-largura é 2,63·s; com
+  K = 10, 1,47·s. O intervalo é cortado ao domínio da métrica, como o `pi95`
+  das réplicas. Códigos de saída como nas réplicas: 0 dentro ou sem intervalo,
+  1 fora.
+- **Por fold:** cada fold novo é comparado com o registrado (delta, sem
+  intervalo) quando a semente é a registrada. Nenhum fold é julgado.
+
+O JSON traz, além das chaves de um run único, `n_folds`, `shuffle`,
+`fold_seed`, `select_on`, `report_dir`, `folds`, `question`, `not_guaranteed`,
+`provisional` e `provisional_reason`; cada métrica traz `pi95`, `t_quantile`,
+`test_train_ratio`, `half_width_factor` e o desvio e o n registrados e novos.
+
+O que isso responde: **a média do K-fold se repete quando ele é rodado de novo
+nos folds registrados?** O que não garante: que cada fold se repete, nem que a
+estimativa do K-fold esteja certa. Não existe estimador não viesado da
+variância de um K-fold (Bengio & Grandvalet 2004), então qualquer intervalo
+sobre a média depende de uma aproximação.
+
+**Por que provisório.** A correção `1/n + n_te/n_tr` da variância da média é a
+de Nadeau–Bengio, publicada (Nadeau & Bengio 2003; Bouckaert & Frank 2004;
+Benavoli et al. 2017, que notam que ela foi pensada para subamostragem e é usada
+como aproximação no K-fold). O **fator 2** não é: ele trata o registro e a
+reprodução como duas estimativas com essa variância, e é uma inferência deste
+projeto, sem essa forma na literatura. A única checagem foi uma simulação de
+brinquedo (regressão linear, um dataset sintético, 1000 repetições por cenário):
+o intervalo cobriu um K-fold com partição e semente novas em 0,968–1,000 das
+repetições e um dataset novo em 0,935–0,986. Não é uma rede, não mediu o
+intervalo nos mesmos folds e não substitui uma checagem com um K-fold real. O
+intervalo foi derivado para uma partição e uma semente novas; nos mesmos folds
+e na mesma semente, a média deve mudar menos (inferência), então o veredito
+tende a ser mais tolerante do que lá. Um K-fold de classificação (bloco
+`cross_validation`) ainda sai com código 2.

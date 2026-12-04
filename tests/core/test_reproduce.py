@@ -235,7 +235,7 @@ def test_a_replicates_group_is_recognised() -> None:
     assert bundle_kind({"group": {"kind": "replicates"}}) == "replicates"
 
 
-@pytest.mark.parametrize("kind", ["kfold"])
+@pytest.mark.parametrize("kind", ["ensemble"])
 def test_other_group_kinds_are_not_supported_yet(kind: str) -> None:
     with pytest.raises(ReproduceError, match=f"'{kind}'.*not supported yet"):
         bundle_kind({"block": kind, "group": {"kind": kind}})

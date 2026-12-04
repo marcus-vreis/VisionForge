@@ -294,6 +294,22 @@ class TestScoring:
         assert {f.selected_epoch for f in report.folds} == {2}
         assert report.aggregate["map50"]["mean"] == pytest.approx(0.3)
 
+    @pytest.mark.parametrize(("shuffle", "seed"), [(True, 7), (False, 42)])
+    def test_the_report_records_how_the_folds_were_drawn(
+        self, tmp_path: Path, shuffle: bool, seed: int
+    ) -> None:
+        # The group copies them, and `visionforge reproduce` redraws the
+        # same folds from them (ADR-268).
+        report = run_detection_cross_validation(
+            _config(tmp_path),
+            n_folds=2,
+            shuffle=shuffle,
+            seed=seed,
+            trainer_factory=_Recorder(),
+        )
+
+        assert (report.shuffle, report.fold_seed) == (shuffle, seed)
+
     def test_torchvision_ranks_on_map50_and_reports_only_what_it_measures(
         self, tmp_path: Path
     ) -> None:

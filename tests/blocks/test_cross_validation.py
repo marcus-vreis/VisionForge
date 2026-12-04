@@ -356,6 +356,13 @@ class TestReportAndArtifacts:
         # tests/core/test_run_groups.py, with real fold runs on disk).
         assert data["group"]["kind"] == "kfold"
         assert [c["fold"] for c in data["group"]["children"]] == [0, 1, 2]
+        # How the folds were drawn and scored (ADR-268), from cv_config.
+        group = data["group"]
+        assert (group["select_on"], group["shuffle"], group["fold_seed"]) == (
+            "best",
+            False,
+            0,
+        )
         assert "fold_results" in data["metrics"]
         assert len(data["metrics"]["fold_results"]) == 3
         agg = data["metrics"]["cv_aggregate"]
