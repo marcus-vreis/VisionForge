@@ -45,6 +45,7 @@ from loguru import logger
 from visionforge.core.cancellation import STOPPED, CancellationToken, job_was_stopped
 from visionforge.core.latex_export import report_to_latex
 from visionforge.core.strict_json import dumps_strict, json_safe
+from visionforge.core.user_code import USER_CODE_KEY, merge_user_code
 from visionforge.utils.messages import tr
 from visionforge.utils.paths import validate_path_component
 
@@ -348,7 +349,7 @@ def write_run_group(
         if child["run_dir"]
     ]
 
-    total_epochs, donor = _tag_group_children(child_paths, group_id)
+    total_epochs, donor, user_code = _tag_group_children(child_paths, group_id)
 
     # Task identity and provenance come from a child: a researcher-defined task
     # stamps ``task: custom:<key>`` at the top level, which the group's own
@@ -366,6 +367,10 @@ def write_run_group(
         )
         if donor is not None and key in donor
     }
+    # Every child's files, not the donor's alone: a comparison's variants can
+    # name different custom models (ADR-266).
+    if user_code is not None:
+        inherited[USER_CODE_KEY] = user_code
 
     metrics: dict[str, Any] = {"total_epochs": total_epochs}
     _copy_group_metrics(group, config, donor, metrics)
@@ -397,16 +402,18 @@ def write_run_group(
 
 def _tag_group_children(
     child_paths: list[Path], group_id: str
-) -> tuple[int, dict[str, Any] | None]:
-    """Tag readable children and retain their epoch total and first donor."""
+) -> tuple[int, dict[str, Any] | None, dict[str, Any] | None]:
+    """Tag readable children; keep their epoch total, first donor and code files."""
     total_epochs = 0
     donor: dict[str, Any] | None = None
+    code_blocks: list[Any] = []
     for path in child_paths:
         data = _read_json(path)
         if data is None:
             logger.warning("Replicate group {}: no readable {}", group_id, path)
             continue
         donor = donor or data
+        code_blocks.append(data.get(USER_CODE_KEY))
         total_epochs += int((data.get("metrics") or {}).get("total_epochs") or 0)
         data["group_id"] = group_id
         try:
@@ -422,7 +429,7 @@ def _tag_group_children(
                 exc,
             )
 
-    return total_epochs, donor
+    return total_epochs, donor, merge_user_code(code_blocks)
 
 
 def _copy_group_metrics(

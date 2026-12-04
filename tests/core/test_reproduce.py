@@ -800,7 +800,8 @@ def test_a_custom_model_from_user_models_is_named_on_the_log(tmp_path: Path) -> 
     plan = plan_reproduction(_bundle(tmp_path, run_dir))
     (message,) = [m for m in _warnings_of(plan) if "my_net" in m]
     assert "user_models/" in message
-    assert "not checked" in message
+    assert "does not carry that code" in message
+    assert "hash is compared" in message
 
 
 def test_no_custom_model_no_warning_about_it(tmp_path: Path) -> None:

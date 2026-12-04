@@ -191,10 +191,19 @@ uma comparação pareada (seção abaixo); K-fold e sweep ainda não são suport
   também é reproduzido, mas o bundle não carrega o código da tarefa. Coloque o
   arquivo da tarefa em `user_tasks/` e rode o comando dessa pasta; uma chave que
   nenhum arquivo dali registra sai com código 2 antes de treinar. O log diz de
-  qual arquivo veio o código e avisa que ele não é comparado com o que treinou o
-  registro: um arquivo diferente dá outro resultado, não um erro. Um config com
-  `model.custom_model` constrói o modelo de `user_models/` da mesma pasta, com o
-  mesmo aviso.
+  qual arquivo veio o código. Um config com `model.custom_model` constrói o
+  modelo de `user_models/` da mesma pasta, com o mesmo aviso.
+- **Código do pesquisador:** o `run.json` de um treino que usou um arquivo de
+  `user_tasks/` ou `user_models/` guarda em `user_code` o nome, o caminho (relativo
+  à pasta de trabalho) e um SHA-256 do arquivo, calculado com CRLF lido como LF,
+  de modo que o mesmo arquivo dá o mesmo hash no Windows e no Linux. O
+  `reproduce` compara esses hashes com os do código local e traz o resultado em
+  `user_code` no JSON (`status`: `same`, `different`, `no_record`, `unknown` ou
+  `none`) e no log. É só informação: um arquivo diferente não recusa a
+  reprodução, não muda o veredito nem o código de saída. Um registro anterior ao
+  campo reproduz como antes e o log diz que não há hash para comparar. Só o
+  arquivo que define a tarefa ou o modelo entra no hash; um módulo que ele
+  importa não entra (ADR-266).
 
 - **Semente:** num run único, a semente registrada (ou `--seed`). Num conjunto
   de réplicas, `--seed` precisa ser uma das sementes do conjunto; sem ela, vale
