@@ -12,6 +12,7 @@ VisionForge is below `1.0.0`: the configuration schema and the HTTP API may stil
 - **Independent bundle reproduction:** `visionforge reproduce <bundle>` re-trains one seed of a verified experiment bundle (a single run or a replicate group) on a local copy of its dataset, and judges the result against the group's 95% prediction interval for one new seed (ADR-210).
 - **Reproduction of researcher-defined tasks:** `visionforge reproduce` also takes the single run or replicate group of a task from `user_tasks/`, with the same verdict; the task's code comes from the reproducer's own `user_tasks/`, since a bundle carries no code (ADR-259).
 - **Reproduction of a paired comparison:** `visionforge reproduce` re-trains every variant of a paired comparison on one seed they all finished and judges each pair's difference against the prediction interval of one paired difference, with a Bonferroni split over the pairs (ADR-260).
+- **Detection K-fold:** in the GUI (`POST /api/detection/cv`) and in `visionforge run` (`strategy.kind: cv`); the folds divide the train images, one YOLO tree per fold, with both backends (ADR-270). Anomaly has no K-fold by decision: its training split holds normal images only (ADR-269).
 
 `0.22.0` shipped everything that was listed here, and four items that were under "Planned next": the paired comparison in the GUI for the five task families, `ultralytics` as the optional `detection` extra, the guaranteed offline mode (`--offline`) and the Apple Silicon GPU (`mps`, experimental until it is validated on a real Mac). The full list is in the [`CHANGELOG.md`](../CHANGELOG.md).
 
@@ -22,7 +23,7 @@ VisionForge is below `1.0.0`: the configuration schema and the HTTP API may stil
 ## Criteria for `1.0.0`
 
 1. **Frozen 1.x contracts:** stable configuration schema (with tested forward migration from all `0.x` versions), stable `run.json` provenance schema, and a versioned stability guarantee for `user_tasks/` and `user_models/`.
-2. **Full strategy parity:** single run, multi-seed replicates, paired variant comparison, hyperparameter sweeps and K-fold cross-validation (where statistically valid) available in both the GUI and `visionforge run` across the five task families.
+2. **Full strategy parity:** single run, multi-seed replicates, paired variant comparison, hyperparameter sweeps and K-fold cross-validation (where statistically valid) available in both the GUI and `visionforge run` across the five task families. *Met on `development`:* every cell holds on both surfaces (`tests/test_strategy_parity.py`); K-fold is outside "statistically valid" for anomaly only (ADR-269), and detection has it (ADR-270).
 3. **Verifiable empirical record:** public `run.json` artifacts and reproducible summaries for the multi-seed variance study and the companion software paper.
 
 ---
@@ -41,6 +42,7 @@ O VisionForge está abaixo da `1.0.0`: o schema de configuração e a API HTTP a
 - **Reprodução independente de bundle:** `visionforge reproduce <bundle>` retreina uma semente de um pacote de experimento verificado (uma execução ou um grupo de réplicas) numa cópia local do dataset e julga o resultado pelo intervalo de predição de 95% do grupo para uma semente nova (ADR-210).
 - **Reprodução de tarefas definidas pelo pesquisador:** `visionforge reproduce` também aceita a execução única ou o grupo de réplicas de uma tarefa de `user_tasks/`, com o mesmo veredito; o código da tarefa vem do `user_tasks/` de quem reproduz, porque o bundle não carrega código (ADR-259).
 - **Reprodução de comparação pareada:** `visionforge reproduce` retreina cada variante de uma comparação pareada numa semente que todas terminaram e julga a diferença de cada par pelo intervalo de predição de uma diferença pareada, com Bonferroni entre os pares (ADR-260).
+- **K-fold de detecção:** na GUI (`POST /api/detection/cv`) e em `visionforge run` (`strategy.kind: cv`); os folds dividem as imagens de treino, uma árvore YOLO por fold, com os dois backends (ADR-270). Anomalia não tem K-fold, por decisão: o treino dela só tem imagens normais (ADR-269).
 
 A `0.22.0` levou tudo o que estava listado aqui e quatro itens que estavam em "Próximos passos": a comparação pareada na GUI nas cinco famílias de tarefa, o `ultralytics` como extra opcional `detection`, o modo offline garantido (`--offline`) e a GPU Apple Silicon (`mps`, experimental até ser validada num Mac de verdade). A lista completa está no [`CHANGELOG.md`](../CHANGELOG.md).
 
@@ -51,5 +53,5 @@ A `0.22.0` levou tudo o que estava listado aqui e quatro itens que estavam em "P
 ## Critérios para a `1.0.0`
 
 1. **Contratos 1.x estáveis:** schema de configuração estável (com migração testada a partir de todas as versões `0.x`), contrato `run.json` estável e garantia explícita de estabilidade para `user_tasks/` e `user_models/`.
-2. **Paridade completa de estratégias:** treino simples, réplicas multi-semente, comparação pareada entre variantes, buscas de hiperparâmetros e validação cruzada K-fold (onde estatisticamente válida) disponíveis tanto na GUI quanto em `visionforge run` nas cinco tarefas.
+2. **Paridade completa de estratégias:** treino simples, réplicas multi-semente, comparação pareada entre variantes, buscas de hiperparâmetros e validação cruzada K-fold (onde estatisticamente válida) disponíveis tanto na GUI quanto em `visionforge run` nas cinco tarefas. *Cumprido em `development`:* todas as células valem nas duas superfícies (`tests/test_strategy_parity.py`); o K-fold fica fora de "estatisticamente válida" só na anomalia (ADR-269), e a detecção o tem (ADR-270).
 3. **Registro empírico verificável:** artefatos `run.json` públicos e sumários regeneráveis para o estudo de variância entre sementes e o artigo do software.

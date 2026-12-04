@@ -41,7 +41,7 @@ Strategies available per task (the Run column is in `gui/api/training_routes.py`
 | classification | `POST /api/experiment/run` | block `cross_validation` | blocks `grid_search`, `random_search` | block `model_comparison` | `/api/classification/replicates` | `/api/classification/replicated-comparison` |
 | regression | `/api/regression/run` | `/api/regression/cv` | `/api/regression/sweep` | `/api/regression/compare` | `/api/regression/replicates` | `/api/regression/replicated-comparison` |
 | segmentation | `/api/segmentation/run` | `/api/segmentation/cv` | `/api/segmentation/sweep` | `/api/segmentation/compare` | `/api/segmentation/replicates` | `/api/segmentation/replicated-comparison` |
-| detection | `/api/detection/run` | none | `/api/detection/sweep` | `/api/detection/compare` | `/api/detection/replicates` | `/api/detection/replicated-comparison` |
+| detection | `/api/detection/run` | `/api/detection/cv` | `/api/detection/sweep` | `/api/detection/compare` | `/api/detection/replicates` | `/api/detection/replicated-comparison` |
 | anomaly | `/api/anomaly/run` | none | `/api/anomaly/sweep` | `/api/anomaly/compare` | `/api/anomaly/replicates` | `/api/anomaly/replicated-comparison` |
 
 #### Strategy parity: GUI and `visionforge run`
@@ -60,14 +60,14 @@ a panel option or an envelope kind drifts from it.
 | regression | yes | yes | yes | yes | yes |
 | segmentation | yes | yes | yes | yes | yes |
 | anomaly | yes | yes | yes | refused, ADR-131: no labelled validation split to rank on (`sweep.anomaly_selection_unavailable`: 422, exit 2) | absent, out by ADR-269: training sees normal images only, so a fold measures nothing; no route, no panel option, exit 2 (`cli.cv_anomaly`) |
-| detection | yes | yes | yes | yes | absent, deferred by ADR-041: no route, no panel option, exit 2 (`cli.cv_unavailable`) |
+| detection | yes | yes | yes | yes | yes (ADR-270: folds divide the train images) |
 <!-- strategy-parity:end -->
 
 No cell differs between the two surfaces. Anomaly's K-fold is outside "where
 statistically valid" (ADR-269): its training split holds normal images only and only
 its test split is labelled, so a held-out fold of the training images has no anomaly
 to score AUROC or F1 on; the spread between trainings comes from replicates.
-Detection's K-fold is deferred by ADR-041, not ruled out. Outside the
+Detection's K-fold, deferred by ADR-041, shipped with ADR-270. Outside the
 five strategies, the single-seed model comparison (ADR-044) holds on both surfaces for
 the five tasks: `/api/<task>/compare` and the envelope kind `model_comparison` for
 regression, segmentation, detection and anomaly, block `model_comparison` for
@@ -143,8 +143,8 @@ markdown model card, is shown in the run detail page, and is surfaced as a badge
 ### Cross-validation
 
 K-fold is available for classification (`CrossValidationBlock`, `block="cross_validation"`),
-regression (`blocks/regression_cv.py`) and segmentation (`blocks/segmentation_cv.py`);
-detection has none yet (ADR-041) and anomaly has none by decision (ADR-269). It runs N independent trainings, one per fold. The
+regression (`blocks/regression_cv.py`), segmentation (`blocks/segmentation_cv.py`) and
+detection (`blocks/detection_cv.py`, ADR-270); anomaly has none by decision (ADR-269). It runs N independent trainings, one per fold. The
 classification block produces folds with `KFold` or `StratifiedKFold` (sklearn) using only
 the dataset's training split. Each fold:
 
@@ -157,8 +157,18 @@ the dataset's training split. Each fold:
 The classification report is `cv_summary.json` in `reports_dir/<experiment_name>/`,
 with per-fold records (`fold`, `train_size`, `val_size`, `accuracy`, `f1`,
 `best_val_loss`, `status`) and aggregate `mean_accuracy ± std_accuracy`,
-`mean_f1 ± std_f1`. Regression and segmentation write their own reports under
+`mean_f1 ± std_f1`. Regression, segmentation and detection write their own reports under
 `reports_dir`.
+
+Detection cannot select rows of an in-memory dataset: both backends read YOLO folders.
+Each fold gets its own YOLO tree, hardlinks to the train split's images and labels, under
+`<models_dir>/_kfold_data/`, removed when the fold ends; the fold trains like a single run
+with `data.base_dir` pointed at it, so a config that reads its splits from `data.data_yaml`
+is refused. The split is by image (`KFold` over the sorted paths, shuffled by `fold_seed`),
+not stratified: an image holds boxes of several classes. A fold whose held-out images lack
+a class is logged. Each fold's metrics are the validation row the trainer recorded for the
+epoch `select_on` names (map50_95, map50, precision, recall; torchvision measures only
+map50, its primary metric).
 
 The hold-out test split is **not** consumed by CV — it stays reserved for a
 final test of the chosen model.

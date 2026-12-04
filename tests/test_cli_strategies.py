@@ -72,6 +72,27 @@ def _task_config(tmp_path: Path, name: str = "reg") -> dict[str, Any]:
     }
 
 
+MAP = "map50_95"
+
+
+def _detection_config(tmp_path: Path, name: str = "det") -> dict[str, Any]:
+    (tmp_path / "det_data").mkdir(exist_ok=True)
+    return {
+        "name": name,
+        "task": "detection",
+        "model": {"name": "yolo11n", "pretrained": False},
+        "data": {"base_dir": str(tmp_path / "det_data")},
+        "training": {"epochs": 1, "batch_size": 2},
+        "output": {
+            "models_dir": str(tmp_path / "models"),
+            "reports_dir": str(tmp_path / "reports"),
+            "graphics_dir": str(tmp_path / "graphics"),
+            "logs_dir": str(tmp_path / "logs"),
+        },
+        "device": {"kind": "cpu"},
+    }
+
+
 def _write(tmp_path: Path, raw: dict[str, Any]) -> Path:
     path = tmp_path / "run.yaml"
     path.write_text(yaml.safe_dump(raw), encoding="utf-8")
@@ -318,26 +339,106 @@ class TestSweep:
 
 
 class TestCrossValidation:
-    def test_detection_fails_with_a_clear_message(
+    def test_anomaly_fails_saying_why(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
+        """Anomaly K-fold is out, not missing (ADR-269): the message says why."""
         monkeypatch.setenv("VISIONFORGE_LANG", "en")
         path = _write(
             tmp_path,
             {
                 "strategy": {"kind": "cv", "n_folds": 3},
-                "config": {"name": "d", "task": "detection"},
+                "config": {"name": "a", "task": "anomaly"},
             },
         )
         with pytest.raises(SystemExit) as exit_info:
             _run_main(monkeypatch, path)
         assert exit_info.value.code == 2
         err = capsys.readouterr().err
-        assert "K-fold cross-validation is not available for task 'detection'" in err
-        assert "regression, segmentation" in err
+        assert "does not apply to anomaly detection (ADR-269)" in err
+        assert "kind: replicates" in err
+
+    def test_detection_calls_the_task_kfold_and_writes_the_group(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import visionforge.blocks.detection_cv as detection_cv
+        from visionforge.blocks._cv_common import CrossValidationReport, FoldResult
+        from visionforge.utils.detection_config import DetectionConfig
+
+        calls: list[tuple[str, dict[str, Any]]] = []
+
+        def fake_cv(config: DetectionConfig, **kwargs: Any) -> CrossValidationReport:
+            calls.append((type(config).__name__, kwargs))
+            folds = [
+                FoldResult(i, "success", 6, 3, {MAP: 0.3 + 0.1 * i})
+                for i in range(kwargs["n_folds"])
+            ]
+            return CrossValidationReport(
+                n_folds=kwargs["n_folds"],
+                metric=MAP,
+                folds=folds,
+                aggregate={MAP: {"mean": 0.4, "std": 0.1, "n": 3}},
+                select_on=kwargs["select_on"],
+            )
+
+        monkeypatch.setattr(detection_cv, "run_detection_cross_validation", fake_cv)
+        report = cli.run_strategy(
+            {"kind": "cv", "n_folds": 3, "fold_seed": 5}, _detection_config(tmp_path)
+        )
+
+        assert calls == [
+            (
+                "DetectionConfig",
+                {"n_folds": 3, "shuffle": True, "seed": 5, "select_on": "best"},
+            )
+        ]
+        assert report["metric"] == MAP
+        assert report["successful_folds"] == 3
+        assert (Path(report["report_dir"]) / "cv_summary.json").is_file()
+        group = _group_json(tmp_path / "models", "det_cv")
+        assert group["group"]["kind"] == "kfold"
+        assert group["config"]["task"] == "detection"
+
+    @pytest.mark.parametrize(
+        ("change", "options", "needle"),
+        [
+            ("data_yaml", {}, "data.data_yaml"),
+            ("", {"select_on": "last"}, "patience"),
+        ],
+    )
+    def test_detection_refuses_what_its_folds_cannot_run(
+        self,
+        change: str,
+        options: dict[str, Any],
+        needle: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A data_yaml config, or `last` under early stopping (ADR-242, ADR-270)."""
+        import visionforge.blocks.detection_cv as detection_cv
+
+        def never(*args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("a refused K-fold must not reach the folds")
+
+        monkeypatch.setattr(detection_cv, "run_detection_cross_validation", never)
+        monkeypatch.setenv("VISIONFORGE_LANG", "en")
+        config = _detection_config(tmp_path)
+        if change == "data_yaml":
+            data_yaml = tmp_path / "data.yaml"
+            data_yaml.write_text("train: images/train\n", encoding="utf-8")
+            config["data"]["data_yaml"] = str(data_yaml)
+        path = _write(
+            tmp_path,
+            {"strategy": {"kind": "cv", "n_folds": 2, **options}, "config": config},
+        )
+        with pytest.raises(SystemExit) as exit_info:
+            _run_main(monkeypatch, path)
+        assert exit_info.value.code == 2
+        assert needle in capsys.readouterr().err
 
     def test_regression_calls_the_task_kfold_and_writes_the_group(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
