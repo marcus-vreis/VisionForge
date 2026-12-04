@@ -185,8 +185,8 @@ visionforge reproduce evidencia.zip --seed 1 --output saida_repro
 O comando verifica o bundle (como `verify-bundle`), lê o `run.json` e a
 configuração direto do ZIP, sem extraí-lo, e treina pelo mesmo caminho de
 `visionforge run`. Funciona com um run único, com um conjunto de réplicas, com
-uma comparação pareada, com um sweep e com um K-fold de regressão,
-segmentação ou detecção (seções abaixo).
+uma comparação pareada, com um sweep e com um K-fold de classificação,
+regressão, segmentação ou detecção (seções abaixo).
 
 - **Tarefa própria:** o bundle de uma tarefa de `user_tasks/` (`custom:<chave>`)
   também é reproduzido, mas o bundle não carrega o código da tarefa. Coloque o
@@ -331,6 +331,18 @@ desta seção.
 - **Bundle antigo:** um K-fold gravado antes desses campos sai com código 2,
   antes de procurar o dataset, com uma mensagem que nomeia os campos que
   faltam. Rodar o K-fold de novo com esta versão gera um bundle reproduzível.
+- **Classificação:** o K-fold de classificação (bloco `cross_validation`) segue
+  a mesma regra (ADR-271). Ele também sorteia os folds por `stratified`
+  (`StratifiedKFold` ou `KFold`) e, quando há, pelo CSV de grupos
+  (`group_manifest`); esses dois vêm da seção `cross_validation` do config
+  gravado, que sempre os guardou. Se essa seção não diz `stratified` ou
+  discorda do grupo em `n_folds`, `shuffle`, `fold_seed` ou `select_on`, o
+  bundle é inconsistente e sai com código 2. O CSV de grupos é procurado
+  dentro do dataset usado (`--data` ou o caminho registrado); se não está lá,
+  sai com código 2 antes de treinar. As métricas julgadas são `accuracy` e
+  `f1`, as que o K-fold de classificação agrega. Os folds estratificados ou por
+  grupo também têm `n//K` ou `n//K + 1` amostras só aproximadamente; o
+  `n_te/n_tr ≈ 1/(K−1)` fica como aproximação.
 - **Veredito:** para cada métrica, a média nova `m̄'` está dentro se
 
   `m̄' ∈ m̄ ± t(0,975; n−1) · s · √(2 · (1/n + n_te/n_tr))`,
@@ -366,5 +378,4 @@ repetições e um dataset novo em 0,935–0,986. Não é uma rede, não mediu o
 intervalo nos mesmos folds e não substitui uma checagem com um K-fold real. O
 intervalo foi derivado para uma partição e uma semente novas; nos mesmos folds
 e na mesma semente, a média deve mudar menos (inferência), então o veredito
-tende a ser mais tolerante do que lá. Um K-fold de classificação (bloco
-`cross_validation`) ainda sai com código 2.
+tende a ser mais tolerante do que lá.

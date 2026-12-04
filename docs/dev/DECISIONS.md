@@ -8415,6 +8415,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Amended 2026-12-04 (ADR-268):** a regression, segmentation or detection K-fold bundle is no longer refused: the whole K-fold runs again on its recorded folds (`select_on`, `shuffle` and `fold_seed`, now in the group) and its mean is judged by a Nadeau–Bengio corrected prediction interval marked provisional. A K-fold bundle written before ADR-268 exits 2; a classification K-fold still does.
 
+**Amended 2026-12-04 (ADR-271):** a classification K-fold (block `cross_validation`) is no longer refused: it is re-run and judged by ADR-268's rule. The other classification blocks (`grid_search`, `random_search`, `model_comparison`) still exit 2.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18
@@ -10100,6 +10102,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 **Amended 2026-12-04 (ADR-268):** `reproduce` accepts a regression, segmentation or detection K-fold too, and its report carries `user_code` like the others; a classification K-fold is still refused.
 
+**Amended 2026-12-04 (ADR-271):** a classification K-fold is accepted too, and its report carries `user_code` from its folds' run.json.
+
 ## ADR-267 — `visionforge reproduce` re-trains a sweep's winner and reports the delta without a verdict
 
 **Date:** 2026-12-04
@@ -10172,6 +10176,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Treat the folds as independent (`√(2/K)` without the correction).* In the toy it under-covered (0.900–0.913) when the seed noise was shared by the folds.
 - *Bump `schema_version`.* The keys are additive and an older reader loses nothing.
 
+**Amended 2026-12-04 (ADR-271):** a classification K-fold is no longer refused; it is reproduced by this rule, with its stratification and group manifest read from the recorded config. The "Decision" line and the "Known limits" sentence that refuse it no longer hold.
+
 ## ADR-269 — Anomaly detection has no K-fold: a fold of normal images measures nothing
 
 **Date:** 2026-12-04
@@ -10219,3 +10225,33 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Wait for a dataset abstraction shared by both backends.* It would rewrite the two trainers for what a folder of links already gives.
 
 **Amended 2026-12-04 (ADR-268):** the detection K-fold's report carries `shuffle` and `fold_seed` like the other task K-folds', so its group records how the folds were drawn and `visionforge reproduce` re-runs it on the same folds.
+
+## ADR-271 — `visionforge reproduce` re-runs a classification K-fold by ADR-268's rule
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Extends:** ADR-268 (K-fold reproduction), ADR-210 (`visionforge reproduce`), ADR-123 (a K-fold as one History group), ADR-242 (`select_on`)
+
+**Context:** ADR-268 reproduces the regression, segmentation and detection K-folds and left the classification one (block `cross_validation`) refused by `task_of`, though its group already records `select_on`, `shuffle` and `fold_seed`. The classification block draws its folds with more than those three: `StratifiedKFold` or `KFold` by `cross_validation.stratified`, and `StratifiedGroupKFold` or `GroupKFold` when `cross_validation.group_manifest` names a `path,group` CSV, resolved against `data.base_dir` (`blocks/cross_validation._split_pool`). The group does not record those two, but the group's run.json carries the whole validated config (`model_dump` of `ExperimentConfig`), so every classification K-fold record has them in `config.cross_validation`. The block also does not run through `_run_cv` and `finish_kfold`: it writes its group itself from a report of the same shape.
+
+**Decision:**
+
+- `task_of` accepts the block `cross_validation` only in a record whose group is a K-fold. A single fold's own run.json carries the same block, and re-training it as a plain run would train on the whole training folder, not that fold; it is still refused.
+- The rule is ADR-268's, unchanged: the group's `n_folds`, `shuffle`, `fold_seed` and `select_on` (a group without them exits 2 naming them, as a bundle from before ADR-268), the recorded training seed or `--seed`, the whole K-fold again, the verdict on each aggregated metric's mean by `m̄ ± t(0.975; n−1) · s · √(2 · (1/n + 1/(K−1)))`, `provisional: true` and `pi95` in each row, exit codes 0/1/2 as before.
+- `stratified` and `group_manifest` come from the recorded config's `cross_validation` section. Before the dataset is used, `core.reproduce.check_classification_kfold` refuses (exit 2, "the bundle is inconsistent") a section that is missing or does not say `stratified`, or whose `n_folds`, `shuffle`, `fold_seed` or `select_on` differ from the group's; and refuses a `group_manifest` that is not a file under the dataset the new K-fold reads (`--data` or the recorded `base_dir`).
+- `cli_strategies.reproduce_kfold` runs a classification K-fold through `CrossValidationBlock`, the code `visionforge run` runs for that config, with the group's four values written into `cross_validation`, and returns the report the block wrote its group from (`CrossValidationBlock.group_report()`, new; `_write_top_level_run_json` now returns it). A K-fold whose folds all failed raises as the block's `report()` does (exit 1).
+- The compared metrics are the ones the block aggregates: `accuracy` and `f1`. No change to run.json, the group or the bundle.
+
+**Reason:** the owner asked to record what re-drawing the folds needs (seed, shuffle, stratification) if the run did not. It already does: the group since ADR-268 for the first two, the config always for the stratification and the manifest. Copying `stratified` into the group would duplicate a value the record holds, and a second copy can disagree with the first; checking that the two places agree catches an edited bundle instead. The block, not `_run_cv`, is the path that produced the record, so it is the path that re-runs it.
+
+**Consequences:** every K-fold the project records is reproducible with one command, at the cost of the original. Classification K-fold bundles written before ADR-268 exit 2 with ADR-268's message. The ROADMAP item narrows to the classification sweeps.
+
+**Known limits:** `n_te/n_tr ≈ 1/(K−1)` assumes folds of `n//K` or `n//K + 1` images; stratified folds are close to that, and folds by group can be further from it. A group manifest is compared only by its presence, not by its content; a manifest edited after the run gives other folds without the report saying so. The fold partition depends on the order `ImageFolder` lists the images (class folder, then file name), as in the original run.
+
+**Verified:** `tests/core/test_reproduce_kfold.py`: a classification K-fold group planned with its recorded split and seed and re-run through the K-fold runner with `stratified` in the config (inside, provisional); a group without the three keys refused naming them; a config without `cross_validation` or without `stratified` refused as inconsistent; each of `shuffle`, `fold_seed`, `select_on` and `n_folds` disagreeing with the group refused naming both values; a missing group manifest refused and a present one accepted; a fold's own run.json still refused. `tests/blocks/test_cross_validation.py`: `group_report()` before `run()` raises; `reproduce_kfold("binary", ...)` runs the block on the recorded split (the group records n_folds 2 and fold_seed 7, not the config's 3 and 0) and raises when every fold failed. `tests/test_cli_reproduce.py`: end to end on CPU, a 2-fold, 1-epoch stratified binary K-fold (resnet18, 8 images of 32 px) run with `visionforge run`, bundled and reproduced: exit 0, `inside_interval`, `provisional`, `accuracy` and `f1` with a `pi95` and a delta of 0 for each mean and each fold, the folds under `--output`, the original runs' run.json unchanged. *Not verified:* a GPU, a grouped K-fold end to end, the interval's coverage on a real K-fold.
+
+**Alternatives considered:**
+
+- *Record `stratified` and `group_manifest` in the group too.* Duplicates the config; the agreement check gives the same safety without a second source.
+- *Re-run through `_run_cv` and `finish_kfold`.* Classification has no `TaskCvRequest` path; the block is what `visionforge run` and the GUI run for this config.
+- *Refuse a K-fold with a group manifest.* The manifest is part of the dataset the reproducer supplies, like the images; refusing would leave grouped K-folds, the case leakage matters most for, without a check.

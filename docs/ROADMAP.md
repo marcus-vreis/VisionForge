@@ -52,7 +52,7 @@ A `0.22.0` levou tudo o que estava listado aqui e quatro itens que estavam em "P
 
 ## Próximos passos
 
-- **Reprodução de sweep e K-fold de classificação:** `visionforge reproduce` para os blocos de classificação `grid_search`, `random_search`, `model_comparison` e `cross_validation`, que ainda saem com código 2.
+- **Reprodução de sweep de classificação:** `visionforge reproduce` para os blocos de classificação `grid_search`, `random_search` e `model_comparison`, que ainda saem com código 2.
 
 ## Critérios para a `1.0.0`
 

@@ -61,7 +61,10 @@ Nadeau-Bengio corrected variance of a K-fold mean doubled for the difference
 of two such means, with ``n_te/n_tr ≈ 1/(K-1)``. The doubling is this
 project's inference, not a published form, so the verdict is reported as
 provisional. A record written before ADR-268 does not say how its folds were
-drawn and is refused.
+drawn and is refused. A classification K-fold (block ``cross_validation``)
+follows the same rule; its stratification and group manifest come from the
+recorded config's ``cross_validation`` section, which must agree with the
+group (ADR-271).
 """
 
 from __future__ import annotations
@@ -108,6 +111,9 @@ KFOLD: Kind = "kfold"
 # What a K-fold group must record for its folds to be re-run (ADR-268).
 KFOLD_FIELDS = ("select_on", "shuffle", "fold_seed")
 _SELECT_ON = ("best", "last")
+# The classification block that runs a K-fold; its config's
+# ``cross_validation`` section also says how the folds were drawn (ADR-271).
+CLASSIFICATION_KFOLD_BLOCK = "cross_validation"
 # What a K-fold's verdict answers, what it does not, and why it is provisional;
 # printed in its report (ADR-268).
 KFOLD_QUESTION = (
@@ -355,10 +361,14 @@ def task_of(record: Mapping[str, Any], config: Mapping[str, Any]) -> str:
 
     A researcher-defined task is ``custom:<key>``, as its run.json stamps it.
 
+    A classification K-fold (block ``cross_validation``) is accepted only as
+    the K-fold group it records (ADR-271): one fold's own run.json carries the
+    same block, and re-training it as a plain run would not train that fold.
+
     Raises:
         ReproduceError: for a record that does not say its task, a
             ``custom:`` without a key, or a classification config whose
-            block is not a plain training.
+            block is neither a plain training nor the K-fold of a K-fold group.
     """
     top = record.get("task")
     if isinstance(top, str) and top.startswith(CUSTOM_PREFIX):
@@ -375,6 +385,10 @@ def task_of(record: Mapping[str, Any], config: Mapping[str, Any]) -> str:
         )
     task = str(config.get("task", "multiclass"))
     block = config.get("block", "classification")
+    group = record.get("group")
+    kfold_group = isinstance(group, Mapping) and group.get("kind") == KFOLD
+    if block == CLASSIFICATION_KFOLD_BLOCK and kfold_group:
+        return task
     if task in _CLASSIFICATION_TASKS and block != "classification":
         raise ReproduceError(
             f"reproducing a classification '{block}' run is not supported yet"
@@ -602,6 +616,46 @@ def kfold_split(group: Mapping[str, Any]) -> dict[str, Any]:
     return split
 
 
+def check_classification_kfold(
+    config: Mapping[str, Any], split: Mapping[str, Any], data: Mapping[str, Any]
+) -> None:
+    """Check that a classification K-fold's config draws the recorded folds (ADR-271).
+
+    Besides the group's ``n_folds``, ``shuffle`` and ``fold_seed``, the
+    classification block draws its folds by ``stratified`` and, when set,
+    ``group_manifest``, which only its config's ``cross_validation`` section
+    records. That section must say ``stratified`` and agree with the group, and
+    a group manifest must be in the dataset the new K-fold reads (``data``),
+    since it is resolved against ``data.base_dir``.
+
+    Raises:
+        ReproduceError: the section is missing, does not say ``stratified``,
+            disagrees with the group, or names a manifest not found here.
+    """
+    cv = config.get("cross_validation")
+    if not isinstance(cv, Mapping) or not isinstance(cv.get("stratified"), bool):
+        raise ReproduceError(
+            "the bundle is inconsistent: its classification K-fold config does "
+            "not record cross_validation.stratified"
+        )
+    differing = [key for key in split if cv.get(key) != split[key]]
+    if differing:
+        listed = ", ".join(
+            f"{key}={split[key]!r} in the group, {cv.get(key)!r} in the config"
+            for key in differing
+        )
+        raise ReproduceError(f"the bundle is inconsistent: {listed}")
+    manifest = cv.get("group_manifest")
+    if manifest:
+        found = Path(str(data.get("base_dir") or "")) / str(manifest)
+        if not found.is_file():
+            raise ReproduceError(
+                f"the K-fold's group manifest '{manifest}' is not in the dataset "
+                f"at '{data.get('base_dir')}'; the folds cannot be drawn again "
+                "without it"
+            )
+
+
 def dataset_section(
     config: Mapping[str, Any], task: str, data: Path | None
 ) -> dict[str, Any]:
@@ -702,11 +756,14 @@ def plan_reproduction(
     else:
         # A K-fold's folds are named ``<name>_repro_fold<i>`` by its runner.
         name = base if kind in ("single", KFOLD) else f"{base}_s{chosen}"
+    data_section = dataset_section(trained, task, data)
+    if fold_split is not None and trained.get("block") == CLASSIFICATION_KFOLD_BLOCK:
+        check_classification_kfold(trained, fold_split, data_section)
     config = reproduction_config(
         trained,
         name=f"{name}{REPRO_SUFFIX}",
         seed=chosen,
-        data=dataset_section(trained, task, data),
+        data=data_section,
         output=output,
     )
     variants: tuple[VariantPlan, ...] = ()
@@ -1588,6 +1645,7 @@ def exit_code(verdict: str) -> int:
 
 
 __all__ = [
+    "CLASSIFICATION_KFOLD_BLOCK",
     "COMPARISON",
     "KFOLD",
     "KFOLD_FIELDS",
@@ -1609,6 +1667,7 @@ __all__ = [
     "ReproductionPlan",
     "VariantPlan",
     "bundle_kind",
+    "check_classification_kfold",
     "check_recorded_differences",
     "compare_kfold_means",
     "compare_metrics",

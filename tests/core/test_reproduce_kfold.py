@@ -302,9 +302,106 @@ def test_an_old_group_is_refused_before_the_dataset_is_looked_for(
         _plan(tmp_path, record)
 
 
-def test_a_classification_k_fold_block_is_still_refused(tmp_path: Path) -> None:
+def _classification(tmp_path: Path, **cv: Any) -> dict[str, Any]:
+    """A K-fold group of the classification block, its config agreeing with it."""
     record = _record(tmp_path)
-    record["config"] = {"name": "cls", "task": "binary", "block": "cross_validation"}
+    record["config"] = {
+        "name": "cls",
+        "task": "binary",
+        "block": "cross_validation",
+        "data": {"base_dir": str(tmp_path / "data"), "train_dir": "train"},
+        "training": {"epochs": 1, "seed": 3},
+        "cross_validation": {
+            "n_folds": 5,
+            "stratified": True,
+            "shuffle": True,
+            "fold_seed": 11,
+            "group_manifest": None,
+            "select_on": "best",
+            **cv,
+        },
+    }
+    return record
+
+
+def test_a_classification_k_fold_re_runs_through_the_k_fold_runner(
+    tmp_path: Path,
+) -> None:
+    plan = _plan(tmp_path, _classification(tmp_path))
+    assert (plan.kind, plan.task, plan.seed) == (KFOLD, "binary", 3)
+    assert plan.fold_split == {
+        "n_folds": 5,
+        "shuffle": True,
+        "fold_seed": 11,
+        "select_on": "best",
+    }
+    kfold = FakeKFold(_cv())
+    report = run_reproduction(plan, _no_runner, kfold)
+
+    ((task, config, split),) = kfold.calls
+    assert (task, config["name"], split) == ("binary", "cls_repro", plan.fold_split)
+    # The stratification reaches the runner in the recorded config.
+    assert config["cross_validation"]["stratified"] is True
+    assert (report["verdict"], report["provisional"]) == ("inside_interval", True)
+
+
+def test_an_old_classification_k_fold_is_refused_naming_the_fields(
+    tmp_path: Path,
+) -> None:
+    record = _classification(tmp_path)
+    for field in KFOLD_FIELDS:
+        del record["group"][field]
+    with pytest.raises(
+        ReproduceError, match=r"\(select_on, shuffle, fold_seed\).*before ADR-268"
+    ):
+        _plan(tmp_path, record)
+
+
+@pytest.mark.parametrize("whole_section", [False, True])
+def test_a_classification_k_fold_without_stratified_is_inconsistent(
+    tmp_path: Path, whole_section: bool
+) -> None:
+    record = _classification(tmp_path)
+    if whole_section:
+        del record["config"]["cross_validation"]
+    else:
+        del record["config"]["cross_validation"]["stratified"]
+    with pytest.raises(ReproduceError, match="inconsistent.*stratified"):
+        _plan(tmp_path, record)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [{"shuffle": False}, {"fold_seed": 12}, {"select_on": "last"}, {"n_folds": 4}],
+)
+def test_a_classification_config_that_disagrees_with_its_group_is_inconsistent(
+    tmp_path: Path, change: dict[str, Any]
+) -> None:
+    ((key, value),) = change.items()
+    with pytest.raises(
+        ReproduceError, match=rf"inconsistent: {key}=.* in the group, {value!r}"
+    ):
+        _plan(tmp_path, _classification(tmp_path, **change))
+
+
+def test_a_classification_k_fold_needs_its_group_manifest(tmp_path: Path) -> None:
+    record = _classification(tmp_path, group_manifest="groups.csv")
+    with pytest.raises(ReproduceError, match="group manifest 'groups.csv'"):
+        _plan(tmp_path, record)
+    # Resolved against the dataset the new K-fold reads, as the block does.
+    (tmp_path / "data" / "groups.csv").write_text("path,group\n", encoding="utf-8")
+    again = tmp_path / "again"
+    again.mkdir()
+    plan = _plan(again, record)
+    assert plan.config["cross_validation"]["group_manifest"] == "groups.csv"
+
+
+def test_one_folds_own_classification_run_is_still_refused(tmp_path: Path) -> None:
+    # A fold's run.json carries the block too; trained as a plain run it would
+    # not train that fold.
+    record = _classification(tmp_path)
+    del record["group"]
+    record.pop("block", None)
     with pytest.raises(ReproduceError, match="classification 'cross_validation'"):
         _plan(tmp_path, record)
 

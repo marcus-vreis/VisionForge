@@ -852,3 +852,39 @@ class TestNonFiniteFoldMetric:
         assert agg["mean_f1"] == pytest.approx(0.4)
         assert agg["n_non_finite_accuracy"] == 1
         assert agg["n_non_finite_f1"] == 2
+
+
+# ── reproduce (ADR-271) ───────────────────────────────────────────────────────
+
+
+def test_group_report_is_refused_before_run(cv_config: ExperimentConfig) -> None:
+    from visionforge.blocks.cross_validation import CrossValidationBlock
+
+    block = CrossValidationBlock()
+    block.setup(cv_config)
+    with pytest.raises(RuntimeError, match="has not written the group"):
+        block.group_report()
+
+
+def test_reproduce_runs_the_block_on_the_recorded_split(
+    cv_config: ExperimentConfig,
+) -> None:
+    from visionforge.cli_strategies import reproduce_kfold
+
+    config = cv_config.model_dump(mode="json")
+    split = {"n_folds": 2, "shuffle": True, "fold_seed": 7, "select_on": "best"}
+    # Every fold fails before training: the K-fold is a failure, and its group
+    # was still written with the recorded split, not the config's own.
+    with (
+        patch(
+            "visionforge.blocks.cross_validation.ModelFactory.create",
+            side_effect=ValueError("no model"),
+        ),
+        pytest.raises(RuntimeError, match="all folds failed"),
+    ):
+        reproduce_kfold("binary", config, split)
+    group = json.loads(
+        _kfold_run_json(cv_config.output.models_dir, "cv_test").read_text("utf-8")
+    )["group"]
+    assert (group["n_folds"], group["shuffle"], group["fold_seed"]) == (2, True, 7)
+    assert [c["status"] for c in group["children"]] == ["failed", "failed"]
