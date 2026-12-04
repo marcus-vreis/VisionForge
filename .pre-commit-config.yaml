@@ -33,17 +33,17 @@ repos:
     hooks:
       - id: pytest
         name: pytest
-        # A test hook verifies the tree; it does not curate the environment.
-        # --frozen: never rewrite uv.lock. `uv run` re-locks whenever
-        #   pyproject.toml changed — exactly what a release commit does — and
-        #   pre-commit then aborts on the modified lockfile, which made
-        #   `bump-my-version bump` (ADR-073) fail every single time.
-        # --no-sync: never reinstall the project either. The reinstall replaces
-        #   Scripts/visionforge.exe, which Windows refuses to delete while a
-        #   `visionforge gui` server is running — committing with the GUI open
-        #   failed with "o arquivo já está sendo usado por outro processo".
-        entry: uv run --frozen --no-sync pytest
-        language: system
+        # Runs `python -m pytest` with the project's own virtualenv, never
+        # through `uv run`: even --frozen --no-sync resolves an environment, and
+        # a resync can swap the CUDA build of torch (ADR-272). The wrapper finds
+        # .venv in this checkout or in the main one (a git worktree has none),
+        # honours VISIONFORGE_PYTHON, and fails with a message, never skips.
+        # It also keeps what the old entry's flags guarded: it never rewrites
+        # uv.lock (a release commit changes pyproject.toml, ADR-073) and never
+        # reinstalls the project, which Windows refuses while `visionforge gui`
+        # holds Scripts/visionforge.exe.
+        entry: python scripts/run_pytest_hook.py
+        language: python
         pass_filenames: false
         always_run: true
         # The whole suite takes 5-8 minutes, so it runs on `git push`, not on every
