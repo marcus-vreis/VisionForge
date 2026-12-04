@@ -807,6 +807,87 @@ def test_a_k_fold_reproduces_on_cpu_end_to_end(
         assert (path / "run.json").read_bytes() == raw
 
 
+def test_a_classification_k_fold_reproduces_on_cpu_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A 2-fold, 1-epoch stratified classification K-fold, re-run on its folds."""
+    from PIL import Image
+
+    pool = tmp_path / "dataset" / "train"
+    for cls, fill in (("class_a", 0), ("class_b", 200)):
+        (pool / cls).mkdir(parents=True)
+        for i in range(4):
+            Image.new("RGB", (32, 32), (fill + i, fill, fill)).save(
+                pool / cls / f"img{i}.png"
+            )
+    config = {
+        "name": "clskf",
+        "task": "binary",
+        "block": "cross_validation",
+        "model": {"name": "resnet18", "num_classes": 1, "pretrained": False},
+        "training": {"epochs": 1, "batch_size": 2, "seed": 3},
+        "data": {
+            "base_dir": str(tmp_path / "dataset"),
+            "train_dir": "train",
+            "num_workers": 0,
+            "pin_memory": False,
+            "transforms": {"image_size": 32},
+        },
+        "output": {
+            key: str(tmp_path / "original" / key.removesuffix("_dir"))
+            for key in ("models_dir", "graphics_dir", "logs_dir", "reports_dir")
+        },
+        "cross_validation": {"n_folds": 2, "stratified": True, "fold_seed": 5},
+        "device": {"kind": "cpu"},
+    }
+    path = tmp_path / "cls.yaml"
+    path.write_text(yaml.safe_dump(config), encoding="utf-8")
+    assert _invoke(monkeypatch, ["run", str(path)]) == 0
+    (group_dir,) = (tmp_path / "original" / "models" / "clskf_cv").iterdir()
+    group = json.loads((group_dir / "run.json").read_text(encoding="utf-8"))["group"]
+    assert (group["select_on"], group["shuffle"], group["fold_seed"]) == (
+        "best",
+        True,
+        5,
+    )
+    originals = {
+        Path(c["run_dir"]): (Path(c["run_dir"]) / "run.json").read_bytes()
+        for c in group["children"]
+    }
+    bundle = export_experiment_bundle(group_dir, tmp_path / "clskf.zip")
+    capsys.readouterr()
+
+    out = tmp_path / "repro"
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), "--output", str(out)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0, report
+    assert (report["kind"], report["seed"], report["n_folds"]) == ("kfold", 3, 2)
+    assert (report["shuffle"], report["fold_seed"], report["select_on"]) == (
+        True,
+        5,
+        "best",
+    )
+    assert report["verdict"] == "inside_interval"
+    assert report["provisional"] is True
+    rows = {r["name"]: r for r in report["metrics"]}
+    assert set(rows) == {"accuracy", "f1"}
+    assert rows["accuracy"]["pi95"] is not None
+    for row in rows.values():
+        # Same folds, code, seed and CPU: the K-fold's means come back.
+        assert row["delta"] == pytest.approx(0.0, abs=1e-6)
+    assert [f["fold"] for f in report["folds"]] == [0, 1]
+    for fold in report["folds"]:
+        assert Path(fold["run_dir"]).is_relative_to(out / "models")
+        for metric in fold["metrics"]:
+            assert metric["delta"] == pytest.approx(0.0, abs=1e-6)
+    assert Path(report["report_dir"]).is_relative_to(out / "reports")
+    for run_dir, raw in originals.items():
+        assert (run_dir / "run.json").read_bytes() == raw
+
+
 @pytest.fixture
 def task_registry() -> Iterator[None]:
     from visionforge.tasks import clear_task_registry

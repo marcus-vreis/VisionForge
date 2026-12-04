@@ -158,18 +158,47 @@ def reproduce_kfold(
 
     ``split`` is the recorded ``n_folds``, ``shuffle``, ``fold_seed`` and
     ``select_on``; the report, its files and the History group are the ones
-    ``visionforge run`` writes for that strategy (ADR-268).
+    ``visionforge run`` writes for that strategy (ADR-268). A classification
+    K-fold runs its ``cross_validation`` block instead, as ``visionforge run``
+    runs that config, and answers with the report its group was written from
+    (ADR-271).
 
     Raises:
         ValueError: for a task without a K-fold here, or options the K-fold
             request refuses, before any training.
         RuntimeError: when every fold failed.
     """
+    if task in _CLASSIFICATION_TASKS:
+        return _reproduce_classification_kfold(config, split)
     if task not in _CV_TASKS:
         raise ValueError(
             tr("cli.cv_unavailable", task=task, tasks=", ".join(_CV_TASKS))
         )
     return _run_cv(dict(split), config, DEFAULT_MODELS_DIR)
+
+
+def _reproduce_classification_kfold(
+    config: dict[str, Any], split: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Run the classification ``cross_validation`` block on ``split`` (ADR-271).
+
+    Raises:
+        ValueError: the config does not validate, or the folds cannot be
+            drawn (a group manifest that does not cover the dataset).
+        RuntimeError: when every fold failed.
+    """
+    from visionforge.blocks.cross_validation import CrossValidationBlock
+    from visionforge.core.reproduce import KFOLD_FIELDS
+    from visionforge.utils.config import ExperimentConfig
+
+    section = dict(config.get("cross_validation") or {})
+    section.update({key: split[key] for key in ("n_folds", *KFOLD_FIELDS)})
+    validated = ExperimentConfig.model_validate({**config, "cross_validation": section})
+    block = CrossValidationBlock()
+    block.setup(validated)
+    block.run()
+    block.report()  # raises when every fold failed and no stop cut the K-fold
+    return block.group_report()
 
 
 def _run_id(name: str, infix: str = "") -> str:

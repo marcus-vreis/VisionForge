@@ -276,6 +276,7 @@ class CrossValidationBlock(ExperimentBlock):
         self._config = config
         self._fold_results: list[dict[str, Any]] = []
         self._progress_callback: Callable[[dict[str, Any]], None] | None = None
+        self._group_report: dict[str, Any] | None = None
 
     def run(self) -> None:
         """Execute all folds and write cv_summary.json."""
@@ -463,7 +464,21 @@ class CrossValidationBlock(ExperimentBlock):
         # Also emit a top-level run.json so /api/runs picks the CV experiment
         # up alongside classification runs. Without this, CV results never
         # surface in the HistoryOverlay despite producing real metrics.
-        self._write_top_level_run_json(base_name)
+        self._group_report = self._write_top_level_run_json(base_name)
+
+    def group_report(self) -> dict[str, Any]:
+        """The report the K-fold's History group was written from, after ``run()``.
+
+        The shape every task K-fold's ``finish_kfold`` report has (``n_folds``,
+        ``fold_results``, ``aggregate``, ``report_dir``...): what
+        ``visionforge reproduce`` compares with the record (ADR-271).
+
+        Raises:
+            RuntimeError: before ``run()`` wrote the group.
+        """
+        if self._group_report is None:
+            raise RuntimeError("CrossValidationBlock: run() has not written the group.")
+        return self._group_report
 
     def report(self) -> dict[str, Any]:
         """Return aggregated cross-validation metrics.
@@ -543,7 +558,7 @@ class CrossValidationBlock(ExperimentBlock):
             dumps_strict(summary), encoding="utf-8"
         )
 
-    def _write_top_level_run_json(self, base_name: str) -> None:
+    def _write_top_level_run_json(self, base_name: str) -> dict[str, Any]:
         """Write the K-fold's History entry, its folds tagged under it (ADR-123).
 
         A group like a replicate set's: one folder per job, so two K-folds of
@@ -629,6 +644,7 @@ class CrossValidationBlock(ExperimentBlock):
                 },
             },
         )
+        return report
 
 
 __all__ = ["CrossValidationBlock"]
