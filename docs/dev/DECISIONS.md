@@ -166,6 +166,8 @@ An accepted ADR is not rewritten. To change a decision, add a new ADR and move t
 
 **Update (2026-06-04, integ):** the `environment` block is now written by **all** trainers — classification plus detection/regression/segmentation/anomaly — so every run, regardless of task, records its library versions (reproducibility parity). Done on `integ/all-features` once `capture_environment` and the task trainers coexist; covered by an `assert "torch" in run_json["environment"]` in each task trainer's run.json test.
 
+**Update (2026-12-04, ADR-266):** an optional top-level `user_code` block records, for a run that used a file of the researcher's (`user_tasks/` task, `user_models/` custom model), its kind, name, shown path and a SHA-256 of the file's text with CRLF read as LF. Absent when the run used no such file and in every record written before; readers treat a missing block as "not recorded". `schema_version` does not change: it versions the config (ADR-039), and this is an additive field of the record like `environment`.
+
 **Date:** 2026-03  
 **Status:** Accepted
 
@@ -8403,6 +8405,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Amended 2026-12-02 (ADR-260):** a `replicated_comparison` bundle is no longer refused: every variant is re-trained on one seed they all finished, and the verdict is the prediction interval of one paired difference (Bonferroni over the pairs). K-fold and sweep bundles still exit 2.
 
+**Amended 2026-12-04 (ADR-266):** the report gains `user_code`, the hash of the researcher's own code compared with the record's. It is information only: the verdict and the exit code do not depend on it.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18
@@ -9907,6 +9911,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 **Amended 2026-12-02 (ADR-260):** a paired comparison bundle is no longer refused: every variant is re-trained on one seed and the verdict is on the paired differences. K-fold and sweep bundles still exit 2.
 
+**Amended 2026-12-04 (ADR-266):** run.json now records a hash of the task file and of the `user_models/` file, and `reproduce` reports whether the local files hash alike. The "Known limits" line about no recorded hash and the warning that the sameness "is not checked" no longer hold; a different file is still not an error and does not change the verdict.
+
 ## ADR-260 — `visionforge reproduce` judges a paired comparison by the prediction interval of one paired difference
 
 **Date:** 2026-12-02
@@ -10045,3 +10051,35 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Clear the field per trial.* The run would differ from the config as written and hide that the field was ignored; the classification block refuses for the same reason.
 - *Vary the source in the comparison (`model_names` as `timm_model` or `custom_model` entries).* A new feature with its own validation and report shape; proposed in the backlog, not part of this fix.
 - *Put the check in each task config.* Four validators to keep in step, and only the comparison needs it: the same fields are valid in a single run.
+
+## ADR-266 — run.json records a hash of the researcher's own code, and `visionforge reproduce` reports whether the local code matches it
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-013 (`run.json`), ADR-210 (`visionforge reproduce`), ADR-259 (researcher-defined tasks in `reproduce`), ADR-039 (`schema_version`), ADR-135 (experiment bundle), ADR-188 (no local path in a public bundle)
+
+**Context:** a bundle never carries the researcher's code (`user_tasks/`, `user_models/`; ADR-135, ADR-259), so `reproduce` trains with whatever the reproducer has in those folders. ADR-259 left the log saying that the sameness with the code that trained the record "is not checked", because run.json held nothing to compare with, and listed the choice between refusing and only reporting a mismatch as open. The project owner chose to report only (decision D-024, option A): a different file is information, not an error, and `reproduce` is the check of a number, not a gate on how the reproducer got their code.
+
+**Decision:**
+
+- **Field.** run.json gets an optional top-level `user_code`: `{"hash": "sha256-lf", "files": [{"kind", "name", "file", "sha256"}]}`. `kind` is `task` (the file of the `@register_task` class of a researcher-defined task, `name` its key) or `model` (the file of the builder registered with `@register_model` for the run's `model.custom_model`, `name` its name). `file` is the path relative to the working folder when the file lies inside it, otherwise the bare file name, so a public bundle (ADR-188) carries no local path. `files` is sorted by kind, name and hash. A run that used no such file does not write the key.
+- **Hash.** SHA-256 of the file's bytes with every CRLF replaced by LF, in hex. The project did not normalize line endings anywhere (a bundle's manifest hashes raw bytes, which is right for an archive); a task file checked out on Windows with `autocrlf` and the same file on Linux would otherwise read as two codes. A lone CR is not touched. `hash` names the rule (`sha256-lf`), so a later rule is never read as a mismatch: a block with another rule compares as `unknown`.
+- **Who writes it.** `training_loop.run_json_header` (classification, regression, segmentation, detection, anomaly: the `model.custom_model` file, when the config has that field and the name is registered) and `tasks.engine.GenericTaskEngine._write_run_json` (the task's file and the custom model's). Hashing never fails a run: an unreadable or unknown file just leaves its entry out. A group's run.json (`run_groups.write_run_group`) carries the union of its children's entries, deduplicated, so a comparison whose variants name different custom models records all of them; seeds that ran different versions of a file list both hashes.
+- **Schema.** No `schema_version` bump and no migration. `schema_version` versions the config (ADR-039; every bump so far moved a config field), and this is an additive, optional field of the record, as `environment` (ADR-013, 2026-06-04), `dataset_fingerprint` and `runtime` were. A reader that does not know the key ignores it; a record without it loads as before.
+- **Reproduce.** The new run writes its own `user_code` through the same writers, and `reproduce` compares the record's block with the new runs' (every variant's, for a paired comparison). The report (single, replicates and paired comparison alike) gets `user_code: {"status", "hash", "files"}`, each file with `kind`, `name`, `file`, `recorded` and `current` (lists of hashes) and `same` (true, false or null). `status`: `same` (every file hashes alike; a local hash among the recorded ones counts), `different` (a file hashes differently), `no_record` (the record has no `user_code` and the new run used code: a record from before this ADR), `unknown` (a hash missing on one side, or another hash rule), `none` (neither side used a file of the researcher's). The log says it: a warning per different file naming the file and the first 12 hex digits of both hashes, an info line for `no_record`, `same` and `unknown`, nothing for `none`. The warnings that came before the training (the task's file in `cli_strategies.reproduce_runner_for`, the custom model in `_warn_own_model`) now say that the hash is compared when the training ends.
+- **Never a gate.** `user_code` does not refuse a reproduction, does not change a verdict, a metric, `delta` or the exit code, and a record without the field is reproduced as before.
+
+**Consequences:** a reproduction says whether it ran the code the record was written with, for the file that holds the task or the model. An old record still reproduces and says it has nothing to compare. Each run.json of a researcher's task or custom model grows by one small block. The check is only as strong as the hash: it sees a changed task file or model file, and does not see a changed module they import, a changed dependency or changed data (the dataset fingerprint of ADR-129 and the environment block cover those).
+
+**Known limits:** only the file that holds the `@register_task` class or the `@register_model` builder is hashed; a helper module next to it, or the other files of `user_tasks/<name>/`, are not. A record of a K-fold or sweep gets the field as a group does, though `reproduce` still refuses those kinds. A group's `same` accepts a local hash that is any of the recorded ones, so it does not say that every seed ran that version. A comparison with a variant whose file is missing locally fails earlier, when the model or task is not registered (exit 2), not as `unknown`.
+
+**Verified:** `tests/core/test_user_code.py` (hash equal for CRLF and LF and different for one character; relative path inside the working folder and bare name outside; entry absent for an unknown or missing file; block sorting and merging; each status of the comparison; a custom model hashed from its own `user_models/` file through the registry; `run_json_header` with and without a custom model; a group record that unions two children's versions and one without code writes no key; `reproduce` with the same code, other code (verdict, metrics and exit code equal to the same-code run, one warning), a record without the field and no code on either side). `tests/test_cli_reproduce.py`: the scaffold's task trained as two seeds, bundled, reproduced end to end on CPU: the child's and the group's run.json carry the entry, the report says `same`; after editing the task file the report says `different` with the same verdict and exit 0. `tests/core/test_reproduce_comparison.py` keeps the report's key set, now with `user_code`. *Not verified:* a GPU, a paired comparison whose variants use different custom models, a Level 2 task end to end.
+
+**Alternatives considered:**
+
+- *Refuse a reproduction whose code differs.* It would make an edited comment or a reformat block a check of a number, and a researcher who improved a task would have no way to ask whether the result still holds; the owner chose to report (D-024, option A).
+- *Carry the files in the bundle and import them in `reproduce`.* It makes opening a bundle run a stranger's code; ADR-259 rejected it and this does not reopen it.
+- *Hash the raw bytes.* Line endings differ between a Windows checkout and a Linux one; a mismatch caused by `autocrlf` would be noise.
+- *Hash every file of `user_tasks/` and `user_models/`.* It would flag an unrelated task edited in the same folder; the run used one file.
+- *Record the git revision of the working folder.* The folder need not be a repository, and a revision does not say which file the run imported.
+- *Bump `schema_version`.* Nothing in the config changes and an older reader loses nothing; a bump would reject records for no reason.

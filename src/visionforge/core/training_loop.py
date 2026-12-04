@@ -31,6 +31,7 @@ from visionforge.core.resume_provenance import validate_resume_dataset
 from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import HealthWarning, non_finite_metric
+from visionforge.core.user_code import config_user_code
 from visionforge.utils.environment import capture_environment
 
 type ParameterGroups = tuple[list[nn.Parameter], list[nn.Parameter]]
@@ -618,6 +619,7 @@ def run_json_header(
         "environment": capture_environment(),
         "runtime": {"loader_workers": loader_workers},
         "dataset_fingerprint": fingerprint_from_config(config),
+        **config_user_code(config),
         "run_dir": str(run_dir.resolve()),
     }
 

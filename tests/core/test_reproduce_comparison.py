@@ -487,6 +487,7 @@ def test_the_verdict_is_the_pairs_and_each_variant_is_only_reported(
         "kind",
         "seed",
         "environment_diff",
+        "user_code",
         "question",
         "not_guaranteed",
         "pairs",

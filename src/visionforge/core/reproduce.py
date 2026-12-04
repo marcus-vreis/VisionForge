@@ -25,8 +25,11 @@ gets its own name (``<name>_repro``) and lands in the outputs folder.
 A researcher-defined task is planned under its recorded ``custom:<key>``; the
 dispatcher finds its code in this machine's ``user_tasks/``, since a bundle
 carries no code (ADR-259). A config naming ``model.custom_model`` likewise
-builds that model from this machine's ``user_models/``. Neither is checked
-against the code that trained the record: the run.json records no hash of it.
+builds that model from this machine's ``user_models/``. The run.json records
+a hash of each such file (``user_code``, ADR-266); the report says whether the
+local files hash alike, and a difference is information only: it changes
+neither the verdict nor the exit code. A record from before ADR-266 has no
+hash, and the report says so.
 
 A paired comparison (``replicated_comparison``, ADR-061) is reproduced by
 re-training every variant on one seed they all finished, and its verdict is on
@@ -49,7 +52,7 @@ import json
 import math
 import statistics
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -71,6 +74,7 @@ from visionforge.core.replicates import (
 )
 from visionforge.core.run_groups import _writes_bare_names
 from visionforge.core.significance import infer_direction
+from visionforge.core.user_code import USER_CODE_KEY, compare_user_code, log_user_code
 from visionforge.utils.environment import capture_environment
 
 if TYPE_CHECKING:
@@ -958,10 +962,21 @@ def _warn_own_model(config: Mapping[str, Any]) -> None:
     if isinstance(name, str) and name:
         logger.warning(
             "The config names the custom model '{}': it is built from "
-            "user_models/ on this machine. The bundle does not carry that code, "
-            "and whether it is the code that trained the record is not checked.",
+            "user_models/ on this machine. The bundle does not carry that code; "
+            "its hash is compared with the record's when the training ends.",
             name,
         )
+
+
+def user_code_report(
+    record: Mapping[str, Any], current: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """The record's ``user_code`` against the new runs', logged; information only."""
+    report = compare_user_code(
+        record.get(USER_CODE_KEY), [run.get(USER_CODE_KEY) for run in current]
+    )
+    log_user_code(report)
+    return report
 
 
 def run_reproduction(
@@ -1011,14 +1026,14 @@ def run_reproduction(
     rows = compare_metrics(
         names, recorded, reproduced, intervals, prediction_intervals(plan.record)
     )
+    current = _current_record(result.run_dir)
     return {
         "bundle": str(plan.bundle),
         "kind": plan.kind,
         "seed": plan.seed,
         "run_dir": str(result.run_dir) if result.run_dir is not None else None,
-        "environment_diff": environment_diff(
-            plan.record, _current_record(result.run_dir)
-        ),
+        "environment_diff": environment_diff(plan.record, current),
+        "user_code": user_code_report(plan.record, [current]),
         "metrics": rows,
         "verdict": overall_verdict(rows),
     }
@@ -1053,7 +1068,7 @@ def _run_comparison(
     group: Mapping[str, Any] = plan.record["group"]
     reproduced: dict[str, dict[str, float | None]] = {}
     variants: dict[str, dict[str, Any]] = {}
-    first_run: Path | None = None
+    run_dirs: list[Path | None] = []
     for variant, cfg in zip(plan.variants, configs, strict=True):
         _warn_own_model(variant.config)
         logger.info("Reproduction: variant '{}', seed {}", variant.label, plan.seed)
@@ -1069,8 +1084,7 @@ def _run_comparison(
                 )
             metrics = {k: _finite(v) for k, v in result.selection_metrics.items()}
         reproduced[variant.label] = metrics
-        if first_run is None:
-            first_run = result.run_dir
+        run_dirs.append(result.run_dir)
         names = list(dict.fromkeys([*metrics, *map(str, aggregates)]))
         recorded_metrics = variant.child.get("metrics") or {}
         rows = compare_metrics(
@@ -1093,11 +1107,13 @@ def _run_comparison(
             n for n in map(str, entry.get("aggregates") or {}) if n not in names
         )
     pairs = compare_pairs(group, plan.seed, names, reproduced)
+    current = [_current_record(run_dir) for run_dir in run_dirs]
     return {
         "bundle": str(plan.bundle),
         "kind": plan.kind,
         "seed": plan.seed,
-        "environment_diff": environment_diff(plan.record, _current_record(first_run)),
+        "environment_diff": environment_diff(plan.record, current[0]),
+        "user_code": user_code_report(plan.record, current),
         "question": PAIRED_QUESTION,
         "not_guaranteed": PAIRED_LIMIT,
         "pairs": pairs,

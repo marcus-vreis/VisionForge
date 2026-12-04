@@ -38,6 +38,14 @@ from visionforge.core.training_loop import (
     set_progress_epoch,
     with_batch_progress,
 )
+from visionforge.core.user_code import (
+    TASK,
+    USER_CODE_KEY,
+    code_entry,
+    model_entries,
+    source_file,
+    user_code_block,
+)
 from visionforge.tasks.base import BaseTaskConfig
 from visionforge.tasks.registry import TaskInfo
 from visionforge.utils.environment import capture_environment
@@ -512,6 +520,16 @@ class GenericTaskEngine:
 
         return graphics
 
+    def _user_code(self) -> dict[str, Any]:
+        """The ``user_code`` field: the task's file and the custom model's (ADR-266)."""
+        block = user_code_block(
+            [
+                code_entry(TASK, self._info.key, source_file(self._info.spec_cls)),
+                *model_entries(self._config),
+            ]
+        )
+        return {USER_CODE_KEY: block} if block else {}
+
     def _write_run_json(self, result: TaskRunResult) -> None:
         """Write the ADR-013 run.json; ``task`` is stamped ``custom:<key>``."""
         run_json: dict[str, Any] = {
@@ -528,6 +546,7 @@ class GenericTaskEngine:
             "environment": capture_environment(),
             # Proves two runs saw the same data, not just the same path.
             "dataset_fingerprint": fingerprint_from_config(self._config),
+            **self._user_code(),
             "run_dir": str(result.run_dir.resolve()),
             "config": self._config.model_dump(mode="json"),
             "metrics": {

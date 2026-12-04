@@ -144,8 +144,7 @@ def reproduce_runner_for(task: str) -> Any:
     module = sys.modules.get(getattr(info.spec_cls, "__module__", ""))
     logger.warning(
         "The code of '{}' is the one in {} on this machine. The bundle does not "
-        "carry it, and whether it is the code that trained the record is not "
-        "checked.",
+        "carry it; its hash is compared with the record's when the training ends.",
         task,
         getattr(module, "__file__", None) or "user_tasks/",
     )

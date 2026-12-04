@@ -16,6 +16,7 @@ import visionforge.__main__ as main_mod
 import visionforge.cli_strategies as cli
 from visionforge.core.experiment_bundle import export_experiment_bundle
 from visionforge.core.task_runner import RunResult
+from visionforge.core.user_code import file_sha256
 from visionforge.utils.regression_config import RegressionConfig
 
 R2 = "r2"
@@ -128,9 +129,11 @@ def test_a_single_run_prints_one_json_and_exits_0(
         "seed",
         "run_dir",
         "environment_diff",
+        "user_code",
         "metrics",
         "verdict",
     }
+    assert report["user_code"] == {"status": "none", "hash": "sha256-lf", "files": []}
     assert (report["kind"], report["seed"], report["verdict"]) == (
         "single",
         3,
@@ -535,13 +538,10 @@ def test_a_custom_task_missing_from_user_tasks_exits_2(
     assert not (tmp_path / "out" / "models").exists()
 
 
-def test_a_custom_task_replicate_set_reproduces_end_to_end(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-    task_registry: None,
-) -> None:
-    """Two seeds of the scaffold's task, bundled, one re-trained from user_tasks/."""
+def _custom_task_bundle(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Path, Path, Path]:
+    """Two seeds of the scaffold's task, bundled: the bundle, the task file, the group."""
     from visionforge.core.replicates import run_replicates
     from visionforge.core.run_groups import replicates_report, write_run_group
     from visionforge.tasks import clear_task_registry, get_task
@@ -574,6 +574,17 @@ def test_a_custom_task_replicate_set_reproduces_end_to_end(
     )
     bundle = export_experiment_bundle(group_dir, tmp_path / "custom.zip")
     clear_task_registry()  # the reproduction finds the task on its own
+    return bundle, task_file, group_dir
+
+
+def test_a_custom_task_replicate_set_reproduces_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    task_registry: None,
+) -> None:
+    """The bundle's task is re-trained from the local user_tasks/ and hashed alike."""
+    bundle, task_file, group_dir = _custom_task_bundle(tmp_path, monkeypatch)
     capsys.readouterr()
 
     out = tmp_path / "repro"
@@ -595,7 +606,27 @@ def test_a_custom_task_replicate_set_reproduces_end_to_end(
     # Same code, seed and CPU: the deterministic retraining gives the record back.
     assert row["delta"] == pytest.approx(0.0, abs=1e-6)
     assert task_file.name in captured.err
-    assert "not checked" in captured.err
+    assert "hash is compared" in captured.err
+    # The retrained run hashes the same file the record was written from.
+    entry = {
+        "kind": "task",
+        "name": "repro_task",
+        "file": "user_tasks/repro_task.py",
+        "sha256": file_sha256(task_file),
+    }
+    assert report["user_code"]["status"] == "same"
+    (row,) = report["user_code"]["files"]
+    assert row == {
+        "kind": "task",
+        "name": "repro_task",
+        "file": "user_tasks/repro_task.py",
+        "recorded": [entry["sha256"]],
+        "current": [entry["sha256"]],
+        "same": True,
+    }
+    for run_json in (group_dir / "run.json", run_dir / "run.json"):
+        written = json.loads(run_json.read_text(encoding="utf-8"))
+        assert written["user_code"] == {"hash": "sha256-lf", "files": [entry]}
 
 
 def test_an_output_that_is_a_file_exits_2(
@@ -611,3 +642,37 @@ def test_an_output_that_is_a_file_exits_2(
     out.write_text("x", encoding="utf-8")
     code = _invoke(monkeypatch, ["reproduce", str(bundle), "--output", str(out)])
     _assert_exit_2(capsys, code, "is a file, not a folder")
+
+
+def test_a_custom_task_edited_since_training_is_reported_and_judged_as_before(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    task_registry: None,
+) -> None:
+    """A comment added to the task file shows as a hash difference, nothing else."""
+    bundle, task_file, _ = _custom_task_bundle(tmp_path, monkeypatch)
+    capsys.readouterr()
+    base = _invoke(
+        monkeypatch, ["reproduce", str(bundle), "--output", str(tmp_path / "a")]
+    )
+    same = json.loads(capsys.readouterr().out)
+
+    task_file.write_text(
+        task_file.read_text(encoding="utf-8") + "\n# edited after training\n",
+        encoding="utf-8",
+    )
+    code = _invoke(
+        monkeypatch, ["reproduce", str(bundle), "--output", str(tmp_path / "b")]
+    )
+    captured = capsys.readouterr()
+    other = json.loads(captured.out)
+
+    assert (base, code) == (0, 0)
+    assert same["user_code"]["status"] == "same"
+    assert other["user_code"]["status"] == "different"
+    (row,) = other["user_code"]["files"]
+    assert row["same"] is False
+    assert row["recorded"] != row["current"]
+    assert other["verdict"] == same["verdict"] == "inside_interval"
+    assert "differs from the code that trained the record" in captured.err
