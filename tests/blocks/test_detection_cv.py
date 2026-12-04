@@ -224,8 +224,10 @@ class TestFoldTrees:
             )
             return [s.val for s in recorder.seen]
 
-        assert partition(3) == partition(3)
-        assert partition(3) != partition(4)
+        first = partition(3)
+        again = partition(3)
+        assert first == again
+        assert first != partition(4)
         # Unshuffled, the folds are consecutive runs of the sorted paths.
         assert partition(0, shuffle=False)[0] == {f"train{i}.png" for i in range(5)}
 
@@ -369,16 +371,17 @@ class TestFailuresAndStops:
 
 class TestRefusals:
     def test_fewer_than_two_folds(self, tmp_path: Path) -> None:
+        config = _config(tmp_path)
+        recorder = _Recorder()
         with pytest.raises(ValueError, match="n_folds must be >= 2"):
-            run_detection_cross_validation(
-                _config(tmp_path), n_folds=1, trainer_factory=_Recorder()
-            )
+            run_detection_cross_validation(config, n_folds=1, trainer_factory=recorder)
 
     def test_more_folds_than_train_images(self, tmp_path: Path) -> None:
+        config = _config(tmp_path)
         recorder = _Recorder()
         with pytest.raises(ValueError, match=r"cannot exceed the number of train"):
             run_detection_cross_validation(
-                _config(tmp_path), n_folds=_N_TRAIN + 1, trainer_factory=recorder
+                config, n_folds=_N_TRAIN + 1, trainer_factory=recorder
             )
         assert recorder.seen == []
 
@@ -399,9 +402,10 @@ class TestRefusals:
 
     def test_last_under_ultralytics_early_stopping(self, tmp_path: Path) -> None:
         config = _config(tmp_path, patience=5)
+        recorder = _Recorder()
         with using_lang("en"), pytest.raises(ValueError) as info:
             run_detection_cross_validation(
-                config, n_folds=2, select_on="last", trainer_factory=_Recorder()
+                config, n_folds=2, select_on="last", trainer_factory=recorder
             )
         assert str(info.value) == message(
             "en", "cv.detection_last_patience", patience=5
@@ -435,7 +439,8 @@ def test_two_folds_train_a_real_detector_end_to_end(tmp_path: Path) -> None:
     assert report.metric == "map50"
     assert report.aggregate["map50"]["n"] == 2
     for fold in report.folds:
-        assert fold.train_size == 2 and fold.val_size == 2
+        assert fold.train_size == 2
+        assert fold.val_size == 2
         assert fold.selected_epoch == 1
         assert fold.run_dir is not None
         run_json = json.loads((Path(fold.run_dir) / "run.json").read_text("utf-8"))
