@@ -184,8 +184,9 @@ visionforge reproduce evidencia.zip --seed 1 --output saida_repro
 
 O comando verifica o bundle (como `verify-bundle`), lê o `run.json` e a
 configuração direto do ZIP, sem extraí-lo, e treina pelo mesmo caminho de
-`visionforge run`. Funciona com um run único, com um conjunto de réplicas e com
-uma comparação pareada (seção abaixo); K-fold e sweep ainda não são suportados.
+`visionforge run`. Funciona com um run único, com um conjunto de réplicas, com
+uma comparação pareada e com um sweep (seções abaixo); K-fold ainda não é
+suportado.
 
 - **Tarefa própria:** o bundle de uma tarefa de `user_tasks/` (`custom:<chave>`)
   também é reproduzido, mas o bundle não carrega o código da tarefa. Coloque o
@@ -207,7 +208,8 @@ uma comparação pareada (seção abaixo); K-fold e sweep ainda não são suport
 
 - **Semente:** num run único, a semente registrada (ou `--seed`). Num conjunto
   de réplicas, `--seed` precisa ser uma das sementes do conjunto; sem ela, vale
-  a primeira semente que terminou.
+  a primeira semente que terminou. Num sweep, a semente da vencedora (ou
+  `--seed`).
 - **Dataset:** `--data` substitui o caminho registrado (na detecção, um arquivo
   vira `data_yaml` e uma pasta vira `base_dir`). Sem `--data`, o caminho
   registrado é usado se existir nesta máquina; um bundle público guarda só o
@@ -276,3 +278,39 @@ O que isso responde: **a diferença pareada se repete numa semente registrada?**
 O que não garante: que a significância ou a conclusão da comparação se repetem;
 uma semente não pode dizer isso. Com poucas sementes o intervalo é largo, e
 "dentro" diz pouco.
+
+### Sweep
+
+Um sweep registra um valor por configuração, todas na mesma semente, e nenhuma
+variação entre sementes. Por isso o comando **não dá veredito** para ele
+(ADR-267): retreina a configuração vencedora e relata a diferença.
+
+- **O que treina:** a tentativa vencedora (`best_index` do grupo), com os
+  `overrides` dela aplicados ao config registrado, na semente dela (a
+  `training.seed` do config, ou o override dela se o sweep variou a semente).
+  O run se chama como o sweep chamou a tentativa, mais `_repro` (por exemplo
+  `<nome>_lr0.003_repro`). `--seed` treina outra semente; aí não há valor
+  registrado para comparar (`recorded` e `delta` nulos). É um treino, contra T
+  do sweep original.
+- **O que compara:** as métricas pelas quais as tentativas foram ordenadas, no
+  mesmo split: as de validação num sweep `grid`, `random` ou `optuna`, e as
+  finais (teste) numa comparação de modelos de uma seed, que o Histórico grava
+  como sweep (`mode: models`). As métricas finais do retreino vêm em
+  `evaluation_metrics`, sem valor registrado: o grupo do sweep não guarda o
+  teste das tentativas.
+- **Sem veredito:** `verdict` é sempre `no_interval` e o código de saída é 0,
+  qualquer que seja o delta (1 só se o treino falhar). `no_verdict` diz por
+  quê: não há intervalo contra o qual julgar o delta, e o valor da vencedora é
+  o maior de T valores com ruído, o que tende a superestimá-lo (viés de
+  seleção; Cawley & Talbot 2010, Dodge et al. 2019).
+
+O JSON traz, além das chaves de um run único, `mode`, `ranked_by`,
+`metric_direction`, `trial_index`, `overrides`, `split`, `evaluation_metrics`,
+`question`, `no_verdict` e `not_guaranteed`.
+
+O que isso responde: **o valor registrado da vencedora se repete na semente
+dela?** O que não garante: que a ordem do sweep ou a escolha da vencedora se
+repetem. Para afirmar que uma configuração é melhor que outra, use uma
+comparação pareada com várias sementes, que tem veredito (seção acima). Um
+sweep de classificação (blocos `grid_search`, `random_search` e
+`model_comparison`) ainda sai com código 2.

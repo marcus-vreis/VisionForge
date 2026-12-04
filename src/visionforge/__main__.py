@@ -210,7 +210,8 @@ def _run_reproduce_command(
     """Re-train one seed of a verified bundle and print the comparison as JSON.
 
     A paired comparison re-trains every variant on that seed and is judged on
-    the paired differences (ADR-260). Exit 2 before any training when the
+    the paired differences (ADR-260); a sweep re-trains its winner and reports
+    the delta with no verdict (ADR-267). Exit 2 before any training when the
     bundle, its kind, the seed or the dataset cannot be reproduced; 1 when a
     training fails or a metric (a comparison: a difference) falls outside the
     recorded interval; 0 otherwise.
@@ -633,7 +634,8 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="N",
         help=(
             "seed to train (a replicate group: one of its seeds; a paired "
-            "comparison: one every variant finished; default: the first)"
+            "comparison: one every variant finished; default: the first; a "
+            "sweep: the winner's seed by default)"
         ),
     )
     reproduce_parser.add_argument(

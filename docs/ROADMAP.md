@@ -12,13 +12,14 @@ VisionForge is below `1.0.0`: the configuration schema and the HTTP API may stil
 - **Independent bundle reproduction:** `visionforge reproduce <bundle>` re-trains one seed of a verified experiment bundle (a single run or a replicate group) on a local copy of its dataset, and judges the result against the group's 95% prediction interval for one new seed (ADR-210).
 - **Reproduction of researcher-defined tasks:** `visionforge reproduce` also takes the single run or replicate group of a task from `user_tasks/`, with the same verdict; the task's code comes from the reproducer's own `user_tasks/`, since a bundle carries no code (ADR-259).
 - **Reproduction of a paired comparison:** `visionforge reproduce` re-trains every variant of a paired comparison on one seed they all finished and judges each pair's difference against the prediction interval of one paired difference, with a Bonferroni split over the pairs (ADR-260).
+- **Reproduction of a sweep:** `visionforge reproduce` re-trains the winner of a sweep on its seed and reports the delta of the metrics the trials were ranked by, with no verdict: a sweep records no spread between seeds to judge it by (ADR-267).
 - **Detection K-fold:** in the GUI (`POST /api/detection/cv`) and in `visionforge run` (`strategy.kind: cv`); the folds divide the train images, one YOLO tree per fold, with both backends (ADR-270). Anomaly has no K-fold by decision: its training split holds normal images only (ADR-269).
 
 `0.22.0` shipped everything that was listed here, and four items that were under "Planned next": the paired comparison in the GUI for the five task families, `ultralytics` as the optional `detection` extra, the guaranteed offline mode (`--offline`) and the Apple Silicon GPU (`mps`, experimental until it is validated on a real Mac). The full list is in the [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Planned next
 
-- **Reproduction of the other group kinds:** `visionforge reproduce` for K-fold and sweep bundles.
+- **Reproduction of a K-fold:** `visionforge reproduce` for K-fold bundles.
 
 ## Criteria for `1.0.0`
 
@@ -42,13 +43,14 @@ O VisionForge está abaixo da `1.0.0`: o schema de configuração e a API HTTP a
 - **Reprodução independente de bundle:** `visionforge reproduce <bundle>` retreina uma semente de um pacote de experimento verificado (uma execução ou um grupo de réplicas) numa cópia local do dataset e julga o resultado pelo intervalo de predição de 95% do grupo para uma semente nova (ADR-210).
 - **Reprodução de tarefas definidas pelo pesquisador:** `visionforge reproduce` também aceita a execução única ou o grupo de réplicas de uma tarefa de `user_tasks/`, com o mesmo veredito; o código da tarefa vem do `user_tasks/` de quem reproduz, porque o bundle não carrega código (ADR-259).
 - **Reprodução de comparação pareada:** `visionforge reproduce` retreina cada variante de uma comparação pareada numa semente que todas terminaram e julga a diferença de cada par pelo intervalo de predição de uma diferença pareada, com Bonferroni entre os pares (ADR-260).
+- **Reprodução de sweep:** `visionforge reproduce` retreina a vencedora de um sweep na semente dela e relata a diferença nas métricas pelas quais as tentativas foram ordenadas, sem veredito: um sweep não registra variação entre sementes para julgá-la (ADR-267).
 - **K-fold de detecção:** na GUI (`POST /api/detection/cv`) e em `visionforge run` (`strategy.kind: cv`); os folds dividem as imagens de treino, uma árvore YOLO por fold, com os dois backends (ADR-270). Anomalia não tem K-fold, por decisão: o treino dela só tem imagens normais (ADR-269).
 
 A `0.22.0` levou tudo o que estava listado aqui e quatro itens que estavam em "Próximos passos": a comparação pareada na GUI nas cinco famílias de tarefa, o `ultralytics` como extra opcional `detection`, o modo offline garantido (`--offline`) e a GPU Apple Silicon (`mps`, experimental até ser validada num Mac de verdade). A lista completa está no [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Próximos passos
 
-- **Reprodução dos outros tipos de grupo:** `visionforge reproduce` para bundles de K-fold e sweep.
+- **Reprodução de K-fold:** `visionforge reproduce` para bundles de K-fold.
 
 ## Critérios para a `1.0.0`
 

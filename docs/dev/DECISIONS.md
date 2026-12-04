@@ -8411,6 +8411,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Amended 2026-12-04 (ADR-266):** the report gains `user_code`, the hash of the researcher's own code compared with the record's. It is information only: the verdict and the exit code do not depend on it.
 
+**Amended 2026-12-04 (ADR-267):** a sweep bundle is no longer refused: its winner is re-trained on its seed and the delta of the ranked metrics is reported without a verdict (`no_interval`, exit 0). K-fold bundles still exit 2.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18
@@ -9917,6 +9919,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 **Amended 2026-12-04 (ADR-266):** run.json now records a hash of the task file and of the `user_models/` file, and `reproduce` reports whether the local files hash alike. The "Known limits" line about no recorded hash and the warning that the sameness "is not checked" no longer hold; a different file is still not an error and does not change the verdict.
 
+**Amended 2026-12-04 (ADR-267):** a sweep bundle is reproduced too (its winner, without a verdict). K-fold bundles still exit 2.
+
 ## ADR-260 — `visionforge reproduce` judges a paired comparison by the prediction interval of one paired difference
 
 **Date:** 2026-12-02
@@ -10087,6 +10091,38 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Hash every file of `user_tasks/` and `user_models/`.* It would flag an unrelated task edited in the same folder; the run used one file.
 - *Record the git revision of the working folder.* The folder need not be a repository, and a revision does not say which file the run imported.
 - *Bump `schema_version`.* Nothing in the config changes and an older reader loses nothing; a bump would reject records for no reason.
+
+**Amended 2026-12-04 (ADR-267):** `reproduce` now accepts a sweep, so its `user_code` is compared as a single run's is; the "Known limits" line still holds for K-fold.
+
+## ADR-267 — `visionforge reproduce` re-trains a sweep's winner and reports the delta without a verdict
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Extends:** ADR-210 (`visionforge reproduce`), ADR-260 (paired comparison), ADR-045/052 (sweep), ADR-124 (sweep as a History group), ADR-262 (single-seed model comparison recorded as a sweep), ADR-131 (ranking on validation)
+
+**Context:** ADR-210, ADR-259 and ADR-260 refused a sweep bundle with exit 2. What such a bundle holds is the group's run.json (`run_groups._copy_sweep_group`): the validated base config, `mode`, `metric`, `metric_direction`, `best_index` (a `trial_index`) and the children in ranking order, best first, each with `trial_index`, `overrides`, `status` and `metrics`. Those metrics are the validation numbers the trial was ranked by (ADR-131); a single-seed model comparison, which History records as a sweep with `mode: models`, ranks by the final ones (ADR-262). Every trial trains on the base config's `training.seed` unless the space varies it (ADR-045, amendment). The record therefore has one value per configuration and no spread between seeds; the children keep no test metrics (`_child` drops `evaluation_metrics`), and neither `search_space` nor the sampler's seed is in the group. The project owner chose, among three candidate rules for sweeps (decision D-012), to re-train the winner and report its delta without a verdict (option S-A).
+
+**Decision:**
+
+- `bundle_kind` accepts `sweep`. The winner is the finished child whose `trial_index` is the group's `best_index`; a group without `best_index` takes the first finished child. No finished trial exits 2; a `best_index` that names no finished trial exits 2 with "the bundle is inconsistent".
+- The winner trains once: the recorded config with the winner's `overrides` applied by dot-path (`_set_nested`, the rule `core.sweep` applies), named `trial_name(<name>, overrides)` plus `_repro` (the name the sweep gave the trial, plus the suffix), on the winner's own seed: the config's `training.seed`, or the trial's override of it. `--seed N` trains another seed; nothing is recorded for that seed, so `recorded` and `delta` are null, as for a single run re-trained with `--seed` (ADR-210, amendment of 2026-11-18). Dataset and outputs are handled as in every reproduction. An override path the config does not have exits 2 naming the trial.
+- The compared metrics are the ones the trials were ranked by, on the same split: the new run's validation metrics (`RunResult.selection_metrics`) for `grid`, `random` and `optuna`, its final metrics for `mode: models`. Each row carries `recorded` (the winner's value), `reproduced` and `delta`; `ci95`, `pi95` and `inside` are null. A model comparison whose new run has no test split exits 2, as a replicate group's does. The new run's final metrics are reported as `evaluation_metrics`, with nothing recorded to compare them with.
+- No verdict: `verdict` is always `no_interval` and the exit code is 0 whatever the delta; 1 only when the training fails. Besides the keys of a single run's report, the JSON carries `mode`, `ranked_by`, `metric_direction`, `trial_index`, `overrides`, `split`, `evaluation_metrics`, `question`, `no_verdict` (why there is none) and `not_guaranteed`.
+- No change to run.json or to the bundle. A classification sweep (the blocks `grid_search`, `random_search` and `model_comparison`, whose group `_search_utils.write_sweep_group` writes) is still refused by `task_of`, as every classification block other than a plain training is (ADR-210).
+
+**Reason:** a verdict needs a tolerance, and a sweep bundle holds none: one value per configuration, all on one seed, so nothing in the record measures how far another training of the winner may land. Producing that spread at reproduction time (S-B: r new seeds of the winner; S-C: winner and runner-up on at least six paired new seeds) makes the reproduction a new experiment, at r/T or 12/T of the sweep's cost. The recorded winner is also not a typical training of its configuration: it is the best of T noisy values, and optimizing a selection criterion over a finite set over-fits the selection and biases evaluations made on the same data [Cawley & Talbot 2010]; the expected best value depends on the search budget [Dodge et al. 2019]. With T equivalent configurations and normal noise of known spread, the maximum exceeds its own 97.5% quantile with probability `1 − 0.975^T` (0.119 for T = 5, 0.397 for T = 20; arithmetic, not a measurement), so a verdict like S-B's would often say "outside" with nothing broken. The claim "configuration X beats Y" is the one a replicated comparison makes (ADR-061), and ADR-260 reproduces it with a verdict; the output points there.
+
+**Consequences:** a published sweep can be checked with one training, against T for the original. The report answers "does the winner's recorded value repeat on its recorded seed?" and leaves the size of the delta to the reader; in a deterministic environment it is about 0, and on a GPU two operations are not deterministic (`docs/REPRODUCIBILITY.md`). It does not say that the ranking or the choice of the winner would repeat, and `no_verdict` and `not_guaranteed` say so in the output.
+
+**Known limits:** the winner's test score is reported but not compared: the group does not keep it. Keeping `evaluation_metrics` in a sweep's children would be an additive change of run.json, left to the backlog. A sweep that varied `training.seed` is reproduced on the winner's seed only. A classification sweep exits 2.
+
+**Verified:** `tests/core/test_reproduce_sweep.py` (19 tests): `bundle_kind`; the winner by `best_index` and not by position, the first finished child without it, no finished trial and a `best_index` naming a failed or absent trial refused; the overrides applied (and the recorded config left untouched), a bad path and non-mapping overrides refused naming the trial; the plan's name `swp_lr0.003_repro`, seed, outputs, a seed overridden by the winner, `--seed` with no recorded value; a classification `grid_search` still refused; on a real `write_run_group` sweep, the report's key set, the validation delta, null intervals, `evaluation_metrics`, `no_interval` and exit 0 also for a delta of −3.81; a `mode: models` group compared on the final metrics and refused without a test split; a failed training. `tests/test_cli_reproduce.py`: exit 0 and `no_interval` for a delta of 0 and of −0.73; end to end on CPU, a two-point grid over `training.learning_rate` of a 1-epoch regression run with `visionforge run`, bundled and reproduced: exit 0, the winner's `trial_index` and `overrides`, the run under `--output` as `swp_lr<value>_repro`, a delta of 0 for every validation metric, the original children's run.json unchanged. *Not verified:* a GPU, a random or Optuna sweep and a model comparison end to end, a researcher-defined task's sweep.
+
+**Alternatives considered:**
+
+- *S-B: re-train the winner on r new seeds and judge the recorded value against their prediction interval.* Costs r/T, and "outside" would mostly measure the selection optimism above, which the output would then have to explain as not a failed reproduction.
+- *S-C: re-train the winner and the runner-up on r ≥ 6 paired new seeds and run the project's paired test.* Costs at least 12/T, and the two finalists of a sweep are usually close, so "inconclusive" would be the typical answer; the replicated comparison already makes that claim.
+- *Re-run the whole sweep.* `search_space` and the sampler's seed are not in the group, and Optuna picks each trial from the previous results; only a grid could be redone faithfully, at the cost of the whole sweep and with an arbitrary threshold on rank agreement.
 
 ## ADR-269 — Anomaly detection has no K-fold: a fold of normal images measures nothing
 
