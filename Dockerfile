@@ -103,7 +103,10 @@ ENV PATH="/opt/venv/bin:${PATH}" \
 
 COPY src/ ./src/
 COPY --from=web /src/visionforge/gui/static ./src/visionforge/gui/static
-RUN uv pip install --no-cache ".[${EXTRAS}]"
+# opentelemetry-api 1.46.0 takes get_logger's arguments by keyword only, and
+# fastapi 0.165.1 passes them by position: every request answers 500. Lift the
+# cap once a fastapi release calls it the new way (uv.lock has 1.45.2).
+RUN uv pip install --no-cache ".[${EXTRAS}]" "opentelemetry-api<1.46"
 
 # Runs land in a mounted volume, so the container writes nothing that matters
 # to its own filesystem — and not as root, so files created in the mount stay
