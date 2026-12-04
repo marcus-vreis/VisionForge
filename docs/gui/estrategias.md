@@ -113,3 +113,5 @@ visionforge run replicas.yaml
 
 Os outros formatos (`replicated_comparison`, `sweep`, `cv`, `model_comparison`)
 e as tarefas que cada um aceita estão em [`../QUICKSTART.md`](../QUICKSTART.md), seção 5.
+
+A comparação de modelos de uma seed (`model_comparison`) só troca `model.name` a cada tentativa. Se a config base tiver `model.custom_model` ou `model.timm_model`, esses campos valem no lugar do nome e todas as tentativas treinariam o mesmo modelo; por isso o pedido é recusado antes de treinar (422 na API, código de saída 2 na CLI). Tire o campo da config base, ou compare com a comparação replicada, com uma variante por modelo (ADR-265).

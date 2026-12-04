@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any, Literal
 
 import pytest
+import torch.nn as nn
 from pydantic import BaseModel, Field, model_validator
 
 from visionforge.core.comparison import run_model_comparison, validate_model_names
 from visionforge.core.task_runner import RunResult
+from visionforge.models.registry import clear_registry, register_model
+from visionforge.models.regression_factory import RegressionModelFactory
+from visionforge.utils.messages import tr
+from visionforge.utils.regression_config import RegressionModelConfig
 
 
 class _FakeConfig:
@@ -156,3 +162,70 @@ class TestRunModelComparisonRefusesInvalidNames:
         trials = run_model_comparison(runner, _STRICT_BASE, ["a", "b"], "r2")
         assert runner.seen == ["a", "b"]
         assert [t.model_arch for t in trials] == ["b", "a"]
+
+
+class _RegressionModelOnly(BaseModel):
+    """The slice of a regression config that decides which model a trial builds."""
+
+    model: RegressionModelConfig = RegressionModelConfig()
+
+
+class _BuildingRunner(_FakeRunner):
+    """A runner whose trials build their model as the regression task does."""
+
+    config_type = _RegressionModelOnly  # type: ignore[assignment]
+
+    def run(self, cfg: Any) -> RunResult:
+        RegressionModelFactory.create(cfg.model)
+        return super().run(cfg.model_dump())
+
+
+@pytest.fixture
+def probe_builds() -> Iterator[list[int]]:
+    """Register a custom model that records each build; clean the registry after."""
+    builds: list[int] = []
+
+    @register_model("probe_net")
+    def _build(num_outputs: int) -> nn.Module:
+        builds.append(num_outputs)
+        return nn.Linear(2, num_outputs)
+
+    yield builds
+    clear_registry()
+
+
+class TestComparisonRefusesAFixedModelSource:
+    """`model.custom_model` / `model.timm_model` win over `model.name` (ADR-265)."""
+
+    @pytest.mark.parametrize("field", ["custom_model", "timm_model"])
+    def test_names_the_field_and_what_to_do(self, field: str) -> None:
+        base = {**_STRICT_BASE, "model": {"name": "a", field: "mine"}}
+        with pytest.raises(ValueError) as exc_info:
+            validate_model_names(_TaskConfig, base, ["a", "b"])
+        # The catalog text of the request's language, which names the field.
+        assert str(exc_info.value) == tr(
+            "compare.model_source_fixed", field=f"model.{field}"
+        )
+        assert f"model.{field}" in str(exc_info.value)
+
+    @pytest.mark.parametrize("blank", ["", "   ", None])
+    @pytest.mark.parametrize("field", ["custom_model", "timm_model"])
+    def test_a_blank_source_means_not_set(self, field: str, blank: str | None) -> None:
+        base = {**_STRICT_BASE, "model": {"name": "a", field: blank}}
+        validate_model_names(_TaskConfig, base, ["a", "b"])
+
+    def test_the_source_is_reported_before_the_names(self) -> None:
+        base = {**_STRICT_BASE, "model": {"name": "a", "timm_model": "x"}}
+        with pytest.raises(ValueError, match=r"model\.timm_model"):
+            validate_model_names(_TaskConfig, base, ["a", "nope"])
+
+    def test_without_the_fix_every_trial_would_build_one_model(
+        self, probe_builds: list[int]
+    ) -> None:
+        base = {"model": {"name": "resnet18", "custom_model": "probe_net"}}
+        runner = _BuildingRunner({"resnet18": 0.1, "resnet50": 0.2})
+        with pytest.raises(ValueError, match=r"model\.custom_model"):
+            run_model_comparison(runner, base, ["resnet18", "resnet50"], "r2")
+        # Nothing trained and no model was built: the comparison was refused.
+        assert runner.seen == []
+        assert probe_builds == []

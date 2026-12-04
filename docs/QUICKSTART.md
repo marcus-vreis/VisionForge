@@ -190,6 +190,10 @@ one model is better: for that, use `replicated_comparison` with a `model.name`
 variant per architecture. Every name in `model_names` is checked
 against the task's architectures before the first one trains; an unknown
 name exits with status 2 and lists every name the task does not accept.
+A base config with `model.custom_model` or `model.timm_model` is refused the same
+way (status 2, nothing trains): those fields replace `model.name`, so every
+architecture would train the same model. Remove the field, or use
+`replicated_comparison` with one variant per model.
 
 ```yaml
 strategy:

@@ -57,10 +57,37 @@ def _reason(error: Any) -> str:
     return str(error["msg"])
 
 
+# Fields of ``model`` that build the model in place of ``model.name`` (ADR-048,
+# ADR-051): with one set, every trial that only swaps the name builds the same model.
+_MODEL_SOURCE_FIELDS = ("custom_model", "timm_model")
+
+
+def _fixed_model_source(base_config_dict: dict[str, Any]) -> str | None:
+    """The dotted name of the field that fixes the model, or ``None``.
+
+    A blank text counts as unset, as the task config reads it.
+    """
+    model = base_config_dict.get("model")
+    if not isinstance(model, dict):
+        return None
+    for key in _MODEL_SOURCE_FIELDS:
+        value = model.get(key)
+        if value is None or (isinstance(value, str) and not value.strip()):
+            continue
+        return f"model.{key}"
+    return None
+
+
 def validate_model_names(
     config_type: Any, base_config_dict: dict[str, Any], model_names: list[str]
 ) -> None:
-    """Refuse the architectures the task config rejects before any of them trains.
+    """Refuse a comparison that would not train the architectures it names.
+
+    First, a base config whose ``model.custom_model`` or ``model.timm_model`` is
+    set: the model factory builds that source and ignores ``model.name``, so each
+    trial would train the same model under a different name (ADR-265).
+
+    Then the architectures the task config rejects, before any of them trains.
 
     Each name is checked as its trial would check it: the base config with
     ``model.name`` overridden, validated by the task's own config class. Only
@@ -68,9 +95,13 @@ def validate_model_names(
     not blamed on the names.
 
     Raises:
-        ValueError: naming every rejected architecture, and the task config's
+        ValueError: naming the field that fixes the model and what to do about
+            it; or naming every rejected architecture, and the task config's
             reason for the first one.
     """
+    fixed = _fixed_model_source(base_config_dict)
+    if fixed is not None:
+        raise ValueError(tr("compare.model_source_fixed", field=fixed))
     reasons: dict[str, str] = {}
     for arch in dict.fromkeys(model_names):
         try:
