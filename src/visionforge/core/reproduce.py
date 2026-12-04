@@ -42,6 +42,14 @@ one new difference with a Bonferroni split over the ``m = V(V-1)/2`` pairs. It
 answers "does the paired difference repeat on one seed?"; it does not say that
 the comparison's significance or conclusion would repeat. Each variant is also
 judged against its own aggregates as a replicate seed is, for information.
+
+A sweep (or a single-seed model comparison, which History records as a sweep)
+is reproduced by re-training its winner: the recorded config with the winning
+trial's ``overrides``, on the winner's own seed. The report gives the delta of
+each metric the trial was ranked by and no verdict (ADR-267): a sweep records
+one value per configuration and no spread between seeds, so there is nothing
+to judge the delta against, and the winner's value is the best of several
+noisy ones, which overstates it.
 """
 
 from __future__ import annotations
@@ -74,14 +82,35 @@ from visionforge.core.replicates import (
 )
 from visionforge.core.run_groups import _writes_bare_names
 from visionforge.core.significance import infer_direction
+from visionforge.core.trial_name import trial_name
 from visionforge.core.user_code import USER_CODE_KEY, compare_user_code, log_user_code
 from visionforge.utils.environment import capture_environment
 
 if TYPE_CHECKING:
     from visionforge.core.task_runner import RunResult, TaskRunner
 
-Kind = Literal["single", "replicates", "replicated_comparison"]
+Kind = Literal["single", "replicates", "replicated_comparison", "sweep"]
 COMPARISON: Kind = "replicated_comparison"
+SWEEP: Kind = "sweep"
+# The sweep mode a single-seed model comparison is recorded under (ADR-262):
+# its trials are ranked by the final (test) metrics, not the validation ones.
+MODELS_MODE = "models"
+# What a sweep's reproduction answers, why it has no verdict, and what it
+# does not say; printed in its report (ADR-267).
+SWEEP_QUESTION = (
+    "Does the winning configuration's recorded value repeat when it is "
+    "re-trained on its recorded seed?"
+)
+SWEEP_NO_VERDICT = (
+    "No verdict: a sweep records one value per configuration and no spread "
+    "between seeds, so there is no interval to judge the delta by; and the "
+    "winner's value is the best of several noisy ones, which overstates it "
+    "(selection bias). The delta is reported as it is."
+)
+SWEEP_LIMIT = (
+    "It does not say that the ranking or the choice of the winner would "
+    "repeat; a replicated comparison of the finalists is the check for that."
+)
 # What the paired verdict answers and what it does not; printed in its report.
 PAIRED_QUESTION = (
     "Does the paired difference between two variants repeat when both are "
@@ -145,10 +174,12 @@ class ReproductionPlan:
     seed: int
     task: str
     record: dict[str, Any]
-    # The seed's own entry in a replicate group (None for a single run).
+    # The seed's own entry in a replicate group, the winning trial's in a
+    # sweep (None for a single run).
     child: dict[str, Any] | None
-    # The config the new run trains: recorded one, new seed, name, data, outputs.
-    # For a paired comparison, the base config; the variants train their own.
+    # The config the new run trains: recorded one (a sweep's with the winner's
+    # overrides), new seed, name, data, outputs. For a paired comparison, the
+    # base config; the variants train their own.
     config: dict[str, Any]
     # False when the bundle's recorded scores belong to another seed (a single
     # run re-trained with --seed) or to a replicate that did not finish: then
@@ -220,10 +251,10 @@ def read_bundle_record(bundle_path: Path | str) -> BundleRecord:
 
 
 def bundle_kind(record: Mapping[str, Any]) -> Kind:
-    """``single``, ``replicates`` or ``replicated_comparison``, from the record.
+    """``single``, ``replicates``, ``replicated_comparison`` or ``sweep``.
 
     Raises:
-        ReproduceError: for any other group kind (K-fold, sweep).
+        ReproduceError: for any other group kind (K-fold).
     """
     block = record.get("block")
     group = record.get("group")
@@ -237,9 +268,11 @@ def bundle_kind(record: Mapping[str, Any]) -> Kind:
         return "replicates"
     if kind == COMPARISON and isinstance(group, dict):
         return COMPARISON
+    if kind == SWEEP and isinstance(group, dict):
+        return SWEEP
     raise ReproduceError(
-        f"reproducing a '{kind}' bundle is not supported yet; "
-        "supported: a single run, a replicates group and a paired comparison"
+        f"reproducing a '{kind}' bundle is not supported yet; supported: a "
+        "single run, a replicates group, a paired comparison and a sweep"
     )
 
 
@@ -299,16 +332,24 @@ def pick_seed(
     replicate group trains ``requested`` when it is one of the group's seeds,
     else the first seed that finished (the first child when none did). A
     paired comparison trains a seed every variant finished: ``requested``, or
-    the first such seed of the group; it has no single entry to return.
+    the first such seed of the group; it has no single entry to return. A
+    sweep trains its winner on ``requested`` or the winner's own seed (the
+    recorded ``training.seed``, or the trial's override of it) and returns the
+    winner's entry.
 
     Raises:
         ReproduceError: the seed is not one of the group's, a comparison's
-            variants did not all finish it, or none is recorded.
+            variants did not all finish it, none is recorded, or a sweep
+            has no winner to train.
     """
     if kind == "single":
         return _single_seed(config, requested)
     if kind == COMPARISON:
         return _comparison_seed(record["group"], requested), None
+    if kind == SWEEP:
+        winner = sweep_winner(record["group"])
+        seed, _ = _single_seed(sweep_trial_config(config, winner), requested)
+        return seed, winner
     return _group_seed(record["group"], requested)
 
 
@@ -407,6 +448,60 @@ def _comparison_seed(group: Mapping[str, Any], requested: int | None) -> int:
     return usable[0]
 
 
+def sweep_winner(group: Mapping[str, Any]) -> dict[str, Any]:
+    """The recorded winner of a sweep: its entry among the group's children.
+
+    The group names the winner by ``best_index``, a ``trial_index``; a record
+    without one falls back to the first finished child, since the children
+    are stored in ranking order, best first (``run_groups``).
+
+    Raises:
+        ReproduceError: no trial finished, or ``best_index`` names no
+            finished trial of the group.
+    """
+    finished = [
+        c
+        for c in group.get("children") or []
+        if isinstance(c, dict) and c.get("status") == _SUCCESS
+    ]
+    if not finished:
+        raise ReproduceError(
+            "the sweep records no finished trial; nothing to reproduce"
+        )
+    best = group.get("best_index")
+    if best is None:
+        return finished[0]
+    winner = next((c for c in finished if c.get("trial_index") == best), None)
+    if winner is None:
+        raise ReproduceError(
+            f"the bundle is inconsistent: the sweep's best_index {best} names "
+            "no finished trial"
+        )
+    return winner
+
+
+def sweep_trial_config(
+    config: Mapping[str, Any], trial: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The recorded config with one trial's ``overrides`` applied, as the sweep did.
+
+    Raises:
+        ReproduceError: the overrides are not a mapping or name a path the
+            recorded config does not have.
+    """
+    overrides = trial.get("overrides") or {}
+    index = trial.get("trial_index")
+    if not isinstance(overrides, Mapping):
+        raise ReproduceError(f"trial {index} records overrides that are not a mapping")
+    trial_config = copy.deepcopy(dict(config))
+    for path, value in overrides.items():
+        try:
+            _set_nested(trial_config, str(path), value)
+        except ValueError as exc:
+            raise ReproduceError(f"trial {index}: {exc}") from exc
+    return trial_config
+
+
 def dataset_section(
     config: Mapping[str, Any], task: str, data: Path | None
 ) -> dict[str, Any]:
@@ -495,12 +590,19 @@ def plan_reproduction(
     task = task_of(bundle.record, bundle.config)
     chosen, child = pick_seed(kind, bundle.record, bundle.config, seed)
     base = str(bundle.config.get("name") or bundle.record.get("experiment") or "run")
-    name = base if kind == "single" else f"{base}_s{chosen}"
+    trained = bundle.config
+    if kind == SWEEP:
+        assert child is not None  # pick_seed returns the winner or raises
+        trained = sweep_trial_config(bundle.config, child)
+        # The name the sweep gave the trial (``core.trial_name``), plus the suffix.
+        name = trial_name(base, dict(child.get("overrides") or {}))
+    else:
+        name = base if kind == "single" else f"{base}_s{chosen}"
     config = reproduction_config(
-        bundle.config,
+        trained,
         name=f"{name}{REPRO_SUFFIX}",
         seed=chosen,
-        data=dataset_section(bundle.config, task, data),
+        data=dataset_section(trained, task, data),
         output=output,
     )
     variants: tuple[VariantPlan, ...] = ()
@@ -517,9 +619,7 @@ def plan_reproduction(
         record=bundle.record,
         child=child,
         config=config,
-        recorded_is_this_seed=_recorded_is_this_seed(
-            kind, bundle.config, chosen, child
-        ),
+        recorded_is_this_seed=_recorded_is_this_seed(kind, trained, chosen, child),
         variants=variants,
     )
 
@@ -577,8 +677,12 @@ def _variant_plans(
 def _recorded_is_this_seed(
     kind: Kind, config: Mapping[str, Any], seed: int, child: Mapping[str, Any] | None
 ) -> bool:
-    """Whether the bundle's recorded scores come from ``seed``'s finished run."""
-    if kind == "single":
+    """Whether the bundle's recorded scores come from ``seed``'s finished run.
+
+    ``config`` is the config that trained the record: a sweep's is the winning
+    trial's, whose own seed may be an override.
+    """
+    if kind in ("single", SWEEP):
         return _section(config, "training").get("seed") == seed
     if kind == COMPARISON:
         return True  # the seed was picked among those every variant finished
@@ -595,15 +699,16 @@ def _finite(value: Any) -> float | None:
 def recorded_value(plan: ReproductionPlan, name: str, split: Split) -> float | None:
     """What the bundle recorded for metric ``name`` of the reproduced seed.
 
-    A replicate group's children carry the runner's own metric names. A single
-    run's run.json writes the test score as ``test_<name>`` (the bare name for
-    detection and custom tasks, ``core.run_groups``) and a validation score as
-    ``val_<name>``, or the bare name in older records. None when the recorded
-    scores belong to another seed or to an unfinished replicate.
+    A replicate group's and a sweep's children carry the runner's own metric
+    names. A single run's run.json writes the test score as ``test_<name>``
+    (the bare name for detection and custom tasks, ``core.run_groups``) and a
+    validation score as ``val_<name>``, or the bare name in older records. None
+    when the recorded scores belong to another seed or to an unfinished
+    replicate.
     """
     if not plan.recorded_is_this_seed:
         return None
-    if plan.kind == "replicates":
+    if plan.kind in ("replicates", SWEEP):
         child = plan.child or {}
         if child.get("status") != _SUCCESS:
             return None
@@ -997,6 +1102,8 @@ def run_reproduction(
     """
     if plan.kind == COMPARISON:
         return _run_comparison(plan, runner_for)
+    if plan.kind == SWEEP:
+        return _run_sweep_winner(plan, runner_for)
     runner = runner_for(plan.task)
     cfg = runner.config_type.model_validate(plan.config)
     _warn_own_model(plan.config)
@@ -1122,6 +1229,75 @@ def _run_comparison(
     }
 
 
+def _run_sweep_winner(
+    plan: ReproductionPlan, runner_for: Callable[[str], TaskRunner]
+) -> dict[str, Any]:
+    """Train a sweep's winner and report each ranked metric's delta, with no verdict.
+
+    A sweep's trials were ranked by their validation metrics (ADR-131), so the
+    new run's validation metrics are compared; a single-seed model comparison
+    (``mode: models``, ADR-262) ranked by the final ones, so those are. The
+    new run's final metrics are reported beside the rows either way: the
+    group keeps no test value of a sweep's trials to compare them with.
+
+    Raises:
+        ValueError: the config does not validate for its task (nothing
+            trained), or a model comparison's run had no test split while the
+            record holds test scores (``ReproduceError``).
+        RuntimeError: the training failed.
+    """
+    runner = runner_for(plan.task)
+    cfg = runner.config_type.model_validate(plan.config)
+    _warn_own_model(plan.config)
+    result = _train(runner, cfg)
+    group: Mapping[str, Any] = plan.record["group"]
+    winner = plan.child or {}
+    recorded_metrics: Mapping[str, Any] = winner.get("metrics") or {}
+    evaluation = {k: _finite(v) for k, v in runner.metrics(result).items()}
+    split: Split = "validation"
+    reproduced = {k: _finite(v) for k, v in result.selection_metrics.items()}
+    if group.get("mode") == MODELS_MODE:
+        split = "test"
+        reproduced = evaluation
+        if not reproduced and recorded_metrics:
+            raise ReproduceError(
+                "the reproduced run has no test split, but the model comparison "
+                "ranked its trials by test scores; pass --data with the "
+                "dataset's test split"
+            )
+    if not plan.recorded_is_this_seed:
+        logger.warning(
+            "Seed {} is not the winner's recorded seed: no recorded value or "
+            "delta is reported",
+            plan.seed,
+        )
+    names = list(dict.fromkeys([*reproduced, *map(str, recorded_metrics)]))
+    recorded = {name: recorded_value(plan, name, split) for name in names}
+    rows = compare_metrics(names, recorded, reproduced, {}, {})
+    current = _current_record(result.run_dir)
+    return {
+        "bundle": str(plan.bundle),
+        "kind": plan.kind,
+        "seed": plan.seed,
+        "run_dir": str(result.run_dir) if result.run_dir is not None else None,
+        "environment_diff": environment_diff(plan.record, current),
+        "user_code": user_code_report(plan.record, [current]),
+        "mode": group.get("mode"),
+        "ranked_by": group.get("metric"),
+        "metric_direction": group.get("metric_direction"),
+        "trial_index": winner.get("trial_index"),
+        "overrides": winner.get("overrides") or {},
+        "split": split,
+        "metrics": rows,
+        "evaluation_metrics": evaluation,
+        "question": SWEEP_QUESTION,
+        "no_verdict": SWEEP_NO_VERDICT,
+        "not_guaranteed": SWEEP_LIMIT,
+        # Never judged: the delta is reported as it is (ADR-267).
+        "verdict": "no_interval",
+    }
+
+
 def exit_code(verdict: str) -> int:
     """1 when a metric left its 95% prediction interval, else 0."""
     return 1 if verdict == "outside_interval" else 0
@@ -1129,8 +1305,13 @@ def exit_code(verdict: str) -> int:
 
 __all__ = [
     "COMPARISON",
+    "MODELS_MODE",
     "PAIRED_LIMIT",
     "PAIRED_QUESTION",
+    "SWEEP",
+    "SWEEP_LIMIT",
+    "SWEEP_NO_VERDICT",
+    "SWEEP_QUESTION",
     "BundleRecord",
     "PairedInterval",
     "ReproduceError",
@@ -1154,6 +1335,8 @@ __all__ = [
     "recorded_value",
     "reproduction_config",
     "run_reproduction",
+    "sweep_trial_config",
+    "sweep_winner",
     "task_of",
     "variant_children",
 ]

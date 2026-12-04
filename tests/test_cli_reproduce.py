@@ -203,7 +203,7 @@ def test_a_missing_bundle_exits_2(
     _assert_exit_2(capsys, code, "none.zip")
 
 
-@pytest.mark.parametrize("kind", ["kfold", "sweep"])
+@pytest.mark.parametrize("kind", ["kfold"])
 def test_an_unsupported_kind_exits_2_naming_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -508,6 +508,144 @@ def test_a_paired_comparison_reproduces_on_cpu_end_to_end(
         # Same code, seed and CPU: the retrained difference is the recorded one.
         assert row["delta"] == pytest.approx(0.0, abs=1e-6)
     assert report["environment_diff"]["torch"]["same"] is True
+
+
+class ValidationRunner(FakeRunner):
+    """A ``FakeRunner`` that also reports its value on the validation split."""
+
+    def run(self, cfg: Any) -> RunResult:
+        result = super().run(cfg)
+        result.selection_metrics = {R2: self.value}
+        return result
+
+
+def _sweep_record(tmp_path: Path) -> dict[str, Any]:
+    """Two grid trials, best first; the winner (trial 1) recorded r2 = 0.83."""
+    config = _config(tmp_path)
+    # A sweep records its validated config, where every swept path exists.
+    config["training"]["learning_rate"] = 0.01
+    return {
+        "config": config,
+        "metrics": {"total_epochs": 2},
+        "block": "sweep",
+        "group": {
+            "kind": "sweep",
+            "mode": "grid",
+            "metric": R2,
+            "metric_direction": "higher",
+            "best_index": 1,
+            "children": [
+                {
+                    "trial_index": 1,
+                    "status": "success",
+                    "overrides": {"training.learning_rate": 0.001},
+                    "metrics": {R2: 0.83},
+                },
+                {
+                    "trial_index": 0,
+                    "status": "success",
+                    "overrides": {"training.learning_rate": 0.01},
+                    "metrics": {R2: 0.70},
+                },
+            ],
+        },
+    }
+
+
+@pytest.mark.parametrize("value", [0.83, 0.10])
+def test_a_sweep_reports_the_winners_delta_and_always_exits_0(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    value: float,
+) -> None:
+    runner = ValidationRunner(value)
+    monkeypatch.setattr(cli, "runner_for", lambda task: runner)
+    bundle = _record_bundle(tmp_path, _sweep_record(tmp_path))
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert (report["kind"], report["seed"], report["trial_index"]) == ("sweep", 3, 1)
+    assert report["verdict"] == "no_interval"
+    assert report["no_verdict"].startswith("No verdict")
+    (row,) = report["metrics"]
+    assert row["recorded"] == pytest.approx(0.83)
+    assert row["delta"] == pytest.approx(value - 0.83)
+    assert row["inside"] is None
+
+
+def test_a_sweep_reproduces_its_winner_on_cpu_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A two-point grid of a 1-epoch regression, bundled, its winner re-trained."""
+    from visionforge.utils.selftest_data import build_regression_dataset
+
+    base = build_regression_dataset(tmp_path / "dataset", rows=8)
+    config = _config(tmp_path, name="swp")
+    config["data"].update(
+        {
+            "base_dir": str(base),
+            "num_workers": 0,
+            "pin_memory": False,
+            "transforms": {"image_size": 32},
+        }
+    )
+    config["output"] = {
+        key: str(tmp_path / "original" / key.removesuffix("_dir"))
+        for key in ("models_dir", "graphics_dir", "logs_dir", "reports_dir")
+    }
+    strategy = {
+        "kind": "sweep",
+        "mode": "grid",
+        "search_space": {"training.learning_rate": [0.01, 0.0001]},
+    }
+    envelope = tmp_path / "run.yaml"
+    envelope.write_text(
+        yaml.safe_dump({"strategy": strategy, "config": config}), encoding="utf-8"
+    )
+    assert _invoke(monkeypatch, ["run", str(envelope)]) == 0
+    (group_dir,) = (tmp_path / "original" / "models" / "swp_sweep").iterdir()
+    group = json.loads((group_dir / "run.json").read_text(encoding="utf-8"))["group"]
+    winner = next(
+        c for c in group["children"] if c["trial_index"] == group["best_index"]
+    )
+    originals = {
+        Path(c["run_dir"]): (Path(c["run_dir"]) / "run.json").read_bytes()
+        for c in group["children"]
+    }
+    bundle = export_experiment_bundle(group_dir, tmp_path / "swp.zip")
+    capsys.readouterr()
+
+    out = tmp_path / "repro"
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), "--output", str(out)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0, report
+    assert (report["kind"], report["seed"], report["split"]) == (
+        "sweep",
+        3,
+        "validation",
+    )
+    assert report["verdict"] == "no_interval"
+    assert report["trial_index"] == winner["trial_index"]
+    assert report["overrides"] == winner["overrides"]
+    lr = winner["overrides"]["training.learning_rate"]
+    run_dir = Path(report["run_dir"])
+    assert run_dir.is_relative_to(out / "models" / f"swp_lr{lr:g}_repro")
+    assert (run_dir / "run.json").is_file()
+    rows = {r["name"]: r for r in report["metrics"]}
+    assert set(rows) == set(winner["metrics"])
+    assert R2 in rows
+    for row in rows.values():
+        assert row["inside"] is None
+        # Same code, seed and CPU: the winner's validation numbers come back.
+        assert row["delta"] == pytest.approx(0.0, abs=1e-6)
+    assert set(report["evaluation_metrics"]) >= {"r2", "mae", "rmse"}
+    assert report["environment_diff"]["torch"]["same"] is True
+    for path, raw in originals.items():
+        assert (path / "run.json").read_bytes() == raw
 
 
 @pytest.fixture
