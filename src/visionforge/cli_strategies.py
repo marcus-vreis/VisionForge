@@ -287,6 +287,9 @@ def _cv_function(task: str) -> tuple[type[Any], Callable[..., Any]]:
         from visionforge.utils.segmentation_config import SegmentationConfig
 
         return SegmentationConfig, run_segmentation_cross_validation
+    if task == "anomaly":
+        # Out on purpose, not missing: a fold of normal images measures nothing.
+        raise ValueError(tr("cli.cv_anomaly"))
     raise ValueError(tr("cli.cv_unavailable", task=task, tasks=", ".join(_CV_TASKS)))
 
 
