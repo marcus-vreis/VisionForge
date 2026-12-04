@@ -57,9 +57,11 @@ Pensado para o [modo servidor](servidor.md), mas vale também no uso local.
    `cryptography`).
 2. Gere uma chave, uma vez:
    `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
-3. Entregue a chave ao servidor na variável `VISIONFORGE_TOKEN_KEY` (um
-   *secret* do Docker ou do systemd, não a linha de comando) e inicie o
-   VisionForge.
+3. Entregue a chave ao servidor na variável `VISIONFORGE_TOKEN_KEY`, nunca
+   na linha de comando, e inicie o VisionForge. Num servidor, guarde a chave
+   num arquivo e deixe `deploy/server/load-secrets.sh` exportá-la a partir de
+   um *secret* do Docker ou de uma credencial do systemd (veja
+   [Entregar os segredos por arquivo](servidor.md#entregar-os-segredos-por-arquivo)).
 
 O que muda:
 
