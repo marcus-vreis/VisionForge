@@ -13,6 +13,10 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ## [Unreleased]
 
+### Changed
+
+- Detecção de anomalia não tem K-fold, por decisão e não por pendência: o treino vê só imagens normais e só o teste tem anomalias rotuladas, então uma parte do treino separada para validar não tem como medir AUROC nem F1. `visionforge run` com `strategy.kind: cv` numa config de anomalia sai com status 2 e uma mensagem que diz isso e aponta `kind: replicates`, no lugar do "não disponível" genérico (ADR-269).
+
 ### Fixed
 
 - Comparação de modelos de uma seed (`POST /api/<tarefa>/compare` e `strategy.kind: model_comparison` no `visionforge run`): uma config base com `model.custom_model` ou `model.timm_model` (regressão; segmentação, só `custom_model`) fazia todas as tentativas treinarem o mesmo modelo, porque esses campos valem no lugar de `model.name`, e o relatório parecia comparar N arquiteturas. Agora o pedido é recusado antes de treinar, com 422 e código de saída 2, dizendo qual campo remover ou que a comparação replicada ou um sweep sobre o campo é o caminho (ADR-265).
