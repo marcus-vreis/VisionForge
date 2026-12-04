@@ -48,7 +48,7 @@ _RUNNER_TASKS = (
     "segmentation",
     "anomaly",
 )
-_CV_TASKS = ("regression", "segmentation")
+_CV_TASKS = ("regression", "segmentation", "detection")
 
 
 def read_envelope(config_path: Path) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -308,6 +308,11 @@ def _cv_function(task: str) -> tuple[type[Any], Callable[..., Any]]:
         from visionforge.utils.segmentation_config import SegmentationConfig
 
         return SegmentationConfig, run_segmentation_cross_validation
+    if task == "detection":
+        from visionforge.blocks.detection_cv import run_detection_cross_validation
+        from visionforge.utils.detection_config import DetectionConfig
+
+        return DetectionConfig, run_detection_cross_validation
     if task == "anomaly":
         # Out on purpose, not missing: a fold of normal images measures nothing.
         raise ValueError(tr("cli.cv_anomaly"))
@@ -320,9 +325,15 @@ def _run_cv(
     from visionforge.core.run_groups import finish_kfold
     from visionforge.gui.api.schemas import TaskCvRequest
 
-    config_type, cv_fn = _cv_function(_task_of(config))
+    task = _task_of(config)
+    config_type, cv_fn = _cv_function(task)
     req = TaskCvRequest.model_validate({**options, "config": config})
     validated = config_type.model_validate(req.config)
+    if task == "detection":
+        from visionforge.utils.detection_config import check_detection_kfold
+
+        # The route's refusal, before any fold is built (ADR-270).
+        check_detection_kfold(validated, req.select_on)
     cv = cv_fn(
         validated,
         n_folds=req.n_folds,

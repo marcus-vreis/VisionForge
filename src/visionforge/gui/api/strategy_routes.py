@@ -58,7 +58,7 @@ from visionforge.gui.api.user_task_routes import own_root
 from visionforge.gui.api.user_task_strategies import Strategy, submit_user_strategy
 from visionforge.utils.anomaly_config import AnomalyConfig
 from visionforge.utils.config import ExperimentConfig
-from visionforge.utils.detection_config import DetectionConfig
+from visionforge.utils.detection_config import DetectionConfig, check_detection_kfold
 from visionforge.utils.regression_config import RegressionConfig
 from visionforge.utils.segmentation_config import SegmentationConfig
 
@@ -259,6 +259,19 @@ def build_group_router(resolve_profile: ProfileResolver) -> APIRouter:
         cv_fn = strategies.run_segmentation_cross_validation
         return strategies._start_task_cv(
             req, SegmentationConfig, cv_fn, "Segmentation", profile
+        )
+
+    @router.post("/detection/cv", responses=_SEARCH_RESPONSES, tags=[TAG_DETECTION])
+    async def cv_detection(req: TaskCvRequest, profile: ProfileDep) -> RunResponse:
+        """Run K-fold cross-validation for detection (ADR-270) in the background."""
+        cv_fn = strategies.run_detection_cross_validation
+        return strategies._start_task_cv(
+            req,
+            DetectionConfig,
+            cv_fn,
+            "Detection",
+            profile,
+            check=check_detection_kfold,
         )
 
     _mount_replicates(router, resolve_profile)

@@ -495,7 +495,7 @@ def build_cases(
         cases += _standalone_cases(
             "detection",
             _detection_payload(base, workdir),
-            has_cv=False,
+            has_cv=True,
             metric="map50",
             simple_expect=("detection",),
         )

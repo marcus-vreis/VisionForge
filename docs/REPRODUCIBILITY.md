@@ -185,8 +185,8 @@ visionforge reproduce evidencia.zip --seed 1 --output saida_repro
 O comando verifica o bundle (como `verify-bundle`), lê o `run.json` e a
 configuração direto do ZIP, sem extraí-lo, e treina pelo mesmo caminho de
 `visionforge run`. Funciona com um run único, com um conjunto de réplicas, com
-uma comparação pareada, com um sweep e com um K-fold de regressão ou
-segmentação (seções abaixo).
+uma comparação pareada, com um sweep e com um K-fold de regressão,
+segmentação ou detecção (seções abaixo).
 
 - **Tarefa própria:** o bundle de uma tarefa de `user_tasks/` (`custom:<chave>`)
   também é reproduzido, mas o bundle não carrega o código da tarefa. Coloque o

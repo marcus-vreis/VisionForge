@@ -178,6 +178,15 @@ class FoldTask:
     metrics: FoldMetrics
 
 
+def fold_splitter(split: FoldSplit) -> KFold:
+    """The sklearn ``KFold`` every task K-fold partitions its samples with."""
+    return KFold(
+        n_splits=split.n_folds,
+        shuffle=split.shuffle,
+        random_state=split.seed if split.shuffle else None,
+    )
+
+
 def _emit_fold_start(
     progress_callback: Callable[[dict[str, Any]], None] | None,
     fold_idx: int,
@@ -362,11 +371,7 @@ def run_folds(context: FoldContext, task: FoldTask) -> CrossValidationReport:
     n_folds = context.split.n_folds
     progress_callback = context.progress_callback
     cancel_token = context.cancel_token
-    splitter = KFold(
-        n_splits=n_folds,
-        shuffle=context.split.shuffle,
-        random_state=context.split.seed if context.split.shuffle else None,
-    )
+    splitter = fold_splitter(context.split)
     folds: list[FoldResult] = []
     for fold_idx, (train_idx, val_idx) in enumerate(
         splitter.split(range(len(context.train_ds)))

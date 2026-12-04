@@ -330,6 +330,22 @@ def test_the_plan_re_runs_the_recorded_folds_on_the_recorded_seed(
     assert plan.config["output"]["models_dir"] == str(tmp_path / "out" / "models")
 
 
+def test_a_detection_k_fold_re_runs_through_the_k_fold_runner(tmp_path: Path) -> None:
+    # Detection has a K-fold too (ADR-270); the same rule reproduces it.
+    record = _record(tmp_path)
+    record["config"].update(
+        task="detection", model={"name": "yolov8n", "backend": "ultralytics"}
+    )
+    plan = _plan(tmp_path, record)
+    kfold = FakeKFold(_cv())
+    report = run_reproduction(plan, _no_runner, kfold)
+
+    ((task, config, split),) = kfold.calls
+    assert (task, config["name"], split) == ("detection", "kf_repro", plan.fold_split)
+    assert config["data"]["base_dir"] == str(tmp_path / "data")
+    assert report["verdict"] == "inside_interval"
+
+
 def test_another_seed_is_planned_without_recorded_fold_values(tmp_path: Path) -> None:
     plan = _plan(tmp_path, _record(tmp_path), seed=9)
     assert (plan.seed, plan.recorded_is_this_seed) == (9, False)
