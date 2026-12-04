@@ -11,6 +11,7 @@ from visionforge.core.latex_export import (
     comparison_to_latex,
     cv_to_latex,
     escape,
+    model_comparison_to_latex,
     replicates_to_latex,
     report_to_latex,
     sweep_to_latex,
@@ -422,6 +423,109 @@ class TestComparisonTable:
 
 def _caption(tex: str) -> str:
     return next(line for line in tex.splitlines() if r"\caption{" in line)
+
+
+def _model_comparison_report(*, stopped: bool = False) -> dict[str, Any]:
+    """The report of a single-seed model comparison, ranked best first."""
+    trials: list[dict[str, Any]] = [
+        {
+            "model_arch": "resnet50",
+            "status": "success",
+            "metrics": {"r2": 0.9123, "rmse": 0.31},
+            "training_time_s": 12.5,
+            "error": "",
+            "run_dir": None,
+        },
+        {
+            "model_arch": "efficientnet_b1",
+            "status": "success",
+            "metrics": {"r2": 0.88, "rmse": 0.35},
+            "training_time_s": 13.04,
+            "error": "",
+            "run_dir": None,
+        },
+        {
+            "model_arch": "vit_b_16",
+            "status": "stopped" if stopped else "failed",
+            "metrics": {},
+            "training_time_s": None,
+            "error": "boom",
+            "run_dir": None,
+        },
+    ]
+    return {
+        "metric": "r2",
+        "metric_direction": "higher",
+        "trials": trials,
+        "top_3": trials[:2],
+        "total_ran": 3,
+        "failed_count": 0 if stopped else 1,
+        "stopped_count": 1 if stopped else 0,
+        "stopped": stopped,
+        "planned_trials": 5 if stopped else 3,
+    }
+
+
+class TestModelComparisonTable:
+    def test_structure_is_a_valid_booktabs_table(self) -> None:
+        tex = model_comparison_to_latex(_model_comparison_report())
+        assert tex.startswith(r"\begin{table}[htbp]")
+        assert r"\label{tab:model_comparison}" in tex
+        assert r"\begin{tabular}{llrr}" in tex
+        assert (
+            tex.index(r"\toprule") < tex.index(r"\midrule") < tex.index(r"\bottomrule")
+        )
+
+    def test_header_names_the_architecture_metric_and_time(self) -> None:
+        tex = model_comparison_to_latex(_model_comparison_report())
+        assert r"\# & Architecture & r2 & Time (s) \\" in tex
+
+    def test_lists_only_successful_architectures_in_rank_order(self) -> None:
+        tex = model_comparison_to_latex(_model_comparison_report())
+        rows = [line.strip() for line in tex.splitlines() if " & " in line]
+        assert rows[1:] == [
+            r"1 & resnet50 & 0.9123 & 12.5 \\",
+            r"2 & efficientnet\_b1 & 0.8800 & 13.0 \\",
+        ]
+        assert "vit" not in tex
+
+    def test_caption_says_it_is_one_seed_and_names_the_ranking_metric(self) -> None:
+        tex = model_comparison_to_latex(
+            _model_comparison_report(), experiment="reg_cmp"
+        )
+        assert (
+            r"\caption{reg\_cmp: model comparison on a single seed, ranked by r2.}"
+            in tex
+        )
+
+    def test_note_makes_no_statistical_claim(self) -> None:
+        tex = model_comparison_to_latex(_model_comparison_report())
+        assert "2 of 3 architectures succeeded." in tex
+        assert "one seed gives no interval or test" in tex
+        assert "replicated comparison" in tex
+        for claim in ("significant", "CI", "$p$", r"\pm", r"\star"):
+            assert claim not in tex
+
+    def test_a_stopped_comparison_says_how_many_were_planned(self) -> None:
+        tex = model_comparison_to_latex(_model_comparison_report(stopped=True))
+        assert "2 of 3 architectures succeeded." in tex
+        assert (
+            "The comparison was stopped after 3 of 5 planned architectures "
+            "(1 stopped before finishing)." in tex
+        )
+
+    def test_a_report_without_planned_trials_counts_what_ran(self) -> None:
+        report = _model_comparison_report(stopped=True)
+        report["stopped_count"] = 0
+        del report["planned_trials"]
+        tex = model_comparison_to_latex(report)
+        assert "stopped after 3 of 3 planned architectures." in tex
+
+    def test_report_to_latex_recognizes_it(self) -> None:
+        tex = report_to_latex(_model_comparison_report(), experiment="reg_cmp")
+        assert tex == model_comparison_to_latex(
+            _model_comparison_report(), experiment="reg_cmp"
+        )
 
 
 class TestDispatch:

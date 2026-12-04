@@ -12,6 +12,7 @@ from typing import Any
 from visionforge.core.latex_export import (
     comparison_to_latex,
     cv_to_latex,
+    model_comparison_to_latex,
     replicates_to_latex,
     sweep_to_latex,
 )
@@ -214,6 +215,38 @@ class TestPortuguese:
         assert r"\textbf{Poder insuficiente:}" in tex
         assert "$p<0.0625$" in tex
         assert "Underpowered" not in tex
+        _assert_braces_render(tex)
+
+    def test_model_comparison(self) -> None:
+        report = {
+            "metric": "r2",
+            "trials": [
+                {
+                    "model_arch": "resnet50",
+                    "status": "success",
+                    "metrics": {"r2": 0.91},
+                    "training_time_s": 12.5,
+                },
+                {"model_arch": "vit_b_16", "status": "stopped", "metrics": {}},
+            ],
+            "total_ran": 2,
+            "stopped_count": 1,
+            "stopped": True,
+            "planned_trials": 4,
+        }
+        with using_lang("pt"):
+            tex = model_comparison_to_latex(report)
+
+        assert "Experimento: comparação de modelos em uma única seed" in tex
+        assert r"\# & Arquitetura & r2 & Tempo (s)" in tex
+        assert "1 de 2 arquiteturas concluídas com sucesso." in tex
+        assert (
+            "A comparação foi interrompida após 2 de 4 arquiteturas planejadas "
+            "(1 interrompida(s) antes de terminar)." in tex
+        )
+        assert "uma seed não dá intervalo nem teste" in tex
+        for english in ("Architecture", "single seed", "succeeded", "was stopped"):
+            assert english not in tex
         _assert_braces_render(tex)
 
 

@@ -9992,6 +9992,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 **Amended 2026-12-03 (ADR-263):** `model_names` are checked before training on both surfaces: a name the task does not accept is refused with 422 or exit status 2 before any architecture trains.
 
+**Amended 2026-12-03 (ADR-264):** the comparison now writes `comparison_table.tex` too, and its report carries `planned_trials`.
+
 ## ADR-263 — A model comparison checks every architecture before the first one trains
 
 **Date:** 2026-12-03
@@ -10008,3 +10010,20 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 - *Check the names against a list kept by each task.* The config class is what the trial validates against; a second list could drift from it, and detection's accepted names depend on `model.backend`.
 - *Check only in the route and the CLI.* `run_replicated_comparison` validates its variants itself as well (`validate_variants`); the orchestrator keeps the same guarantee for any caller.
+
+## ADR-264 — The single-seed model comparison writes a LaTeX table
+
+**Date:** 2026-12-03
+**Status:** Accepted
+**Relates to:** ADR-061 (LaTeX tables beside each report), ADR-044 (model comparison), ADR-262 (`model_comparison` in `visionforge run`), ADR-111 (stopped units in the tables)
+
+**Context:** `write_group_summary` writes `<kind>_table.tex` when `report_to_latex` recognizes the report. It recognized replicates, K-fold, sweep and the paired comparison, not the report of the single-seed model comparison (`POST /api/<task>/compare`, `strategy.kind: model_comparison`), so that job left only `comparison_summary.json` and `comparison_ranking.csv`, on both surfaces. ADR-262 recorded it in the backlog. The report ranks trials like a sweep, keyed by `top_3` instead of `best_trial`, and each architecture trains once on the config's seed.
+
+**Decision:** `latex_export.model_comparison_to_latex` builds the table in the shape of the sweep table, the other ranking of single runs: rank, architecture, the ranking metric (4 decimals) and training time (1 decimal), only the architectures that finished, best first, under `tab:model_comparison`. The caption says it is a comparison on a single seed and names the ranking metric. The note counts the architectures that succeeded, says how far a stopped comparison got of the planned ones, and states that one seed gives no interval or test, so the order mixes that seed's noise with the architecture and should be confirmed with a replicated comparison. The table carries no interval, test, significance mark or effect size. `report_to_latex` dispatches to it on `trials` plus `top_3`, after the sweep. `finish_model_comparison` adds `planned_trials` (the number of `model_names`) to the report, as `finish_sweep` does; a report without it counts what ran. The file is `comparison_table.tex`, beside the summary, in the job's own report folder.
+
+**Consequences:** every report `write_group_summary` writes now has its `.tex` table, the same from the GUI and from `visionforge run`. The report and `comparison_summary.json` gain `planned_trials`. The classification block `model_comparison` writes its own artifacts outside `write_group_summary` and still has no table.
+
+**Alternatives considered:**
+
+- *A table with every metric of each architecture.* The sweep table shows only the ranking metric; one metric keeps the column count fixed across tasks and names what the order is by.
+- *Show failed and stopped architectures as rows with dashes, as the K-fold table does.* The sweep table lists only finished trials and counts the rest in the note; a ranking with unranked rows reads as a tie at the bottom.
