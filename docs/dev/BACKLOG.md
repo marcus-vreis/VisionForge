@@ -244,7 +244,9 @@ Itens das fontes que ficaram de fora desta rodada, para a próxima triagem.
 - `gui --check` (#401) não sobe o servidor: confere import, build da SPA, `/api/health` chamado direto e porta livre. Resolvido por `--smoke`: uvicorn numa porta efêmera de 127.0.0.1, GET em `/api/health` e encerramento limpo.
 - ~~`select_on: last` (ADR-242) com `early_stopping_patience > 0` ou com o scheduler `plateau`.~~ Resolvido: as duas combinações são recusadas no config da classificação, no pedido do K-fold de regressão e segmentação e no runner.
 - Paridade de estratégias (critério 2 da `1.0.0`, `tests/test_strategy_parity.py`, matriz em `docs/dev/DOMAIN.md`): nenhuma célula diverge entre GUI e `visionforge run`. Falta decisão do mantenedor sobre o K-fold de detecção e de anomalia, só adiado pelo ADR-041: declarar por ADR que fica fora de "onde estatisticamente válida" ou implementar nas duas superfícies.
-- Comparação de modelos de uma seed (ADR-044, `/api/<task>/compare`) não tem `kind` no envelope de `visionforge run` para regressão, segmentação, detecção e anomalia; a classificação tem o bloco `model_comparison`. Fora das cinco estratégias do critério 2.
+- ~~Comparação de modelos de uma seed (ADR-044, `/api/<task>/compare`) não tem `kind` no envelope de `visionforge run` para regressão, segmentação, detecção e anomalia.~~ Resolvido no ADR-262: `strategy.kind: model_comparison`, com o relatório e o grupo do Histórico de `core/run_groups.finish_model_comparison`, o mesmo da rota.
+- A comparação de modelos de uma seed não gera tabela `.tex` (`report_to_latex` não tem forma para o relatório dela), na GUI e na CLI; as outras estratégias geram.
+- A comparação de modelos de uma seed não confere os `model_names` antes de treinar, na GUI e na CLI: um nome inválido falha só a sua tentativa, depois das anteriores.
 - ~~`select_on` só existe no K-fold de classificação: regressão e segmentação usam `TaskCvRequest` e não têm a opção.~~ Resolvido: `TaskCvRequest.select_on` (padrão `best`) chega ao K-fold de regressão e de segmentação pela API, pela CLI e pelo cartão Cross-validation da GUI (adendo ao ADR-242).
 
 ## Fusões e ajustes do crítico

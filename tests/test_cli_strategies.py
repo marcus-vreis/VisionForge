@@ -8,6 +8,7 @@ one test trains a tiny regression model on CPU end to end.
 from __future__ import annotations
 
 import contextvars
+import csv
 import json
 import sys
 from pathlib import Path
@@ -430,6 +431,190 @@ class TestCrossValidation:
             )
 
 
+ARCHITECTURES = ["resnet18", "resnet34", "resnet50"]
+
+
+class ArchRunner:
+    """Trains nothing; each architecture has its own r2 and rmse."""
+
+    config_type = RegressionConfig
+    SCORES = {"resnet18": 0.6, "resnet34": 0.8, "resnet50": 0.7}
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def run(self, cfg: Any) -> RunResult:
+        name = str(cfg.model.name)
+        self.calls.append(name)
+        r2 = self.SCORES[name]
+        return RunResult(
+            metrics={R2: r2, "rmse": 1.0 - r2},
+            selection_metrics={R2: r2},
+            status="success",
+        )
+
+    def metrics(self, result: RunResult) -> dict[str, float]:
+        return dict(result.metrics)
+
+    def primary_metric(self) -> str:
+        return R2
+
+
+@pytest.fixture
+def arch_runner(monkeypatch: pytest.MonkeyPatch) -> ArchRunner:
+    runner = ArchRunner()
+    monkeypatch.setattr(cli, "runner_for", lambda task: runner)
+    return runner
+
+
+class TestModelComparison:
+    """The single-seed comparison of ADR-044, the GUI's `/api/<task>/compare`."""
+
+    def test_each_architecture_trains_once_and_the_ranking_is_written(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        arch_runner: ArchRunner,
+    ) -> None:
+        path = _write(
+            tmp_path,
+            {
+                "strategy": {"kind": "model_comparison", "model_names": ARCHITECTURES},
+                "config": _task_config(tmp_path),
+            },
+        )
+
+        _run_main(monkeypatch, path)
+
+        assert arch_runner.calls == ARCHITECTURES
+        group = _group_json(tmp_path / "models", "reg_sweep")
+        assert group["group"]["kind"] == "sweep"
+        assert group["group"]["mode"] == "models"
+        report_dir = Path(group["group"]["report_path"]).parent
+        assert (report_dir / "comparison_summary.json").is_file()
+        with (report_dir / "comparison_ranking.csv").open(encoding="utf-8") as f:
+            ranked = [row["model_arch"] for row in csv.DictReader(f)]
+        assert ranked == ["resnet34", "resnet50", "resnet18"]
+
+    def test_the_report_is_the_one_the_gui_route_writes(
+        self, tmp_path: Path, arch_runner: ArchRunner
+    ) -> None:
+        import asyncio
+
+        import visionforge.gui.api.execution as execution_mod
+        import visionforge.gui.api.strategies as strategies_mod
+        from tests.gui.conftest import job_run, release_queue, start_job
+        from visionforge.core.cancellation import CancellationToken
+
+        config = _task_config(tmp_path)
+        cli_report = cli.run_strategy(
+            {"kind": "model_comparison", "model_names": ARCHITECTURES}, config
+        )
+        start_job(execution_mod, "gui", cancel_token=CancellationToken())
+        try:
+            asyncio.run(
+                strategies_mod._execute_comparison(
+                    ArchRunner(),
+                    config,
+                    ARCHITECTURES,
+                    R2,
+                    "gui",
+                    models_dir=tmp_path / "models",
+                )
+            )
+            gui_report = dict(job_run(execution_mod, "gui")["report"])
+        finally:
+            release_queue(execution_mod)
+
+        def without_path(report: dict[str, Any]) -> dict[str, Any]:
+            return {k: v for k, v in report.items() if k != "report_dir"}
+
+        assert json.loads(json.dumps(without_path(cli_report))) == json.loads(
+            json.dumps(without_path(gui_report))
+        )
+        assert cli_report["stopped"] is False
+        assert cli_report["metric_direction"] == "higher"
+
+    def test_a_lower_is_better_metric_ranks_ascending(
+        self, tmp_path: Path, arch_runner: ArchRunner
+    ) -> None:
+        report = cli.run_strategy(
+            {
+                "kind": "model_comparison",
+                "model_names": ARCHITECTURES,
+                "metric": "rmse",
+            },
+            _task_config(tmp_path),
+        )
+        assert report["metric"] == "rmse"
+        assert report["metric_direction"] == "lower"
+        assert [t["model_arch"] for t in report["trials"]] == [
+            "resnet34",
+            "resnet50",
+            "resnet18",
+        ]
+
+    def test_a_single_architecture_exits_with_status_2_before_training(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        arch_runner: ArchRunner,
+    ) -> None:
+        path = _write(
+            tmp_path,
+            {
+                "strategy": {"kind": "model_comparison", "model_names": ["resnet18"]},
+                "config": _task_config(tmp_path),
+            },
+        )
+        with pytest.raises(SystemExit) as exit_info:
+            _run_main(monkeypatch, path)
+        assert exit_info.value.code == 2
+        assert arch_runner.calls == []
+
+    def test_an_invalid_base_config_fails_before_training(
+        self, tmp_path: Path, arch_runner: ArchRunner
+    ) -> None:
+        config = _task_config(tmp_path)
+        config["training"]["epochs"] = 0
+        with pytest.raises(ValueError, match="epochs"):
+            cli.run_strategy(
+                {"kind": "model_comparison", "model_names": ARCHITECTURES}, config
+            )
+        assert arch_runner.calls == []
+
+    def test_every_architecture_failing_exits_with_status_1(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        arch_runner: ArchRunner,
+    ) -> None:
+        def failing(cfg: Any) -> RunResult:
+            return RunResult(status="failed", error="boom")
+
+        monkeypatch.setattr(arch_runner, "run", failing)
+        path = _write(
+            tmp_path,
+            {
+                "strategy": {"kind": "model_comparison", "model_names": ARCHITECTURES},
+                "config": _task_config(tmp_path),
+            },
+        )
+        with pytest.raises(SystemExit) as exit_info:
+            _run_main(monkeypatch, path)
+        assert exit_info.value.code == 1
+
+    def test_classification_points_to_the_model_comparison_block(
+        self, tmp_path: Path
+    ) -> None:
+        strategy = {"kind": "model_comparison", "model_names": ARCHITECTURES[:2]}
+        with using_lang("en"), pytest.raises(ValueError) as exc_info:
+            cli.run_strategy(strategy, {"name": "c", "task": "binary"})
+        assert str(exc_info.value) == message(
+            "en", "cli.model_comparison_classification"
+        )
+
+
 class TestEnvelope:
     def test_a_yaml_without_strategy_takes_the_current_path(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -485,7 +670,7 @@ class TestEnvelope:
             cli.read_envelope(path)
         text = str(exc_info.value)
         assert "'bagging'" in text
-        assert "replicates, replicated_comparison, sweep, cv" in text
+        assert "replicates, replicated_comparison, sweep, cv, model_comparison" in text
 
     def test_an_invalid_option_exits_with_status_2(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

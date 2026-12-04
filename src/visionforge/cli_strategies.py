@@ -1,10 +1,11 @@
 """``visionforge run`` with a strategy envelope (ADR-184).
 
 A YAML whose top level is ``strategy:`` + ``config:`` runs the same multi-unit
-jobs the GUI queues: replicates, a replicated (paired) comparison, a sweep, or a
-task's K-fold. ``strategy`` carries the options the matching HTTP request takes
-(``seeds``, ``variants``, ``search_space``, ``n_folds``...), validated by that
-same request model, and ``config`` is the task's own config, unchanged.
+jobs the GUI queues: replicates, a replicated (paired) comparison, a sweep, a
+task's K-fold, or the single-seed model comparison (ADR-044, ADR-262).
+``strategy`` carries the options the matching HTTP request takes (``seeds``,
+``variants``, ``search_space``, ``n_folds``, ``model_names``...), validated by
+that same request model, and ``config`` is the task's own config, unchanged.
 
 This module only parses, picks the task's runner and calls the orchestrator in
 ``core``; every statistic comes from the orchestrator, and the report, its
@@ -27,7 +28,13 @@ import yaml
 
 from visionforge.utils.messages import tr
 
-STRATEGY_KINDS = ("replicates", "replicated_comparison", "sweep", "cv")
+STRATEGY_KINDS = (
+    "replicates",
+    "replicated_comparison",
+    "sweep",
+    "cv",
+    "model_comparison",
+)
 
 # Where the History group lands when the config names no output.models_dir —
 # the GUI's own default, so both list the same runs.
@@ -311,6 +318,34 @@ def _run_cv(
     )
 
 
+def _run_model_comparison(
+    options: dict[str, Any], config: dict[str, Any], models_dir: Path
+) -> dict[str, Any]:
+    from visionforge.core.comparison import run_model_comparison
+    from visionforge.core.run_groups import finish_model_comparison
+    from visionforge.gui.api.schemas import ComparisonRequest
+
+    task = _task_of(config)
+    if task in _CLASSIFICATION_TASKS:
+        # The GUI runs a classification comparison as this block too.
+        raise ValueError(tr("cli.model_comparison_classification"))
+    req = ComparisonRequest.model_validate({**options, "config": config})
+    runner = runner_for(task)
+    complete = _complete(runner, req.config)
+    metric = req.metric or runner.primary_metric()
+    trials = run_model_comparison(runner, complete, req.model_names, metric)
+    return finish_model_comparison(
+        trials,
+        runner=runner,
+        config=complete,
+        model_names=req.model_names,
+        metric=metric,
+        run_id=_run_id(str(config.get("name", "comparison"))),
+        token=None,
+        models_dir=models_dir,
+    )
+
+
 _DISPATCH: dict[
     str, Callable[[dict[str, Any], dict[str, Any], Path], dict[str, Any]]
 ] = {
@@ -318,6 +353,7 @@ _DISPATCH: dict[
     "replicated_comparison": _run_replicated_comparison,
     "sweep": _run_sweep,
     "cv": _run_cv,
+    "model_comparison": _run_model_comparison,
 }
 
 

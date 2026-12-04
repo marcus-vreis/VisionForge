@@ -197,7 +197,8 @@ one of the templates in
 [`configs/`](https://github.com/marcus-vreis/VisionForge/tree/main/configs) and
 point `data.base_dir` at your dataset) and run it from the CLI (in the **next
 release**, a `strategy:` + `config:` YAML also runs `replicates`,
-`replicated_comparison`, `sweep` and `cv` from the command line):
+`replicated_comparison`, `sweep`, `cv` and `model_comparison` from the command
+line):
 
 ```bash
 visionforge run experiment.yaml
@@ -614,7 +615,8 @@ um dos modelos em
 [`configs/`](https://github.com/marcus-vreis/VisionForge/tree/main/configs) e
 aponte `data.base_dir` para o seu dataset) e rode pelo CLI (na **próxima
 release**, um YAML com `strategy:` + `config:` também executa `replicates`,
-`replicated_comparison`, `sweep` e `cv` pela linha de comando):
+`replicated_comparison`, `sweep`, `cv` e `model_comparison` pela linha de
+comando):
 
 ```bash
 visionforge run experiment.yaml

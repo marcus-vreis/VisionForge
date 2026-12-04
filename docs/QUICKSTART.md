@@ -183,6 +183,22 @@ config:
   # ...
 ```
 
+Model comparison (each architecture trains once, on the config's seed, ranked
+by its final evaluation metric; detection, regression, segmentation, anomaly;
+classification uses `block: model_comparison`). One seed cannot say
+one model is better: for that, use `replicated_comparison` with a `model.name`
+variant per architecture.
+
+```yaml
+strategy:
+  kind: model_comparison
+  model_names: [autoencoder, patchcore]
+  metric: auroc               # optional; the task's primary metric by default
+config:
+  task: anomaly
+  # ...
+```
+
 ## 6. Define your own task (optional)
 
 If your problem isn't classification/detection/regression/segmentation/anomaly:
@@ -394,6 +410,22 @@ strategy:
   fold_seed: 42
 config:
   task: regression
+  # ...
+```
+
+Comparação de modelos (cada arquitetura treina uma vez, na seed da
+configuração, ordenada pela métrica da avaliação final; detecção, regressão,
+segmentação e anomalia; a classificação usa `block: model_comparison`). Uma
+seed não diz que um modelo é melhor: para isso, use `replicated_comparison`
+com uma variante de `model.name` por arquitetura.
+
+```yaml
+strategy:
+  kind: model_comparison
+  model_names: [autoencoder, patchcore]
+  metric: auroc               # opcional; por padrão, a métrica principal da tarefa
+config:
+  task: anomaly
   # ...
 ```
 

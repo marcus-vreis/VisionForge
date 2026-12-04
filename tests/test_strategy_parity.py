@@ -353,6 +353,16 @@ _ENVELOPE_KIND = {
     SWEEP: "sweep",
     KFOLD: "cv",
 }
+# The single-seed model comparison (ADR-044): an envelope kind outside the
+# five, and the architectures each task's comparison request names.
+MODEL_COMPARISON_KIND = "model_comparison"
+_ARCHITECTURES = {
+    CLASSIFICATION: ["resnet18", "resnet34"],
+    REGRESSION: ["resnet18", "resnet34"],
+    SEGMENTATION: ["unet", "fcn_resnet50"],
+    ANOMALY: ["autoencoder", "patchcore"],
+    DETECTION: ["fasterrcnn_mobilenet_v3_large_fpn", "fasterrcnn_resnet50_fpn"],
+}
 # The orchestrator each envelope kind ends in, per task where it differs.
 _ORCHESTRATORS: dict[str, tuple[str, str]] = {
     "replicates": ("visionforge.core.replicates", "run_replicates"),
@@ -361,6 +371,7 @@ _ORCHESTRATORS: dict[str, tuple[str, str]] = {
         "run_replicated_comparison",
     ),
     "sweep": ("visionforge.core.sweep", "run_sweep"),
+    "model_comparison": ("visionforge.core.comparison", "run_model_comparison"),
     "cv:regression": (
         "visionforge.blocks.regression_cv",
         "run_regression_cross_validation",
@@ -476,7 +487,11 @@ def test_visionforge_run_answers_each_cell_as_the_matrix_says(
 
 @pytest.mark.parametrize(
     ("kind", "key"),
-    [("sweep", "cli.sweep_classification"), ("cv", "cli.cv_unavailable")],
+    [
+        ("sweep", "cli.sweep_classification"),
+        ("cv", "cli.cv_unavailable"),
+        (MODEL_COMPARISON_KIND, "cli.model_comparison_classification"),
+    ],
 )
 @pytest.mark.usefixtures("orchestrators")
 def test_a_classification_envelope_points_to_its_block(
@@ -487,12 +502,16 @@ def test_a_classification_envelope_points_to_its_block(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    """Classification's sweep and K-fold are blocks; the envelope says so (ADR-184)."""
-    strategy = SWEEP if kind == "sweep" else KFOLD
+    """Classification's sweep, K-fold and model comparison are blocks (ADR-184)."""
+    options = {
+        "sweep": _options(SWEEP),
+        "cv": _options(KFOLD),
+        MODEL_COMPARISON_KIND: {"model_names": _ARCHITECTURES[CLASSIFICATION]},
+    }[kind]
     path = _write(
         tmp_path,
         {
-            "strategy": {"kind": kind, **_options(strategy)},
+            "strategy": {"kind": kind, **options},
             "config": _cli_config(CLASSIFICATION, base_configs[CLASSIFICATION]),
         },
     )
@@ -507,9 +526,81 @@ def test_a_classification_envelope_points_to_its_block(
     assert message("en", key, **params) in capsys.readouterr().err
 
 
-def test_every_envelope_kind_is_a_strategy_of_the_matrix() -> None:
-    assert set(cli.STRATEGY_KINDS) == set(_ENVELOPE_KIND.values())
+def test_every_envelope_kind_is_placed() -> None:
+    """Each kind is a strategy of the matrix, or the model comparison below."""
+    kinds = {*_ENVELOPE_KIND.values(), MODEL_COMPARISON_KIND}
+    assert set(cli.STRATEGY_KINDS) == kinds
     assert set(cli._RUNNER_TASKS) == {"binary", *_CLI_TASK.values()}
+
+
+# ── the single-seed model comparison (ADR-044) ──────────────────────────────
+#
+# Outside the five strategies of criterion 2, held to the same parity: each
+# task's comparison is accepted by the GUI and reaches `run_model_comparison`
+# from `visionforge run` (ADR-262). Classification runs it as the block
+# `model_comparison` of a plain run on both surfaces.
+
+
+def _comparison_block(base: dict[str, Any]) -> dict[str, Any]:
+    """The classification config that runs the ``model_comparison`` block."""
+    return {
+        **base,
+        "block": MODEL_COMPARISON_KIND,
+        MODEL_COMPARISON_KIND: {"model_names": _ARCHITECTURES[CLASSIFICATION]},
+    }
+
+
+@pytest.mark.parametrize("task", TASKS)
+def test_the_api_queues_the_model_comparison_of_each_task(
+    task: str,
+    base_configs: dict[str, dict[str, Any]],
+    client: TestClient,
+    submitted: list[tuple[str, str]],
+) -> None:
+    base = base_configs[task]
+    if task == CLASSIFICATION:
+        path, body, label = (
+            "/api/experiment/run",
+            _comparison_block(base),
+            MODEL_COMPARISON_KIND,
+        )
+    else:
+        path = f"/api/{task}/compare"
+        body = {"config": base, "model_names": _ARCHITECTURES[task]}
+        label = "comparison"
+    resp = client.post(path, json=body, headers={"X-VF-Lang": "en"})
+    assert resp.status_code == 200, resp.text
+    assert submitted == [(task, label)]
+
+
+@pytest.mark.parametrize("task", TASKS)
+@pytest.mark.usefixtures("orchestrators")
+def test_visionforge_run_reaches_the_model_comparison_of_each_task(
+    task: str,
+    base_configs: dict[str, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    config = _cli_config(task, base_configs[task])
+    if task == CLASSIFICATION:
+        _, block = main_mod.build_task_block(
+            _write(tmp_path, _comparison_block(config))
+        )
+        assert type(block).__name__ == "ModelComparisonBlock"
+        return
+    path = _write(
+        tmp_path,
+        {
+            "strategy": {
+                "kind": MODEL_COMPARISON_KIND,
+                "model_names": _ARCHITECTURES[task],
+            },
+            "config": config,
+        },
+    )
+    with pytest.raises(_Reached) as reached:
+        _run_main(monkeypatch, path)
+    assert str(reached.value) == MODEL_COMPARISON_KIND
 
 
 # ── GUI panels ──────────────────────────────────────────────────────────────

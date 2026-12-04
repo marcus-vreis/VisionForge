@@ -2741,6 +2741,18 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "cross_validation' in a plain config, without 'strategy'."
         ),
     },
+    "cli.model_comparison_classification": {
+        "pt": (
+            "Na classificação, a comparação de modelos é um bloco: use "
+            "'block: model_comparison' com 'model_comparison.model_names' numa "
+            "config comum, sem 'strategy'."
+        ),
+        "en": (
+            "Classification model comparisons are a block: use 'block: "
+            "model_comparison' with 'model_comparison.model_names' in a plain "
+            "config, without 'strategy'."
+        ),
+    },
     # ── files served to the page (image preview, artifacts) ──────────────────
     "file.traversal": {
         "pt": "O caminho contém segmentos de navegação ('..').",
