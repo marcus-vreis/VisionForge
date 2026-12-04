@@ -559,6 +559,8 @@ behavior-changing slice gets its own follow-up ADR.
 
 **Amended 2026-12-04 (ADR-269):** anomaly K-fold is no longer deferred: it is out, because a fold of the normal-only training images has nothing to score AUROC or F1 on.
 
+**Amended 2026-12-04 (ADR-270):** detection K-fold is no longer deferred: each fold trains on a YOLO tree of its own, so both backends run it as a single run.
+
 ---
 
 ## ADR-042 — Distribution: Docker image + `visionforge doctor`, not orchestration
@@ -10104,3 +10106,30 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *K-fold over the test split.* The model does not train on the test images, so the folds would not change the model; they would re-sample the evaluation set. The bootstrap interval of the test metrics (`bootstrap_anomaly_cis` in `core/metric_ci.py`) answers that question already, without K trainings.
 - *Pool the test anomalies into the folds.* The training would then see anomalies, which the task forbids by definition.
 - *Leave the cell deferred.* Criterion 2 would stay open on a cell whose answer does not depend on implementation work.
+
+## ADR-270 — Detection K-fold trains each fold on a YOLO tree of its own
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-041 (K-fold deferred for detection), ADR-050 (task K-fold), ADR-123 (K-fold as a History group), ADR-184 (strategy envelope), ADR-242 (`select_on`), ADR-252 (group jobs in the child process), ADR-269 (anomaly has no K-fold)
+
+**Context:** criterion 2 of `1.0.0` asks for K-fold in the GUI and in `visionforge run` where statistically valid. For detection it is valid, as for any supervised task with a labelled training split, but ADR-041 deferred it: the regression and segmentation K-folds select rows of one in-memory dataset through `Subset`, and detection has no such dataset. Ultralytics reads its splits from the folders a `data.yaml` names, and the torchvision loop reads the same YOLO folders (`core/detection_trainer.py`). The archived parity plan also left open how to stratify: classification uses `StratifiedKFold` on the image's class, and a detection image carries boxes of several classes, or none. The owner chose to implement it (decision D-025, option C).
+
+**Decision:**
+
+- **Folds on disk.** `blocks/detection_cv.py` lists the images of `data.base_dir`'s train split (the formats Ultralytics reads, subfolders included) sorted by path, and splits them with the `KFold` every task K-fold uses (`_cv_common.fold_splitter`), shuffled by `fold_seed`. Each fold gets a YOLO tree, `images/{train,val}` and `labels/{train,val}`, of hardlinks to the original images and labels (a copy where linking is impossible, `core.dataset_derived.link_or_copy`), plus `classes.txt` or `names.txt` when the root has one, in a folder of its own under `<models_dir>/_kfold_data/`. The fold trains through the `DetectionTrainer` of a single run, with its config's `name` suffixed `_fold<k>` and `data.base_dir` pointed at the tree, so both backends, the preprocessing copy (ADR-084), run.json and the fold's run folder work unchanged. The tree is removed when the fold ends, also when it fails. The dataset's own val and test splits are not used, as in the other K-folds.
+- **No stratification.** The split is by image and not stratified: there is no single label per image to stratify on, and stratifying on a derived label (the most frequent class, the set of classes) would be a choice the folds' metrics depend on without the report saying so. A fold whose held-out images have no box of a class present in the train split is logged as a warning; its mAP averages over the classes it has.
+- **Scoring.** A fold's metrics are the validation row the trainer recorded for the epoch `select_on` names (ADR-242): `best` is the run's best epoch (map50_95 for Ultralytics, map50 for torchvision, as each backend already picks it), `last` its final epoch. There is no extra evaluation pass, as for the regression and segmentation K-folds. The report aggregates map50_95, map50, precision and recall to mean ± sample SD over the folds that finished; its primary metric is map50_95, or map50 for torchvision, which measures only that. A fold with no scored epoch fails with that reason; a fold the stop cut is `stopped`, as elsewhere.
+- **Refusals before training.** `check_detection_kfold` (`utils/detection_config.py`) refuses a config with `data.data_yaml` (`cv.detection_needs_base_dir`): the folds are built from `data.base_dir`, and a `data.yaml` may name splits elsewhere. It also refuses `select_on: last` with the Ultralytics backend and `training.patience` above 0 (`cv.detection_last_patience`): Ultralytics' early stopping reads the fold's validation, the case ADR-242 refuses for the other tasks, named after detection's own field. The torchvision loop has no early stopping. The route calls it before queuing (422), `visionforge run` before the first fold (exit 2), and the K-fold function itself first.
+- **Surfaces.** `POST /api/detection/cv` takes `TaskCvRequest`, like regression and segmentation, and runs through the same `_start_task_cv` and `finish_kfold`, so the report, `cv_summary.json`, the `.tex` table and the History group (`kind: kfold`) are the ones of the other tasks. In server mode it is an `owner` route and its job runs in the child process (ADR-252); the fold trees live in the profile's models folder. `strategy.kind: cv` accepts `task: detection`. The detection panel offers **K-Fold (CV)** with the same `CvCard`. The self-test gains a detection K-fold case.
+
+**Consequences:** detection's K-fold cell of the parity matrix is "yes" on both surfaces (`tests/test_strategy_parity.py`, `docs/dev/DOMAIN.md`); with ADR-269 the matrix has no deferred cell, and criterion 2 is met. A detection K-fold costs K trainings and, while a fold runs, one tree of links (or, on a file system without hardlinks, a copy of the train split). `tests/blocks/test_detection_cv.py` checks the trees (partition, no leak, labels, background images, subfolders, the dataset untouched, the trees removed), the seed, the scoring rules, failed and stopped folds and the refusals with a trainer that trains nothing, and trains the torchvision detector for real on CPU, two folds of one epoch. `tests/gui/test_routes_detection_cv.py` and `tests/test_cli_strategies.py` cover the route and the envelope.
+
+**Known limits:** the fold partition is not stored; it is a function of the sorted image paths, `n_folds`, `shuffle` and `fold_seed`, so renaming or adding an image changes it. A fold's run.json names its tree as `data.base_dir`, a folder that no longer exists after the fold. Ultralytics' own `best.pt` is chosen by its fitness, which may name a different epoch than the row `best` reports. *Not verified:* a GPU, a dataset with several classes trained for real, a file system without hardlinks.
+
+**Alternatives considered:**
+
+- *A `data.yaml` per fold whose `train` and `val` are lists of image paths.* Ultralytics reads such lists, the torchvision loop does not, and the preprocessing copy (ADR-084) mirrors a folder, not a list.
+- *Stratify on each image's most frequent class.* It balances one class per image and leaves the others to chance, and the reader of the report cannot tell.
+- *Pool the dataset's train and val splits.* The other task K-folds use the training split only; the val split stays what a single run validates on.
+- *Wait for a dataset abstraction shared by both backends.* It would rewrite the two trainers for what a folder of links already gives.

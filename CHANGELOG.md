@@ -13,6 +13,10 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ## [Unreleased]
 
+### Added
+
+- Validação cruzada K-fold na detecção, na GUI (opção **K-Fold (CV)** do painel, `POST /api/detection/cv`) e em `visionforge run` (`strategy.kind: cv`). Cada imagem da pasta de treino de `data.base_dir` cai num fold sorteado por `fold_seed`; cada fold treina numa árvore YOLO própria (hardlinks, removida no fim do fold) com o Ultralytics ou o torchvision, e o relatório dá map50_95, map50, precisão e revocação por fold e média ± desvio, com o mesmo grupo no Histórico e a mesma tabela `.tex` das outras tarefas. Uma config que lê os splits de `data.data_yaml` é recusada, e `select_on: last` com o Ultralytics pede `training.patience: 0` (ADR-270).
+
 ### Changed
 
 - Detecção de anomalia não tem K-fold, por decisão e não por pendência: o treino vê só imagens normais e só o teste tem anomalias rotuladas, então uma parte do treino separada para validar não tem como medir AUROC nem F1. `visionforge run` com `strategy.kind: cv` numa config de anomalia sai com status 2 e uma mensagem que diz isso e aponta `kind: replicates`, no lugar do "não disponível" genérico (ADR-269).

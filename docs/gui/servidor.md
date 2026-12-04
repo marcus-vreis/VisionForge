@@ -289,7 +289,7 @@ Num servidor, um treino simples das cinco tarefas (inclusive retomado) roda
 num processo Python separado do servidor. Na classificação também a validação
 cruzada, as buscas (grid e random) e a comparação de modelos escolhidas no
 campo `block`, e as estratégias de grupo de todas as tarefas: comparação de
-modelos, sweep, o K-fold da regressão e da segmentação, réplicas e comparação
+modelos, sweep, o K-fold da regressão, da segmentação e da detecção, réplicas e comparação
 replicada. O job inteiro, com todos os folds, tentativas, arquiteturas ou
 sementes, roda num só processo; o relatório, os arquivos de resumo e a entrada
 de grupo no Histórico são escritos pelo servidor quando ele termina, como
