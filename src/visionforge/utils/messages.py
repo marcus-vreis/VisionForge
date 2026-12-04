@@ -3873,6 +3873,48 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "({cut} stopped before finishing)."
         ),
     },
+    "latex.architecture": {"pt": "Arquitetura", "en": "Architecture"},
+    "latex.model_comparison_caption": {
+        "pt": (
+            "{experiment}: comparação de modelos em uma única seed, ordenada por "
+            "{metric}."
+        ),
+        "en": "{experiment}: model comparison on a single seed, ranked by {metric}.",
+    },
+    "latex.model_comparison_note": {
+        "pt": (
+            "{succeeded} de {total} arquiteturas concluídas com sucesso."
+            "{stop_note} Cada arquitetura treinou uma vez, na mesma seed: a "
+            "ordenação reflete o ruído dessa seed e também a arquitetura, e uma "
+            "seed não dá intervalo nem teste. Confirme a ordem com uma comparação "
+            "replicada."
+        ),
+        "en": (
+            "{succeeded} of {total} architectures succeeded.{stop_note} Each "
+            "architecture trained once, on the same seed: the ranking reflects "
+            "that seed's noise as well as the architecture, and one seed gives no "
+            "interval or test. Confirm the order with a replicated comparison."
+        ),
+    },
+    "latex.model_comparison_stopped": {
+        "pt": (
+            "A comparação foi interrompida após {ran} de {planned} arquiteturas "
+            "planejadas."
+        ),
+        "en": (
+            "The comparison was stopped after {ran} of {planned} planned architectures."
+        ),
+    },
+    "latex.model_comparison_stopped_cut": {
+        "pt": (
+            "A comparação foi interrompida após {ran} de {planned} arquiteturas "
+            "planejadas ({cut} interrompida(s) antes de terminar)."
+        ),
+        "en": (
+            "The comparison was stopped after {ran} of {planned} planned "
+            "architectures ({cut} stopped before finishing)."
+        ),
+    },
     # The caption ends with the sentence of the rule that picked each fold's
     # epoch (cross_validation.select_on, ADR-242).
     "latex.cv_caption": {

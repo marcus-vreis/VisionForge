@@ -870,6 +870,8 @@ def finish_model_comparison(
         raise RuntimeError("All architectures failed — no ranking available.")
     report = comparison_report(trials, metric, runner_metric_direction(runner, metric))
     report["stopped"] = stopped
+    # As in the sweep: a stopped comparison's table says how many were planned.
+    report["planned_trials"] = len(model_names)
     report["report_dir"] = write_group_summary(config, "comparison", report)
     # The rows are ranked; a trial's index is the order it ran in (ADR-124).
     order = {name: i for i, name in enumerate(model_names)}

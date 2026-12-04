@@ -495,6 +495,13 @@ class TestModelComparison:
         with (report_dir / "comparison_ranking.csv").open(encoding="utf-8") as f:
             ranked = [row["model_arch"] for row in csv.DictReader(f)]
         assert ranked == ["resnet34", "resnet50", "resnet18"]
+        tex = (report_dir / "comparison_table.tex").read_text(encoding="utf-8")
+        assert r"\label{tab:model_comparison}" in tex
+        assert "1 & resnet34 & 0.8000" in tex
+        summary = json.loads(
+            (report_dir / "comparison_summary.json").read_text(encoding="utf-8")
+        )
+        assert summary["planned_trials"] == len(ARCHITECTURES)
 
     def test_the_report_is_the_one_the_gui_route_writes(
         self, tmp_path: Path, arch_runner: ArchRunner
