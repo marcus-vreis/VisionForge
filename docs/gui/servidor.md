@@ -959,6 +959,54 @@ dois, na pasta de configuração do usuário do sistema que roda o servidor
 | `<config>/<serviço>-tokens/<hash>` | um arquivo por token salvo (Hub, W&B, Comet, Zenodo, GitHub), com nome derivado da conta e do caminho absoluto de `outputs/profiles` |
 | `<config>/colab/<conta>/` | o login do Colab, só numa instalação local (o Colab fica desligado no servidor) |
 
+### Entregar os segredos por arquivo
+
+A chave dos tokens (`VISIONFORGE_TOKEN_KEY`, ADR-253) e o *client secret* do
+GitHub (`VISIONFORGE_GITHUB_CLIENT_SECRET`, ADR-250) são lidos do ambiente.
+Para não deixá-los num `.env`, no compose ou no histórico do shell, ponha
+[`deploy/server/load-secrets.sh`](../../deploy/server/load-secrets.sh) na
+frente do comando: ele lê cada um de um arquivo, exporta e inicia o
+VisionForge. Para cada variável que ainda não tem valor, ele procura, nesta
+ordem:
+
+1. o arquivo indicado em `<VARIÁVEL>_FILE` (por exemplo `VISIONFORGE_TOKEN_KEY_FILE`);
+2. `$CREDENTIALS_DIRECTORY/<variável em minúsculas>`, o `LoadCredential=` do systemd;
+3. `/run/secrets/<variável em minúsculas>`, um *secret* do Docker ou do Compose
+   (outra pasta com `VISIONFORGE_SECRETS_DIR`).
+
+O valor nunca vai para a linha de comando nem para o log; o log diz só de
+qual arquivo leu. A quebra de linha no fim do arquivo é ignorada. A variável
+definida junto com o `_FILE`, um `_FILE` que não pode ser lido ou um arquivo
+vazio impedem o início (código de saída 78): um segredo que você quis
+entregar e não chegou deixaria os tokens em texto puro sem ninguém perceber.
+
+- **systemd:** [`deploy/server/visionforge.service`](../../deploy/server/visionforge.service)
+  é uma unit de exemplo com `LoadCredential=`. O arquivo da chave fica só
+  para o root (`0600`); o systemd entrega ao serviço uma cópia privada, que
+  não aparece em `systemctl show`.
+- **Docker Compose:** o override
+  [`deploy/server/docker-compose.secrets.yml`](../../deploy/server/docker-compose.secrets.yml)
+  monta a chave como *secret* e usa o script como `entrypoint`:
+
+  ```bash
+  python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' > token.key
+  chmod 0440 token.key && sudo chgrp 1000 token.key
+  export VISIONFORGE_TOKEN_KEY_FILE="$PWD/token.key"
+  docker compose -f deploy/server/docker-compose.yml -f deploy/server/docker-compose.secrets.yml up --build -d --wait
+  ```
+
+  Fora do Swarm o Compose monta o arquivo com o dono e o modo que ele tem na
+  máquina, por isso o `chgrp 1000`: é o grupo do usuário `forge` da imagem.
+  Deixe `VISIONFORGE_TOKEN_KEY` vazia; com valor, ela vale no lugar do arquivo.
+
+O processo de cada treino não recebe nenhuma das duas variáveis (os nomes
+levam `KEY` e `SECRET`, que o servidor tira do ambiente do job, ADR-248).
+*Verificado:* o script com `sh` (dash) nas três origens, na ordem, e nas três
+recusas (`tests/gui/test_load_secrets.py`); `docker compose config` com o
+override; `systemd-analyze verify` da unit (só reclama dos caminhos de
+exemplo). *Não verificado:* a pilha subindo com o *secret* e a unit num
+systemd de verdade.
+
 ### Backup
 
 Um backup completo é a pasta `outputs/` inteira mais a pasta de configuração.
