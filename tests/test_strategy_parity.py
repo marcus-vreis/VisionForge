@@ -85,11 +85,15 @@ _YES = Cell(SUPPORTED)
 # ADR-131: anomaly has no labelled validation split, so a sweep would rank
 # its trials on test AUROC. The route answers 422, the command exits 2.
 _ANOMALY_SWEEP = Cell(REFUSED, "ADR-131", "sweep.anomaly_selection_unavailable")
-# ADR-041 deferred K-fold for detection and anomaly and ADR-184 kept the
-# command to the tasks the GUI has it for: no route, no panel option, and the
-# command exits 2 naming the tasks that have it. Whether these two cells are
-# outside "where statistically valid" is the owner's call (docs/dev/DOMAIN.md).
+# ADR-041 deferred K-fold for detection and ADR-184 kept the command to the
+# tasks the GUI has it for: no route, no panel option, and the command exits 2
+# naming the tasks that have it.
 _KFOLD_DEFERRED = Cell(ABSENT, "ADR-041", "cli.cv_unavailable")
+# ADR-269: anomaly trains on normal images only and labels only its test split,
+# so a fold of the training images measures nothing. Outside "where
+# statistically valid": no route, no panel option, and the command exits 2
+# saying why.
+_ANOMALY_KFOLD = Cell(ABSENT, "ADR-269", "cli.cv_anomaly")
 
 MATRIX: dict[str, dict[str, Cell]] = {
     CLASSIFICATION: dict.fromkeys(STRATEGIES, _YES),
@@ -100,7 +104,7 @@ MATRIX: dict[str, dict[str, Cell]] = {
         REPLICATES: _YES,
         PAIRED: _YES,
         SWEEP: _ANOMALY_SWEEP,
-        KFOLD: _KFOLD_DEFERRED,
+        KFOLD: _ANOMALY_KFOLD,
     },
     DETECTION: {
         SINGLE: _YES,
