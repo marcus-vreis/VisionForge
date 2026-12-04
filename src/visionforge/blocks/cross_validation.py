@@ -569,6 +569,9 @@ class CrossValidationBlock(ExperimentBlock):
             # Read by the LaTeX caption; a report without it predates ADR-242
             # and selected each fold's best epoch.
             "select_on": cv.select_on,
+            # How the folds were drawn, copied into the group (ADR-268).
+            "shuffle": cv.shuffle,
+            "fold_seed": cv.fold_seed,
             "fold_results": [
                 {
                     "fold": r["fold"],

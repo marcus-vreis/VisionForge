@@ -19,7 +19,7 @@ functions that use them.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -149,6 +149,27 @@ def reproduce_runner_for(task: str) -> Any:
         getattr(module, "__file__", None) or "user_tasks/",
     )
     return CustomTaskRunner(info)
+
+
+def reproduce_kfold(
+    task: str, config: dict[str, Any], split: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Re-run a K-fold for ``visionforge reproduce``: the ``cv`` strategy, on ``split``.
+
+    ``split`` is the recorded ``n_folds``, ``shuffle``, ``fold_seed`` and
+    ``select_on``; the report, its files and the History group are the ones
+    ``visionforge run`` writes for that strategy (ADR-268).
+
+    Raises:
+        ValueError: for a task without a K-fold here, or options the K-fold
+            request refuses, before any training.
+        RuntimeError: when every fold failed.
+    """
+    if task not in _CV_TASKS:
+        raise ValueError(
+            tr("cli.cv_unavailable", task=task, tasks=", ".join(_CV_TASKS))
+        )
+    return _run_cv(dict(split), config, DEFAULT_MODELS_DIR)
 
 
 def _run_id(name: str, infix: str = "") -> str:

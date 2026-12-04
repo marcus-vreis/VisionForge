@@ -13,12 +13,13 @@ VisionForge is below `1.0.0`: the configuration schema and the HTTP API may stil
 - **Reproduction of researcher-defined tasks:** `visionforge reproduce` also takes the single run or replicate group of a task from `user_tasks/`, with the same verdict; the task's code comes from the reproducer's own `user_tasks/`, since a bundle carries no code (ADR-259).
 - **Reproduction of a paired comparison:** `visionforge reproduce` re-trains every variant of a paired comparison on one seed they all finished and judges each pair's difference against the prediction interval of one paired difference, with a Bonferroni split over the pairs (ADR-260).
 - **Reproduction of a sweep:** `visionforge reproduce` re-trains the winner of a sweep on its seed and reports the delta of the metrics the trials were ranked by, with no verdict: a sweep records no spread between seeds to judge it by (ADR-267).
+- **Reproduction of a K-fold:** `visionforge reproduce` re-runs a regression or segmentation K-fold on its recorded folds and judges its mean by a Nadeau–Bengio corrected prediction interval, marked provisional; the K-fold group now records `select_on`, `shuffle` and `fold_seed`, and an older K-fold bundle exits 2 (ADR-268).
 
 `0.22.0` shipped everything that was listed here, and four items that were under "Planned next": the paired comparison in the GUI for the five task families, `ultralytics` as the optional `detection` extra, the guaranteed offline mode (`--offline`) and the Apple Silicon GPU (`mps`, experimental until it is validated on a real Mac). The full list is in the [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Planned next
 
-- **Reproduction of a K-fold:** `visionforge reproduce` for K-fold bundles.
+- **Reproduction of classification sweeps and K-folds:** `visionforge reproduce` for the classification blocks `grid_search`, `random_search`, `model_comparison` and `cross_validation`, which still exit 2.
 
 ## Criteria for `1.0.0`
 
@@ -43,12 +44,13 @@ O VisionForge está abaixo da `1.0.0`: o schema de configuração e a API HTTP a
 - **Reprodução de tarefas definidas pelo pesquisador:** `visionforge reproduce` também aceita a execução única ou o grupo de réplicas de uma tarefa de `user_tasks/`, com o mesmo veredito; o código da tarefa vem do `user_tasks/` de quem reproduz, porque o bundle não carrega código (ADR-259).
 - **Reprodução de comparação pareada:** `visionforge reproduce` retreina cada variante de uma comparação pareada numa semente que todas terminaram e julga a diferença de cada par pelo intervalo de predição de uma diferença pareada, com Bonferroni entre os pares (ADR-260).
 - **Reprodução de sweep:** `visionforge reproduce` retreina a vencedora de um sweep na semente dela e relata a diferença nas métricas pelas quais as tentativas foram ordenadas, sem veredito: um sweep não registra variação entre sementes para julgá-la (ADR-267).
+- **Reprodução de K-fold:** `visionforge reproduce` roda de novo um K-fold de regressão ou segmentação nos folds registrados e julga a média por um intervalo de predição com a correção de Nadeau–Bengio, marcado como provisório; o grupo do K-fold passa a gravar `select_on`, `shuffle` e `fold_seed`, e um bundle de K-fold anterior sai com código 2 (ADR-268).
 
 A `0.22.0` levou tudo o que estava listado aqui e quatro itens que estavam em "Próximos passos": a comparação pareada na GUI nas cinco famílias de tarefa, o `ultralytics` como extra opcional `detection`, o modo offline garantido (`--offline`) e a GPU Apple Silicon (`mps`, experimental até ser validada num Mac de verdade). A lista completa está no [`CHANGELOG.md`](../CHANGELOG.md).
 
 ## Próximos passos
 
-- **Reprodução de K-fold:** `visionforge reproduce` para bundles de K-fold.
+- **Reprodução de sweep e K-fold de classificação:** `visionforge reproduce` para os blocos de classificação `grid_search`, `random_search`, `model_comparison` e `cross_validation`, que ainda saem com código 2.
 
 ## Critérios para a `1.0.0`
 

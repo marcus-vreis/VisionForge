@@ -8409,6 +8409,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Amended 2026-12-04 (ADR-267):** a sweep bundle is no longer refused: its winner is re-trained on its seed and the delta of the ranked metrics is reported without a verdict (`no_interval`, exit 0). K-fold bundles still exit 2.
 
+**Amended 2026-12-04 (ADR-268):** a regression or segmentation K-fold bundle is no longer refused: the whole K-fold runs again on its recorded folds (`select_on`, `shuffle` and `fold_seed`, now in the group) and its mean is judged by a Nadeau–Bengio corrected prediction interval marked provisional. A K-fold bundle written before ADR-268 exits 2; a classification K-fold still does.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18
@@ -9917,6 +9919,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 **Amended 2026-12-04 (ADR-267):** a sweep bundle is reproduced too (its winner, without a verdict). K-fold bundles still exit 2.
 
+**Amended 2026-12-04 (ADR-268):** a K-fold bundle is reproduced too (the whole K-fold on its recorded folds, a provisional verdict on its mean). No researcher-defined task has a K-fold, so for one nothing changes.
+
 ## ADR-260 — `visionforge reproduce` judges a paired comparison by the prediction interval of one paired difference
 
 **Date:** 2026-12-02
@@ -10090,6 +10094,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 **Amended 2026-12-04 (ADR-267):** `reproduce` now accepts a sweep, so its `user_code` is compared as a single run's is; the "Known limits" line still holds for K-fold.
 
+**Amended 2026-12-04 (ADR-268):** `reproduce` accepts a regression or segmentation K-fold too, and its report carries `user_code` like the others; a classification K-fold is still refused.
+
 ## ADR-267 — `visionforge reproduce` re-trains a sweep's winner and reports the delta without a verdict
 
 **Date:** 2026-12-04
@@ -10119,3 +10125,45 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *S-B: re-train the winner on r new seeds and judge the recorded value against their prediction interval.* Costs r/T, and "outside" would mostly measure the selection optimism above, which the output would then have to explain as not a failed reproduction.
 - *S-C: re-train the winner and the runner-up on r ≥ 6 paired new seeds and run the project's paired test.* Costs at least 12/T, and the two finalists of a sweep are usually close, so "inconclusive" would be the typical answer; the replicated comparison already makes that claim.
 - *Re-run the whole sweep.* `search_space` and the sampler's seed are not in the group, and Optuna picks each trial from the previous results; only a grid could be redone faithfully, at the cost of the whole sweep and with an arbitrary threshold on rank agreement.
+
+**Amended 2026-12-04 (ADR-268):** a regression or segmentation K-fold bundle is no longer refused either: the whole K-fold runs again on its recorded folds and its mean is judged by a provisional corrected interval.
+
+## ADR-268 — `visionforge reproduce` re-runs a K-fold on its recorded folds and judges its mean by a corrected interval, provisionally
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Extends:** ADR-210 (`visionforge reproduce`), ADR-260 (paired comparison), ADR-267 (sweep), ADR-013 (run.json contract), ADR-123 (a K-fold as one History group), ADR-242 (`select_on`)
+
+**Context:** ADR-210, ADR-259, ADR-260 and ADR-267 refused a K-fold bundle with exit 2. Its group (`run_groups._copy_kfold_group`) holds `n_folds`, the children (`fold`, `status`, `metrics`) and, per metric, the `mean`, `std` and `n` over the folds. A regression or segmentation K-fold draws its folds with scikit-learn's `KFold(shuffle=..., random_state=fold_seed)` (`blocks/_cv_common.run_folds`) and scores each fold on the epoch `select_on` picks (ADR-242), but none of the three was in the group, so a bundle could say neither which folds were drawn nor which epoch was scored. The spread over the folds is not a spread over seeds: the folds' training sets overlap, so their scores are not independent, and no unbiased estimator of a K-fold's variance exists [Bengio & Grandvalet 2004]. The project owner chose, among three candidate rules for K-fold (decision D-012), K-C: re-run the whole K-fold and judge its new mean by a prediction interval with the Nadeau–Bengio correction, recording `select_on`, `shuffle` and `fold_seed` in the group; and, for this implementation, to re-run it on the same folds.
+
+**Decision:**
+
+- Contract: the K-fold group of every task records `select_on`, `shuffle` and `fold_seed`; additive keys, no `schema_version` bump (ADR-013). `CrossValidationReport` carries `shuffle` and `fold_seed` from the run's split settings, `finish_kfold` writes them in the report the group is copied from, and the classification block `cross_validation` writes them from its `config.cross_validation`. A CV runner that does not set them leaves them null.
+- `bundle_kind` accepts `kfold`. A group without one of the three keys exits 2 naming them, saying the bundle was written before ADR-268 and that running the K-fold again with this version gives a bundle that can be reproduced; a value of the wrong type exits 2 as "the bundle is inconsistent". The check runs before the dataset is looked for.
+- The whole K-fold runs again, K trainings, through the CV runner `visionforge run` uses (`cli_strategies.reproduce_kfold` calls `_run_cv`), with the recorded `n_folds`, `shuffle`, `fold_seed` and `select_on`, so on the same data it draws the same folds. The config is the recorded one, named `<name>_repro`, on the recorded `training.seed`; `--seed N` trains another seed on the same folds. Dataset and outputs are handled as in every reproduction.
+- Verdict on the mean of each metric the record aggregates: inside when `m̄' ∈ m̄ ± t(0.975; n−1) · s · √(2 · (1/n + n_te/n_tr))`, where `m̄`, `s` and `n` are the recorded `mean`, `std` and `n`, `m̄'` the new K-fold's mean and `n_te/n_tr ≈ 1/(K−1)`; the interval is clipped to the metric's domain as in ADR-210. The half-width is 2.63·s for K = 5 and 1.47·s for K = 10. A metric with fewer than two finite folds, or a non-finite mean or std, has no interval; a metric the new K-fold does not report is not judged; a reported metric with no finite new fold is outside. `verdict` and the exit code follow ADR-210: 0 inside or with no interval, 1 outside.
+- Each fold's metrics are compared with the recorded fold's (a delta, no interval) when the seed is the recorded one; no fold is judged.
+- Besides the keys of a single run's report, the JSON carries `n_folds`, `shuffle`, `fold_seed`, `select_on`, `report_dir`, `folds`, `question`, `not_guaranteed`, `provisional: true` and `provisional_reason`; each metric row carries `pi95`, `t_quantile`, `test_train_ratio`, `half_width_factor`, and the recorded and new `std` and `n`.
+- A classification K-fold (block `cross_validation`) is still refused by `task_of`, as every classification block other than a plain training is (ADR-210), though its group now records the three keys.
+
+**Reason:**
+
+- The correction is published: the Nadeau–Bengio corrected t test replaces the `1/n` in the variance of the mean by `1/n + n_te/n_tr` [Nadeau & Bengio 2003; Bouckaert & Frank 2004, §3.2–3.3; Benavoli et al. 2017, §2, eq. (1)]. Benavoli et al. note that the heuristic was made for random subsampling and is used as an approximation for K-fold. `n_te/n_tr ≈ 1/(K−1)` because `KFold` makes folds of `n//K` or `n//K + 1` samples.
+- The factor 2 is not. It treats the record and the reproduction as two estimates that each have that variance, so their difference has twice of it. This is the project's inference, not a form found in the literature. The material behind D-012 derived it for a new partition and a new training seed and argued that it is conservative when both runs share the dataset, as `reproduce` does.
+- The only check is a toy simulation (`D-012-sim-kfold.py`: master seed 20261202, 1000 repetitions per case, ridge regression and ridge over random Fourier features drawn by the training seed, one synthetic dataset). There the interval covered a new K-fold with a new partition and seed in 0.968–1.000 of the repetitions and a K-fold on a new dataset in 0.935–0.986, while treating the folds as independent (`√(2/K)`) covered 0.900–0.913 when the seed noise was shared by the folds. It is a linear toy, not a network, it did not measure this interval on the recorded partition, and it does not replace a check on a real K-fold. That is why the report marks the verdict provisional and says why.
+- Same folds: the owner's instructions for this implementation re-run the recorded folds, as every other reproduction re-trains the recorded seed; in a deterministic environment the means then come back unchanged and the interval tolerates environment differences up to the scale the record documents (ADR-210's reasoning). Inference: on the recorded folds and seed the means move less than they would for the new partition and seed the interval was derived for, so the verdict is more tolerant than in that setting.
+- `select_on` changes the numbers (the best epoch against the last one), so a reproduction must score the same epoch; `shuffle` and `fold_seed` fix the folds.
+
+**Consequences:** a published regression or segmentation K-fold is re-run with one command at the cost of the original (K trainings) and gets a verdict on its mean. K-fold bundles written before this ADR cannot be reproduced and exit 2; running the K-fold again gives one that can. The report says `provisional` and why, but the exit code of "outside" is 1 as in every reproduction.
+
+**Known limits:** `n_te/n_tr` is approximated by `1/(K−1)`, not read from the fold sizes, which the children do not record. With K = 5 the quantile is `t(0.975; 4) = 2.776`. Seed variation shared by every fold is not in `s`. The interval is a heuristic and the factor 2 an inference. A new partition, the form the D-012 material proposed, is not offered: `--seed` changes the training seed, not the folds. A classification K-fold exits 2.
+
+**Verified:** `tests/core/test_reproduce_kfold.py` (37 tests): the half-width factors 2.63·s and 1.47·s by hand; r2 folds 0.78–0.82 (mean 0.80, std √2.5e-4) give the interval [0.7583533, 0.8416467]; a new mean of 0.8416 inside and 0.8417 outside, 0.7584 inside and 0.7583 outside; clipping to the domain; no interval with fewer than two folds or non-finite values; a metric with no finite new fold outside and one not reported not judged; `finish_kfold` recording the three keys; a group without each key, and a real group written without them, refused naming them before the dataset is looked for; values of the wrong type refused as inconsistent; a classification `cross_validation` group still refused; the plan (recorded folds, seed, name, outputs) and `--seed`; reports inside (provisional, exit 0) and outside (exit 1), fold deltas not judged, a missing K-fold runner. `tests/blocks/test_regression_cv.py` and `tests/blocks/test_cross_validation.py`: the report and the group carry `shuffle` and `fold_seed` (and `select_on`). `tests/test_cli_reproduce.py`: exit 0 inside and 1 outside with the numbers above; an old bundle exits 2 naming the fields with no training; a task without a K-fold exits 2; end to end on CPU, a 2-fold, 1-epoch regression K-fold run with `visionforge run` (`fold_seed` 5), bundled and reproduced: exit 0, `inside_interval`, `provisional`, a delta of 0 for every mean and every fold, the folds' runs under `--output`, the original runs' run.json unchanged. *Not verified:* a GPU, a segmentation K-fold end to end, the interval's coverage on a real K-fold.
+
+**Alternatives considered:**
+
+- *K-A: re-run the folds and report the delta per fold, without a verdict.* No judgment at all, where the record has a spread to judge the mean by.
+- *K-B: re-run one fold and judge it against the spread of the folds (ADR-210 transposed).* A category error: the spread over folds measures another piece of the data, not another run of the experiment, and it assumes independent folds, which the overlapping training sets break [Bengio & Grandvalet 2004].
+- *K-C on a new partition and a new seed, as the D-012 material proposed.* It asks whether the estimate repeats with other folds, closer to whether the conclusion repeats [Bouthillier et al. 2021, recommendation 1]; the owner's instructions keep the recorded folds, and offering a new partition is left to the backlog.
+- *Treat the folds as independent (`√(2/K)` without the correction).* In the toy it under-covered (0.900–0.913) when the seed noise was shared by the folds.
+- *Bump `schema_version`.* The keys are additive and an older reader loses nothing.

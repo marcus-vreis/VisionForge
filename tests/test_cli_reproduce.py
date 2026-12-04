@@ -203,7 +203,7 @@ def test_a_missing_bundle_exits_2(
     _assert_exit_2(capsys, code, "none.zip")
 
 
-@pytest.mark.parametrize("kind", ["kfold"])
+@pytest.mark.parametrize("kind", ["ensemble"])
 def test_an_unsupported_kind_exits_2_naming_it(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -643,6 +643,165 @@ def test_a_sweep_reproduces_its_winner_on_cpu_end_to_end(
         # Same code, seed and CPU: the winner's validation numbers come back.
         assert row["delta"] == pytest.approx(0.0, abs=1e-6)
     assert set(report["evaluation_metrics"]) >= {"r2", "mae", "rmse"}
+    assert report["environment_diff"]["torch"]["same"] is True
+    for path, raw in originals.items():
+        assert (path / "run.json").read_bytes() == raw
+
+
+def _kfold_record(tmp_path: Path) -> dict[str, Any]:
+    """Five folds, r2 mean 0.80 and std sqrt(2.5e-4); interval 0.80 ± 0.0416467."""
+    values = [0.78, 0.79, 0.80, 0.81, 0.82]
+    return {
+        "config": _config(tmp_path),
+        "metrics": {"val_r2": 0.8, "total_epochs": 5},
+        "block": "kfold",
+        "group": {
+            "kind": "kfold",
+            "n_folds": 5,
+            "select_on": "best",
+            "shuffle": True,
+            "fold_seed": 42,
+            "children": [
+                {"fold": i, "status": "success", "metrics": {R2: v}}
+                for i, v in enumerate(values)
+            ],
+            "aggregates": {
+                R2: {"mean": 0.8, "std": 0.0158113883, "n": 5, "std_ddof": 1}
+            },
+        },
+    }
+
+
+def _fake_kfold(mean: float) -> Any:
+    def run(task: str, config: dict[str, Any], split: Any) -> dict[str, Any]:
+        return {
+            "fold_results": [
+                {"fold": i, "status": "success", "metrics": {R2: mean}}
+                for i in range(split["n_folds"])
+            ],
+            "aggregate": {R2: {"mean": mean, "std": 0.0, "n": split["n_folds"]}},
+        }
+
+    return run
+
+
+@pytest.mark.parametrize(
+    ("mean", "code", "verdict"),
+    [(0.8416, 0, "inside_interval"), (0.8417, 1, "outside_interval")],
+)
+def test_a_k_fold_is_judged_by_its_mean(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    mean: float,
+    code: int,
+    verdict: str,
+) -> None:
+    monkeypatch.setattr(cli, "reproduce_kfold", _fake_kfold(mean))
+    bundle = _record_bundle(tmp_path, _kfold_record(tmp_path))
+    exit_ = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    report = json.loads(capsys.readouterr().out)
+    assert exit_ == code
+    assert (report["kind"], report["seed"], report["verdict"]) == ("kfold", 3, verdict)
+    assert report["provisional"] is True
+    (row,) = report["metrics"]
+    assert row["pi95"] == pytest.approx([0.7583533, 0.8416467], abs=1e-6)
+
+
+def test_a_k_fold_written_before_its_folds_were_recorded_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(cli, "reproduce_kfold", _fake_kfold(0.8))
+    record = _kfold_record(tmp_path)
+    for field in ("select_on", "shuffle", "fold_seed"):
+        del record["group"][field]
+    bundle = _record_bundle(tmp_path, record)
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    _assert_exit_2(capsys, code, "(select_on, shuffle, fold_seed)")
+    assert not (tmp_path / "out" / "models").exists()
+
+
+def test_a_k_fold_of_a_task_without_one_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    record = _kfold_record(tmp_path)
+    record["config"]["task"] = "anomaly"
+    bundle = _record_bundle(tmp_path, record)
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    _assert_exit_2(capsys, code, "anomaly")
+
+
+def test_a_k_fold_reproduces_on_cpu_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """A 2-fold, 1-epoch regression K-fold, bundled, re-run on the same folds."""
+    from visionforge.utils.selftest_data import build_regression_dataset
+
+    base = build_regression_dataset(tmp_path / "dataset", rows=8)
+    config = _config(tmp_path, name="kf")
+    config["data"].update(
+        {
+            "base_dir": str(base),
+            "num_workers": 0,
+            "pin_memory": False,
+            "transforms": {"image_size": 32},
+        }
+    )
+    config["output"] = {
+        key: str(tmp_path / "original" / key.removesuffix("_dir"))
+        for key in ("models_dir", "graphics_dir", "logs_dir", "reports_dir")
+    }
+    strategy = {"kind": "cv", "n_folds": 2, "fold_seed": 5}
+    envelope = tmp_path / "run.yaml"
+    envelope.write_text(
+        yaml.safe_dump({"strategy": strategy, "config": config}), encoding="utf-8"
+    )
+    assert _invoke(monkeypatch, ["run", str(envelope)]) == 0
+    (group_dir,) = (tmp_path / "original" / "models" / "kf_cv").iterdir()
+    group = json.loads((group_dir / "run.json").read_text(encoding="utf-8"))["group"]
+    assert (group["select_on"], group["shuffle"], group["fold_seed"]) == (
+        "best",
+        True,
+        5,
+    )
+    originals = {
+        Path(c["run_dir"]): (Path(c["run_dir"]) / "run.json").read_bytes()
+        for c in group["children"]
+    }
+    bundle = export_experiment_bundle(group_dir, tmp_path / "kf.zip")
+    capsys.readouterr()
+
+    out = tmp_path / "repro"
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), "--output", str(out)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0, report
+    assert (report["kind"], report["seed"], report["n_folds"]) == ("kfold", 3, 2)
+    assert (report["shuffle"], report["fold_seed"], report["select_on"]) == (
+        True,
+        5,
+        "best",
+    )
+    assert report["verdict"] == "inside_interval"
+    assert report["provisional"] is True
+    rows = {r["name"]: r for r in report["metrics"]}
+    assert set(rows) >= {"r2", "mae", "rmse"}
+    for row in rows.values():
+        assert row["pi95"] is not None
+        # Same folds, code, seed and CPU: the K-fold's means come back.
+        assert row["delta"] == pytest.approx(0.0, abs=1e-6)
+    assert [f["fold"] for f in report["folds"]] == [0, 1]
+    for fold in report["folds"]:
+        assert Path(fold["run_dir"]).is_relative_to(out / "models")
+        for metric in fold["metrics"]:
+            assert metric["delta"] == pytest.approx(0.0, abs=1e-6)
+    assert Path(report["report_dir"]).is_relative_to(out / "reports")
     assert report["environment_diff"]["torch"]["same"] is True
     for path, raw in originals.items():
         assert (path / "run.json").read_bytes() == raw
