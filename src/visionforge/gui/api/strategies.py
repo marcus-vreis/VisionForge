@@ -87,7 +87,6 @@ from visionforge.utils.messages import tr
 
 # A comparison's strategy, report name and default job name.
 _COMPARISON = "comparison"
-_SUCCESS = "success"
 
 # How a running job reports progress, and what a job's body returns: its report
 # and what ran ("3 trials"), for the log.
