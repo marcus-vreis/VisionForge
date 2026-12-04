@@ -366,8 +366,9 @@ Worth knowing before you start:
   Roboflow delivers detection (YOLO layout) and classification, and Kaggle
   downloads any archive as published; regression, segmentation and anomaly need
   a dataset already in their layout.
-- **No K-fold for detection or anomaly**, by design: Ultralytics owns its
-  training loop, and an unsupervised fold without anomalies measures nothing.
+- **No K-fold for anomaly**, by design: training sees normal images only, so
+  a fold without anomalies measures nothing (ADR-269). Detection K-fold is in
+  the **next release** (ADR-270).
 
 Found something?
 [Open an issue](https://github.com/marcus-vreis/VisionForge/issues/new/choose).
@@ -785,8 +786,9 @@ Vale saber antes de começar:
   detecção (layout YOLO) e classificação, e o Kaggle baixa o arquivo como o
   autor publicou; regressão, segmentação e anomalia precisam de um dataset já
   no formato delas.
-- **Sem K-fold em detecção e anomalia**, de propósito: o Ultralytics é dono do
-  próprio laço de treino, e um fold de validação sem anomalias não mede nada.
+- **Sem K-fold em anomalia**, de propósito: o treino vê só imagens normais, e
+  um fold sem anomalias não mede nada (ADR-269). O K-fold de detecção chega na
+  **próxima release** (ADR-270).
 
 Achou algum problema?
 [Abra uma issue](https://github.com/marcus-vreis/VisionForge/issues/new/choose).

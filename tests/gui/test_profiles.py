@@ -1201,6 +1201,7 @@ class TestEverySubmissionIsScoped:
         ],
         ("/api/regression/cv", "regression", "cv"),
         ("/api/segmentation/cv", "segmentation", "cv"),
+        ("/api/detection/cv", "detection", "cv"),
         ("/api/classification/replicates", "classification", "replicates"),
         (
             "/api/classification/replicated-comparison",

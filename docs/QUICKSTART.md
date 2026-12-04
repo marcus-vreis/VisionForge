@@ -170,7 +170,7 @@ config:
   # ...
 ```
 
-K-fold (regression and segmentation; classification uses
+K-fold (regression, segmentation and detection; classification uses
 `block: cross_validation`):
 
 ```yaml
@@ -406,7 +406,7 @@ config:
   # ...
 ```
 
-K-fold (regressão e segmentação; a classificação usa
+K-fold (regressão, segmentação e detecção; a classificação usa
 `block: cross_validation`):
 
 ```yaml
