@@ -122,6 +122,7 @@ def test_custom_task_engine_resolves_on_first_use(
     [
         ("visionforge.blocks.regression_cv", "run_regression_cross_validation"),
         ("visionforge.blocks.segmentation_cv", "run_segmentation_cross_validation"),
+        ("visionforge.blocks.detection_cv", "run_detection_cross_validation"),
     ],
 )
 def test_cv_fronts_delegate_to_the_task_module(

@@ -2768,6 +2768,32 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "cross_validation' in a plain config, without 'strategy'."
         ),
     },
+    "cv.detection_needs_base_dir": {
+        "pt": (
+            "O K-fold de detecção divide as imagens do split de treino de "
+            "'data.base_dir' (layout YOLO). Tire 'data.data_yaml' da config e "
+            "aponte 'data.base_dir' para a pasta do dataset."
+        ),
+        "en": (
+            "Detection K-fold divides the images of the train split of "
+            "'data.base_dir' (YOLO layout). Remove 'data.data_yaml' from the "
+            "config and point 'data.base_dir' at the dataset folder."
+        ),
+    },
+    "cv.detection_last_patience": {
+        "pt": (
+            "select_on: 'last' não combina com training.patience={patience}: a "
+            "parada antecipada do Ultralytics lê a validação do próprio fold, "
+            "então a última época ainda seria escolhida por ela. Use "
+            "training.patience: 0 ou select_on: 'best'."
+        ),
+        "en": (
+            "select_on: 'last' cannot be combined with "
+            "training.patience={patience}: Ultralytics' early stopping reads the "
+            "fold's own validation split, so the last epoch would still be "
+            "chosen by it. Use training.patience: 0 or select_on: 'best'."
+        ),
+    },
     "cli.cv_anomaly": {
         "pt": (
             "Validação cruzada K-fold não se aplica à detecção de anomalia "
