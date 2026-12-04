@@ -2669,6 +2669,23 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "As seeds da comparação precisam ser distintas.",
         "en": "Comparison seeds must be unique.",
     },
+    "compare.model_source_fixed": {
+        "pt": (
+            "A config base fixa {field}, que vale no lugar de model.name: cada "
+            "arquitetura de model_names treinaria o mesmo modelo e o relatório "
+            "pareceria comparar modelos diferentes. Nada foi treinado. Remova "
+            "{field} da config base, ou compare com uma comparação replicada (uma "
+            "variante por modelo) ou um sweep que varie {field}."
+        ),
+        "en": (
+            "The base config sets {field}, which replaces model.name: every "
+            "architecture in model_names would train the same model and the "
+            "report would look like a comparison of different models. Nothing was "
+            "trained. Remove {field} from the base config, or compare with a "
+            "replicated comparison (one variant per model) or a sweep that varies "
+            "{field}."
+        ),
+    },
     "compare.model_names_invalid": {
         "pt": (
             "A tarefa não aceita estas arquiteturas de model_names: {names}. "

@@ -10027,3 +10027,21 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 - *A table with every metric of each architecture.* The sweep table shows only the ranking metric; one metric keeps the column count fixed across tasks and names what the order is by.
 - *Show failed and stopped architectures as rows with dashes, as the K-fold table does.* The sweep table lists only finished trials and counts the rest in the note; a ranking with unranked rows reads as a tie at the bottom.
+
+## ADR-265 — A model comparison refuses a base config that fixes the model source
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-263 (names checked before training), ADR-044 (model comparison), ADR-048 and ADR-051 (`custom_model`, `timm_model`), ADR-262 (`model_comparison` in `visionforge run`), ADR-002 (fail before GPU time), ADR-184 (an invalid envelope exits with status 2)
+
+**Context:** a trial of the single-seed comparison (`POST /api/<task>/compare`, `strategy.kind: model_comparison`) is the base config with only `model.name` replaced. The regression factory builds `model.custom_model` or `model.timm_model` when either is set, and the segmentation factory builds `model.custom_model`; `model.name` is then not read. A base config carrying one of them (a form with the field left filled, a YAML exported from a single run of a custom model) made every trial train the same model, and the report ranked N identical runs under N architecture names, differing only by noise. Nothing in the report said so. The classification block `model_comparison` already refuses these fields (`config.model_comparison_fixed_model`, addendum to ADR-044); detection and anomaly configs have no such field. ADR-263 checked the names and left this case, recorded in the backlog.
+
+**Decision:** `core.comparison.validate_model_names` first looks at `model` in the base config dict: when `custom_model` or `timm_model` is set (a blank text counts as unset, as the config classes read it), it raises `ValueError` (`compare.model_source_fixed`, PT and EN) naming that field and saying nothing was trained. The message tells the person to remove the field from the base config, or to compare with a replicated comparison (one variant per model) or a sweep that varies the field. The check runs before the names, since it is a problem of the base config and makes the names moot. It reuses the three call sites of ADR-263: the route answers 422, `visionforge run` exits with status 2, and `run_model_comparison` raises before any trial, so the two surfaces refuse alike. The check reads the dict, not the config class, so it stays task-agnostic as the module is. `model.weights_path` is not part of it: it loads one checkpoint into every architecture, which fails on a shape mismatch instead of passing as a different model.
+
+**Consequences:** a comparison that would have trained one model N times costs no training on either surface and says which field to remove. A base config without the fields runs as before. `tests/core/test_comparison.py` covers the function and the orchestrator with the real regression model factory; `tests/test_strategy_parity.py` asserts the 422 and the exit status 2 for regression (both fields) and segmentation. No existing test used the combination.
+
+**Alternatives considered:**
+
+- *Clear the field per trial.* The run would differ from the config as written and hide that the field was ignored; the classification block refuses for the same reason.
+- *Vary the source in the comparison (`model_names` as `timm_model` or `custom_model` entries).* A new feature with its own validation and report shape; proposed in the backlog, not part of this fix.
+- *Put the check in each task config.* Four validators to keep in step, and only the comparison needs it: the same fields are valid in a single run.

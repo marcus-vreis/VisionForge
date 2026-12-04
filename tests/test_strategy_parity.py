@@ -658,6 +658,66 @@ def test_visionforge_run_refuses_unknown_architectures_before_training(
     assert ", ".join(_BAD_NAMES) in capsys.readouterr().err
 
 
+# The model sources a task's config has besides `model.name`, which win over it
+# (ADR-265): a comparison on top of one would train the same model N times.
+_FIXED_SOURCES = [
+    (REGRESSION, "custom_model"),
+    (REGRESSION, "timm_model"),
+    (SEGMENTATION, "custom_model"),
+]
+
+
+def _with_source(base: dict[str, Any], field: str) -> dict[str, Any]:
+    return {**base, "model": {**base.get("model", {}), field: "mine"}}
+
+
+@pytest.mark.parametrize(("task", "field"), _FIXED_SOURCES)
+def test_the_api_refuses_a_fixed_model_source_before_queuing(
+    task: str,
+    field: str,
+    base_configs: dict[str, dict[str, Any]],
+    client: TestClient,
+    submitted: list[tuple[str, str]],
+) -> None:
+    resp = client.post(
+        f"/api/{task}/compare",
+        json={
+            "config": _with_source(base_configs[task], field),
+            "model_names": _ARCHITECTURES[task],
+        },
+        headers={"X-VF-Lang": "en"},
+    )
+    assert resp.status_code == 422, resp.text
+    assert f"model.{field}" in resp.json()["detail"]
+    assert submitted == []
+
+
+@pytest.mark.parametrize(("task", "field"), _FIXED_SOURCES)
+@pytest.mark.usefixtures("orchestrators")
+def test_visionforge_run_refuses_a_fixed_model_source_before_training(
+    task: str,
+    field: str,
+    base_configs: dict[str, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    path = _write(
+        tmp_path,
+        {
+            "strategy": {
+                "kind": MODEL_COMPARISON_KIND,
+                "model_names": _ARCHITECTURES[task],
+            },
+            "config": _cli_config(task, _with_source(base_configs[task], field)),
+        },
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        _run_main(monkeypatch, path)
+    assert exit_info.value.code == 2
+    assert f"model.{field}" in capsys.readouterr().err
+
+
 # ── GUI panels ──────────────────────────────────────────────────────────────
 
 _PANEL = {
