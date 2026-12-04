@@ -138,6 +138,13 @@ jobs:
         run: uv sync --locked --extra dev --extra cpu --python ${{ matrix.python-version }}
 
       - name: Run tests
+        env:
+          # coverage.py measures with sys.settrace (its "ctrace" core) below
+          # Python 3.14, and settrace got slower in 3.12. sys.monitoring
+          # (PEP 669) measures the same lines at a fraction of the cost; the
+          # suite measures lines, not branches, which is what sysmon needs on
+          # 3.12 and 3.13.
+          COVERAGE_CORE: sysmon
         run: |
           # bin/ on Linux, Scripts/ on Windows.
           if [ "$RUNNER_OS" = "Windows" ]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
