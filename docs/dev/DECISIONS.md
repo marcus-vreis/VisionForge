@@ -9989,3 +9989,22 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *A sixth column in the parity matrix.* The matrix is the checklist of criterion 2, whose five strategies are named in the roadmap; the panels of regression, segmentation and detection compare architectures through the sweep preset (ADR-059), not through a "compare" option, so the panel check would need per-task exceptions. A separate parity test covers the comparison without changing what criterion 2 asks.
 - *Name the kind `compare`, after the route.* The other kinds follow the request and report names (`replicated_comparison`), and `model_comparison` is the word the classification block and the History group already use; `compare` would sit next to `replicated_comparison` without saying which comparison it is.
 - *Leave it to a sweep over `model.name`.* It ranks on validation and is refused for anomaly, the task whose panel offers the comparison.
+
+**Amended 2026-12-03 (ADR-263):** `model_names` are checked before training on both surfaces: a name the task does not accept is refused with 422 or exit status 2 before any architecture trains.
+
+## ADR-263 — A model comparison checks every architecture before the first one trains
+
+**Date:** 2026-12-03
+**Status:** Accepted
+**Relates to:** ADR-044 (model comparison over the `TaskRunner`), ADR-262 (`model_comparison` in `visionforge run`), ADR-002 (fail before GPU time), ADR-184 (an invalid envelope exits with status 2)
+
+**Context:** `run_model_comparison` validated each trial's config when it reached that trial. A name the task does not accept in `model_names` (a typo, a classification architecture sent to segmentation, a torchvision detector with `backend: ultralytics`) failed only its own trial, after the trials before it had trained, and the report ranked the rest. ADR-262 recorded this as a backlog item, the same on `POST /api/<task>/compare` and on `strategy.kind: model_comparison`. The architecture a task accepts in `model.name` is defined by its config class: a `Literal` in regression, segmentation and anomaly, and a check per backend in detection. A researcher's model from `user_models/` enters through `model.custom_model`, which the comparison does not vary, so no task accepts one as a `model_names` entry. The classification block `model_comparison` already validates its names through the enum of `ModelComparisonConfig`.
+
+**Decision:** `core.comparison.validate_model_names(config_type, base_config, model_names)` validates each name as its trial would: the base config with `model.name` overridden, validated by the task's config class. Only errors under `model` count, so a problem elsewhere in the base config is not reported as a bad name. It raises one `ValueError` (`compare.model_names_invalid`) that lists every rejected name in request order, says nothing was trained, and quotes the config's reason for the first one, which names the accepted architectures. The route calls it in `_start_comparison` before queuing and answers 422; `visionforge run` calls it after validating the base config and exits with status 2; `run_model_comparison` calls it first, so any other caller gets the same refusal before training.
+
+**Consequences:** an invalid name costs no training on either surface, and the message lists all invalid names at once instead of one failed trial per run. `tests/test_strategy_parity.py` asserts the 422 and the exit status 2 for regression, segmentation, anomaly and detection without training; `tests/core/test_comparison.py` covers the function and the orchestrator. A comparison whose names are all valid runs as before.
+
+**Alternatives considered:**
+
+- *Check the names against a list kept by each task.* The config class is what the trial validates against; a second list could drift from it, and detection's accepted names depend on `model.backend`.
+- *Check only in the route and the CLI.* `run_replicated_comparison` validates its variants itself as well (`validate_variants`); the orchestrator keeps the same guarantee for any caller.
