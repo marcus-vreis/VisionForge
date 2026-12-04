@@ -240,6 +240,13 @@ export function buildDetectionDataPayload(
     : { ...common, base_dir: data.base_dir };
 }
 
+/** Whether the detection K-fold refuses this form: it builds its folds from
+ *  `data.base_dir`, and the server answers a `data_yaml` source with 422
+ *  (`cv.detection_needs_base_dir`, ADR-270). */
+export function detectionKfoldNeedsFolder(form: DetectionForm): boolean {
+  return form.data.source === "yaml";
+}
+
 /** The DetectionConfig wire payload, over the imported fields the form has no
  *  control for. */
 export function buildDetectionPayload(form: DetectionForm): Record<string, unknown> {

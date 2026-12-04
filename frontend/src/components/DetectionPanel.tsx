@@ -24,6 +24,7 @@ import {
   buildDetectionPayload,
   defaultModelForBackend,
   detectionFormFromPayload,
+  detectionKfoldNeedsFolder,
   isValidModelForBackend,
   type DetectionAugmentationForm,
   type DetectionBackend,
@@ -438,7 +439,13 @@ export function DetectionPanel({
             />
           )}
           {strategy === "cv" && onCv && (
-            <CvCard accent={accent} disabled={busy} onCv={onCv} runSignal={runSignal} />
+            <CvCard
+              accent={accent}
+              disabled={busy}
+              onCv={onCv}
+              runSignal={runSignal}
+              blockedReason={detectionKfoldNeedsFolder(formData) ? t.detectionPanel.dataset.kfoldNeedsFolder : null}
+            />
           )}
         </>
       )
