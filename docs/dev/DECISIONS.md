@@ -7998,7 +7998,7 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 ## ADR-186 — The pytest hook runs on `git push`, not on every commit
 
 **Date:** 2026-11-11
-**Status:** Accepted
+**Status:** Amended by ADR-272
 **Relates to:** ADR-060 (the `slow` marker and the fast suite kept "seconds-fast" for the pre-commit hook)
 
 **Context:** The local `pytest` hook in `.pre-commit-config.yaml` has `always_run: true` and no `stages`, so every `git commit`, including a docs-only one, ran the whole fast suite: 329 s in the 2026-11-09 audit, 5 to 8 minutes in practice. ADR-060 assumed that suite stayed seconds-fast. The cost pushes contributors to `--no-verify`, which skips ruff, codespell and mypy as well. CI already skips the hook (`SKIP: pytest`) and runs the suite in its own job.
@@ -10255,3 +10255,22 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Record `stratified` and `group_manifest` in the group too.* Duplicates the config; the agreement check gives the same safety without a second source.
 - *Re-run through `_run_cv` and `finish_kfold`.* Classification has no `TaskCvRequest` path; the block is what `visionforge run` and the GUI run for this config.
 - *Refuse a K-fold with a group manifest.* The manifest is part of the dataset the reproducer supplies, like the images; refusing would leave grouped K-folds, the case leakage matters most for, without a check.
+
+## ADR-272 — The pytest hook runs the project's virtualenv, not `uv run`
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-186 (pytest on `git push`), ADR-073 (`uv run` re-locks on a release commit), ADR-198 (one torch fork per hardware extra)
+**Amends:** ADR-186 (the hook's entry, not its stage)
+
+**Context:** The `pytest` hook ran `uv run --frozen --no-sync pytest`. The flags stop it rewriting `uv.lock` and reinstalling the project, but `uv run` still resolves an environment, and on a machine whose torch is the CUDA build from the hardware extra (ADR-198) a resync would replace it with another one and break the GPU. Developers on such a machine therefore pushed with `SKIP=pytest`, which runs no tests at all. A `git worktree` has no `.venv`, so the entry also had nothing to run in there.
+
+**Decision:** The hook's entry is `python scripts/run_pytest_hook.py` (`language: python`, stdlib only). The script runs `<venv python> -m pytest` in the repository root with the same configuration as before (`addopts`, `testpaths` and the `slow` deselection from `pyproject.toml`; extra arguments pass through). It picks the interpreter in this order: `VISIONFORGE_PYTHON` (a path to a Python executable; set and missing is an error), `.venv` of the checkout, `.venv` of the main checkout found with `git rev-parse --git-common-dir`. With none it exits non-zero with a message listing what it looked for. It never installs, locks or syncs, and never skips. Workflows in `.github/` keep `uv`; CI sets `SKIP: pytest` and runs the suite in its own job.
+
+**Consequences:** The hook needs an existing virtualenv with the dev dependencies; it no longer creates one. In a worktree the tests import the worktree's `src/` (`pythonpath = ["src"]`) with the main checkout's third-party packages. A pre-commit hook environment is built once for the wrapper, with no dependencies.
+
+**Alternatives considered:**
+
+- *Keep `uv run --frozen --no-sync`.* Still resolves an environment; unsafe where a resync swaps torch.
+- *`language: system` with `entry: pytest`.* Runs whatever `pytest` is on `PATH`, which in a hook is not the project's.
+- *A per-worktree `.venv`.* Duplicates a multi-GB torch install for each worktree.
