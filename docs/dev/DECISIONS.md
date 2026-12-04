@@ -557,6 +557,8 @@ or loading a checkpoint and predicting, are task-independent). Recorded as
 slice order and open questions live in `CROSS_TASK_PARITY_PLAN.md` and each
 behavior-changing slice gets its own follow-up ADR.
 
+**Amended 2026-12-04 (ADR-269):** anomaly K-fold is no longer deferred: it is out, because a fold of the normal-only training images has nothing to score AUROC or F1 on.
+
 ---
 
 ## ADR-042 — Distribution: Docker image + `visionforge doctor`, not orchestration
@@ -10119,3 +10121,22 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *S-B: re-train the winner on r new seeds and judge the recorded value against their prediction interval.* Costs r/T, and "outside" would mostly measure the selection optimism above, which the output would then have to explain as not a failed reproduction.
 - *S-C: re-train the winner and the runner-up on r ≥ 6 paired new seeds and run the project's paired test.* Costs at least 12/T, and the two finalists of a sweep are usually close, so "inconclusive" would be the typical answer; the replicated comparison already makes that claim.
 - *Re-run the whole sweep.* `search_space` and the sampler's seed are not in the group, and Optuna picks each trial from the previous results; only a grid could be redone faithfully, at the cost of the whole sweep and with an arbitrary threshold on rank agreement.
+
+## ADR-269 — Anomaly detection has no K-fold: a fold of normal images measures nothing
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-041 (K-fold deferred for detection and anomaly), ADR-131 (no labelled validation split in anomaly), ADR-038 (anomaly task), ADR-056 (replicates), ADR-184 (strategy envelope)
+
+**Context:** criterion 2 of `1.0.0` (`docs/ROADMAP.md`) asks for K-fold in the GUI and in `visionforge run` "where statistically valid". ADR-041 deferred K-fold for anomaly without saying whether it is valid, so the cell stayed open in the parity matrix (`docs/dev/DOMAIN.md`, `tests/test_strategy_parity.py`). An anomaly config trains on normal images only; the decision threshold is a percentile of the normal scores, and AUROC and F1 are measured on the test split, the only split with labelled anomalies (`utils/anomaly_config.py`, `core/anomaly_trainer.py`). The owner chose to rule the cell out (decision D-025, option C).
+
+**Decision:** anomaly detection has no K-fold, on either surface. The K-fold of the other tasks splits the training split into K parts and scores each held-out part; here every held-out part holds normal images only, so AUROC is undefined (one class) and F1 counts no true positive. Folding the test split instead would make the split that reports the result also the one that is rotated through, and the model never trains on it anyway: each fold would score the same model on a subset of the same test images, which measures the test sampling, not the training. There is no route `POST /api/anomaly/cv` and no panel option; a `strategy.kind: cv` envelope for anomaly exits with status 2 and its own message (`cli.cv_anomaly`, PT and EN), which says why and points to `kind: replicates`, instead of the generic "not available" (`cli.cv_unavailable`) that a deferred cell gives. The spread between trainings of an anomaly model is what replicates measure (ADR-056), and a difference between two configurations is what the replicated comparison tests.
+
+**Consequences:** the anomaly K-fold cell of the parity matrix moves from "deferred by ADR-041" to "out by ADR-269", in `docs/dev/DOMAIN.md` and in `tests/test_strategy_parity.py`, which asserts the new message for the command and no route or panel option for the GUI. ADR-041 keeps the deferral for detection only. Nothing that trains changes.
+
+**Alternatives considered:**
+
+- *K-fold over the training images, scoring the reconstruction loss.* The loss of normal images says how well the model reproduces normals, not whether it separates anomalies; it is not the metric the task reports, and a mean ± SD of it would sit beside an AUROC it does not estimate.
+- *K-fold over the test split.* The model does not train on the test images, so the folds would not change the model; they would re-sample the evaluation set. The bootstrap interval of the test metrics (`bootstrap_anomaly_cis` in `core/metric_ci.py`) answers that question already, without K trainings.
+- *Pool the test anomalies into the folds.* The training would then see anomalies, which the task forbids by definition.
+- *Leave the cell deferred.* Criterion 2 would stay open on a cell whose answer does not depend on implementation work.

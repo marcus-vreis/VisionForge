@@ -32,8 +32,11 @@ A tabela vale igual para a interface e para `visionforge run` (seção
 
 O sweep de anomalia é recusado porque a tarefa não tem split de validação
 rotulado: as combinações seriam ordenadas pela métrica do teste, o mesmo teste
-que depois avalia o modelo escolhido. O K-fold de detecção e de anomalia
-ainda não existe.
+que depois avalia o modelo escolhido. O K-fold de anomalia não se aplica
+(ADR-269): o treino só vê imagens normais e só o teste tem anomalias
+rotuladas, então uma parte do treino separada para validar não tem como
+medir AUROC nem F1; a variação entre treinos vem das **Réplicas**. O K-fold
+de detecção ainda não existe.
 
 ## Treino simples
 

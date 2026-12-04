@@ -2768,6 +2768,22 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "cross_validation' in a plain config, without 'strategy'."
         ),
     },
+    "cli.cv_anomaly": {
+        "pt": (
+            "Validação cruzada K-fold não se aplica à detecção de anomalia "
+            "(ADR-269): o treino vê só imagens normais e só o teste tem "
+            "anomalias rotuladas, então um fold do treino não tem como medir "
+            "AUROC nem F1. Para a variação entre treinos, use 'kind: "
+            "replicates'."
+        ),
+        "en": (
+            "K-fold cross-validation does not apply to anomaly detection "
+            "(ADR-269): training sees normal images only and only the test "
+            "split has labelled anomalies, so a fold of the training images "
+            "cannot measure AUROC or F1. For the spread between trainings, use "
+            "'kind: replicates'."
+        ),
+    },
     "cli.model_comparison_classification": {
         "pt": (
             "Na classificação, a comparação de modelos é um bloco: use "

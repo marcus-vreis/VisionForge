@@ -59,13 +59,15 @@ a panel option or an envelope kind drifts from it.
 | classification | yes | yes | yes | yes (blocks `grid_search`, `random_search`) | yes (block `cross_validation`) |
 | regression | yes | yes | yes | yes | yes |
 | segmentation | yes | yes | yes | yes | yes |
-| anomaly | yes | yes | yes | refused, ADR-131: no labelled validation split to rank on (`sweep.anomaly_selection_unavailable`: 422, exit 2) | absent, deferred by ADR-041: no route, no panel option, exit 2 (`cli.cv_unavailable`) |
+| anomaly | yes | yes | yes | refused, ADR-131: no labelled validation split to rank on (`sweep.anomaly_selection_unavailable`: 422, exit 2) | absent, out by ADR-269: training sees normal images only, so a fold measures nothing; no route, no panel option, exit 2 (`cli.cv_anomaly`) |
 | detection | yes | yes | yes | yes | absent, deferred by ADR-041: no route, no panel option, exit 2 (`cli.cv_unavailable`) |
 <!-- strategy-parity:end -->
 
-No cell differs between the two surfaces. Open for the owner: no ADR says K-fold is
-statistically invalid for detection or anomaly; ADR-041 only deferred it, so whether
-those two cells fall under "where statistically valid" is still undecided. Outside the
+No cell differs between the two surfaces. Anomaly's K-fold is outside "where
+statistically valid" (ADR-269): its training split holds normal images only and only
+its test split is labelled, so a held-out fold of the training images has no anomaly
+to score AUROC or F1 on; the spread between trainings comes from replicates.
+Detection's K-fold is deferred by ADR-041, not ruled out. Outside the
 five strategies, the single-seed model comparison (ADR-044) holds on both surfaces for
 the five tasks: `/api/<task>/compare` and the envelope kind `model_comparison` for
 regression, segmentation, detection and anomaly, block `model_comparison` for
@@ -142,7 +144,7 @@ markdown model card, is shown in the run detail page, and is surfaced as a badge
 
 K-fold is available for classification (`CrossValidationBlock`, `block="cross_validation"`),
 regression (`blocks/regression_cv.py`) and segmentation (`blocks/segmentation_cv.py`);
-detection and anomaly have none. It runs N independent trainings, one per fold. The
+detection has none yet (ADR-041) and anomaly has none by decision (ADR-269). It runs N independent trainings, one per fold. The
 classification block produces folds with `KFold` or `StratifiedKFold` (sklearn) using only
 the dataset's training split. Each fold:
 
