@@ -45,6 +45,9 @@ strategies (strategy.kind):
                          options: search_space, mode, n_trials, seed, metric
   cv                     K-fold cross-validation (regression, segmentation)
                          options: n_folds, shuffle, fold_seed
+  model_comparison       train each architecture once on one seed; ranking
+                         (detection, regression, segmentation, anomaly)
+                         options: model_names [..], metric
 
 example:
   strategy:

@@ -20,16 +20,15 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from loguru import logger
 from pydantic import ValidationError
 
-from visionforge.core.cancellation import STOPPED, CancellationToken, job_was_stopped
+from visionforge.core.cancellation import CancellationToken
 from visionforge.core.comparison import ComparisonTrial, run_model_comparison
 from visionforge.core.replicated_comparison import (
     run_replicated_comparison,
@@ -37,11 +36,12 @@ from visionforge.core.replicated_comparison import (
 )
 from visionforge.core.replicates import ReplicateTrial, run_replicates
 from visionforge.core.run_groups import (
+    comparison_report,
     finish_kfold,
+    finish_model_comparison,
     finish_replicated_comparison,
     finish_replicates,
     finish_sweep,
-    record_sweep_group,
     refuse_output_paths,
     resolve_seeds,
     sweep_report,
@@ -52,7 +52,6 @@ from visionforge.core.task_runner import (
     TaskRunner,
     give_cancel_token,
     require_validation_selection,
-    runner_metric_direction,
 )
 from visionforge.gui.api import submission
 from visionforge.gui.api.config_scope import confine_axes, confine_config
@@ -96,7 +95,8 @@ _Progress = Callable[[dict[str, Any]], None]
 _Body = Callable[[_Progress, CancellationToken], Awaitable[tuple[dict[str, Any], str]]]
 
 # Moved to core.run_groups so `visionforge run` shares them (ADR-184); the
-# old names stay for the model comparison and the tests that use them.
+# old names stay for the tests that use them.
+_comparison_report = comparison_report
 _sweep_report = sweep_report
 _write_advanced_summary = write_group_summary
 
@@ -462,73 +462,19 @@ async def _execute_comparison(
             progress_callback=progress,
             decode=trials_of(ComparisonTrial),
         )
-        stopped = job_was_stopped([t.status for t in trials], len(model_names), token)
-        if not any(t.status == _SUCCESS for t in trials) and not stopped:
-            raise RuntimeError("All architectures failed — no ranking available.")
-        report = _comparison_report(
-            trials, metric, runner_metric_direction(runner, metric)
-        )
-        report["stopped"] = stopped
-        report["report_dir"] = _write_advanced_summary(config_dict, _COMPARISON, report)
-        _record_comparison_group(
-            run_id, runner, config_dict, report, model_names, models_dir
+        report = finish_model_comparison(
+            trials,
+            runner=runner,
+            config=config_dict,
+            model_names=model_names,
+            metric=metric,
+            run_id=run_id,
+            token=token,
+            models_dir=models_dir,
         )
         return report, f"{len(trials)} archs"
 
     await _run_group_job(run_id, "Comparison", runner, body)
-
-
-def _record_comparison_group(
-    run_id: str,
-    runner: TaskRunner,
-    config_dict: dict[str, Any],
-    report: dict[str, Any],
-    model_names: list[str],
-    models_dir: Path,
-) -> None:
-    """Give a finished model comparison its History entry (ADR-124)."""
-    # The comparison's rows are ranked; their index is the order they ran in.
-    order = {name: i for i, name in enumerate(model_names)}
-    rows = [
-        {
-            **row,
-            "trial_index": order.get(row["model_arch"]),
-            "overrides": {"model.name": row["model_arch"]},
-        }
-        for row in report["trials"]
-    ]
-    top = next((r for r in rows if r["status"] == _SUCCESS), None)
-    record_sweep_group(
-        run_id,
-        runner,
-        config_dict,
-        report,
-        mode="models",
-        planned=len(model_names),
-        trials=rows,
-        best_index=top["trial_index"] if top else None,
-        report_name=_COMPARISON,
-        models_dir=models_dir,
-    )
-
-
-def _comparison_report(
-    trials: list[ComparisonTrial], metric: str, direction: Literal["higher", "lower"]
-) -> dict[str, Any]:
-    """Shape ranked comparison trials into a GUI-friendly report dict."""
-    rows = [asdict(t) for t in trials]
-    statuses = [t.status for t in trials]
-    successful = [row for row, s in zip(rows, statuses, strict=True) if s == _SUCCESS]
-    return {
-        "metric": metric,
-        # Which way the trials were ranked; "top" means lowest for "lower".
-        "metric_direction": direction,
-        "trials": rows,
-        "top_3": successful[:3],
-        "total_ran": len(rows),
-        "failed_count": statuses.count("failed"),
-        "stopped_count": statuses.count(STOPPED),
-    }
 
 
 async def _execute_sweep(

@@ -51,6 +51,7 @@ from visionforge.utils.paths import validate_path_component
 if TYPE_CHECKING:
     # The orchestrators import torch (through task_runner) and the server
     # imports this module, so they are imported where they are used.
+    from visionforge.core.comparison import ComparisonTrial
     from visionforge.core.replicates import ReplicateTrial
     from visionforge.core.sweep import SweepTrial
     from visionforge.core.task_runner import TaskRunner
@@ -564,6 +565,25 @@ def sweep_report(
     }
 
 
+def comparison_report(
+    trials: list[ComparisonTrial], metric: str, direction: Literal["higher", "lower"]
+) -> dict[str, Any]:
+    """Shape ranked model-comparison trials into the comparison report."""
+    rows = [asdict(t) for t in trials]
+    statuses = [t.status for t in trials]
+    successful = [row for row, s in zip(rows, statuses, strict=True) if s == _SUCCESS]
+    return {
+        "metric": metric,
+        # Which way the trials were ranked; "top" means lowest for "lower".
+        "metric_direction": direction,
+        "trials": rows,
+        "top_3": successful[:3],
+        "total_ran": len(rows),
+        "failed_count": statuses.count("failed"),
+        "stopped_count": statuses.count(STOPPED),
+    }
+
+
 def _flatten_trial(row: dict[str, Any]) -> dict[str, Any]:
     """Flatten a comparison/sweep trial row (nested metrics/overrides) for CSV."""
     flat: dict[str, Any] = {}
@@ -827,6 +847,56 @@ def finish_sweep(
     return report
 
 
+def finish_model_comparison(
+    trials: list[ComparisonTrial],
+    *,
+    runner: TaskRunner,
+    config: dict[str, Any],
+    model_names: list[str],
+    metric: str,
+    run_id: str,
+    token: CancellationToken | None,
+    models_dir: Path,
+) -> dict[str, Any]:
+    """Ranked report, summary files and History group of a model comparison (ADR-044).
+
+    Raises:
+        RuntimeError: when every architecture failed and nobody stopped the job.
+    """
+    from visionforge.core.task_runner import runner_metric_direction
+
+    stopped = job_was_stopped([t.status for t in trials], len(model_names), token)
+    if not any(t.status == _SUCCESS for t in trials) and not stopped:
+        raise RuntimeError("All architectures failed — no ranking available.")
+    report = comparison_report(trials, metric, runner_metric_direction(runner, metric))
+    report["stopped"] = stopped
+    report["report_dir"] = write_group_summary(config, "comparison", report)
+    # The rows are ranked; a trial's index is the order it ran in (ADR-124).
+    order = {name: i for i, name in enumerate(model_names)}
+    rows = [
+        {
+            **row,
+            "trial_index": order.get(row["model_arch"]),
+            "overrides": {"model.name": row["model_arch"]},
+        }
+        for row in report["trials"]
+    ]
+    top = next((r for r in rows if r["status"] == _SUCCESS), None)
+    record_sweep_group(
+        run_id,
+        runner,
+        config,
+        report,
+        mode="models",
+        planned=len(model_names),
+        trials=rows,
+        best_index=top["trial_index"] if top else None,
+        report_name="comparison",
+        models_dir=models_dir,
+    )
+    return report
+
+
 def finish_kfold(
     cv: Any,
     *,
@@ -871,7 +941,9 @@ def finish_kfold(
 __all__ = [
     "GroupKind",
     "build_group",
+    "comparison_report",
     "finish_kfold",
+    "finish_model_comparison",
     "finish_replicated_comparison",
     "finish_replicates",
     "finish_sweep",
