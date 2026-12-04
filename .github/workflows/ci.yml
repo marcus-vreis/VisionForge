@@ -148,12 +148,38 @@ jobs:
         run: |
           # bin/ on Linux, Scripts/ on Windows.
           if [ "$RUNNER_OS" = "Windows" ]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
-          pytest \
-            --cov=src \
-            --cov-report=xml \
-            --cov-report=html \
-            --cov-report=term-missing \
-            --cov-fail-under=93
+          if [ "$RUNNER_OS" != "Windows" ]; then
+            pytest \
+              --cov=src \
+              --cov-report=xml \
+              --cov-report=html \
+              --cov-report=term-missing \
+              --cov-fail-under=93
+            exit
+          fi
+          # Windows: the suite takes ~21 min of tests in one process (tests/gui
+          # ~10 min, the rest ~11), near the job timeout. Two pytest processes
+          # in the same job (tests/gui, and everything else) run at once on
+          # the runner's 4 vCPUs; each writes its own coverage data file and the files are
+          # combined below, so the gate sees the same measurement as one run.
+          # The job keeps its name: branch protection requires it.
+          COVERAGE_FILE=.coverage.gui pytest tests/gui --cov=src --cov-report= > pytest-gui.log 2>&1 &
+          gui=$!
+          COVERAGE_FILE=.coverage.rest pytest --ignore=tests/gui --cov=src --cov-report= > pytest-rest.log 2>&1 &
+          rest=$!
+          status=0
+          wait "$gui" || status=1
+          wait "$rest" || status=1
+          echo "::group::pytest tests/gui"; cat pytest-gui.log; echo "::endgroup::"
+          echo "::group::pytest (everything else)"; cat pytest-rest.log; echo "::endgroup::"
+          if [ "$status" -ne 0 ]; then
+            echo "::error::a pytest process failed; see its log above"
+            exit 1
+          fi
+          coverage combine .coverage.gui .coverage.rest
+          coverage xml
+          coverage html
+          coverage report -m --fail-under=93
 
       # Coverage is reported once: every leg measures the same code, and
       # SonarCloud takes a single report.
