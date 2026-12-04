@@ -2129,6 +2129,30 @@
       "detection"
     ]
   },
+  "POST /api/detection/cv": {
+    "operationId": "cv_detection_api_detection_cv_post",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "header:X-VF-Profile:optional"
+    ],
+    "requestBody": {
+      "application/json": "TaskCvRequest"
+    },
+    "responses": {
+      "200": {
+        "application/json": "RunResponse"
+      },
+      "400": {},
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "503": {}
+    },
+    "tags": [
+      "detection"
+    ]
+  },
   "POST /api/detection/dataset/pick_yaml": {
     "operationId": "pick_detection_yaml_api_detection_dataset_pick_yaml_post",
     "parameters": [
