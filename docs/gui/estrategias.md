@@ -111,5 +111,5 @@ config:
 visionforge run replicas.yaml
 ```
 
-Os outros formatos (`replicated_comparison`, `sweep`, `cv`) e as tarefas que
-cada um aceita estão em [`../QUICKSTART.md`](../QUICKSTART.md), seção 5.
+Os outros formatos (`replicated_comparison`, `sweep`, `cv`, `model_comparison`)
+e as tarefas que cada um aceita estão em [`../QUICKSTART.md`](../QUICKSTART.md), seção 5.

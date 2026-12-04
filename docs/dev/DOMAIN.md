@@ -66,10 +66,11 @@ a panel option or an envelope kind drifts from it.
 No cell differs between the two surfaces. Open for the owner: no ADR says K-fold is
 statistically invalid for detection or anomaly; ADR-041 only deferred it, so whether
 those two cells fall under "where statistically valid" is still undecided. Outside the
-five strategies: the single-seed model comparison (`/api/<task>/compare`, ADR-044) has
-no envelope kind for regression, segmentation, detection or anomaly (classification has
-block `model_comparison`), and researcher-defined tasks have no strategies on the
-command line (ADR-184).
+five strategies, the single-seed model comparison (ADR-044) holds on both surfaces for
+the five tasks: `/api/<task>/compare` and the envelope kind `model_comparison` for
+regression, segmentation, detection and anomaly, block `model_comparison` for
+classification (ADR-262); the same test file asserts it. Researcher-defined tasks have
+no strategies on the command line (ADR-184).
 
 Sweeps, comparisons and replicates are task-agnostic: they drive any task through the
 `TaskRunner` Protocol (`core/task_runner.py`, ADR-041), so a new task gets them by
