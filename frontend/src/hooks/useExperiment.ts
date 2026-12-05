@@ -11,6 +11,7 @@ import {
   runSegmentation,
 } from "../api/client";
 import { useT } from "../i18n/useT";
+import { announceCheckpointsChanged } from "../lib/own-checkpoints";
 import { findQueuedJob } from "../lib/queue-lanes";
 import type { Dict } from "../i18n/pt";
 import { PREPROCESS_KIND_LABELS } from "../lib/preprocess-kinds";
@@ -210,6 +211,8 @@ export function useExperiment(): ExperimentState {
       try {
         setResult(await fetchResult(runId));
         setStatus({ status: "completed", run_id: runId, error: null });
+        // The run may have saved a checkpoint the weights field should offer.
+        announceCheckpointsChanged();
       } catch (e) {
         const msg =
           e instanceof ApiError

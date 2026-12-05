@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import type { OwnCheckpoint } from "../api/client";
-import { checkpointOptionText, chosenCheckpoint, offersOwnCheckpoints } from "./own-checkpoints";
+import {
+  announceCheckpointsChanged,
+  checkpointOptionText,
+  chosenCheckpoint,
+  offersOwnCheckpoints,
+  onCheckpointsChanged,
+} from "./own-checkpoints";
 
 const RUN: OwnCheckpoint = {
   path: "/srv/p/ana/models/pets_1/best_model.pth",
@@ -34,5 +40,22 @@ describe("the checkpoint chooser's logic (ADR-258)", () => {
     expect(offersOwnCheckpoints(true, true)).toBe(false);
     expect(offersOwnCheckpoints(false, true)).toBe(false);
     expect(offersOwnCheckpoints(false, false)).toBe(false);
+  });
+});
+
+describe("a finished run tells the chooser to list again (aceite 2026-12-05)", () => {
+  it("calls every listener once per announcement, until it unsubscribes", () => {
+    let first = 0;
+    let second = 0;
+    const stopFirst = onCheckpointsChanged(() => (first += 1));
+    const stopSecond = onCheckpointsChanged(() => (second += 1));
+
+    announceCheckpointsChanged();
+    stopFirst();
+    announceCheckpointsChanged();
+    stopSecond();
+    announceCheckpointsChanged();
+
+    expect([first, second]).toEqual([1, 2]);
   });
 });
