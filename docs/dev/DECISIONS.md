@@ -10408,3 +10408,24 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 
 - *Keep `None` and document it.* Leaves the saved model unusable by every action that reads the record, for no reason the code states.
 - *Scan the run folder for `*.pth`.* Guesses at files the engine did not see; the official path is explicit.
+
+---
+
+## ADR-277 — The CI type gate covers `tests/` as well as `src/`
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-261 (CI installs `uv.lock`)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the pre-commit hook already ran mypy over every file, `tests/` included, but the CI step ran `mypy src/` only. `tests/` had 54 errors, cut to 2 in #495; nothing stopped them from coming back, and the hook is skipped by anyone who commits with it uninstalled.
+
+**Decision:** the CI step "Type check (mypy)" runs `mypy src/ tests/`. The last two errors came from `MetricsPlotter.regression_scatter`, annotated `list[float] | np.ndarray` while it flattens nested lists (multi-target); `y_true` and `y_pred` are now `npt.ArrayLike`, which is what `np.asarray` already accepts. No behaviour change.
+
+**Consequences:** a type error in a test fails the PR. The CI job installs torch (the `cpu` extra), so it sees more types than the torch-less hook; the hook stays the stricter-on-imports case and #495 already made `tests/` pass in both.
+
+**Alternatives considered:**
+
+- *Keep `src/` only.* The 54 to 2 cleanup would erode without anything noticing.
+- *Silence the two errors with `type: ignore` in the test.* The annotation was the wrong side; the code already accepts nested lists.

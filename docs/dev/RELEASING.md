@@ -66,7 +66,7 @@ training and the evidence CLI. This complements editable-install tests; it does
 not publish packages or replace checking the final published artifact.
 
 ```bash
-pytest && ruff check src/ tests/ && mypy src/
+pytest && ruff check src/ tests/ && mypy src/ tests/
 cd frontend && npx vitest run && npm run typecheck && npm run build && cd ..
 visionforge selftest
 ```
