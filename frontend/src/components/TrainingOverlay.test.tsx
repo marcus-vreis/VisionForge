@@ -165,3 +165,50 @@ describe("the training sheet without the server", () => {
     expect(html).toContain(pt.trainingOverlay.training("Classificação"));
   });
 });
+
+describe("a finished job whose History entry was not written (ADR-278)", () => {
+  const completed: RunStatus = { status: "completed", run_id: "rep_1", error: null };
+  const reason = "FileNotFoundError: [WinError 3] path too long";
+
+  function finished(lang: "pt" | "en", report: Record<string, unknown>) {
+    return renderToStaticMarkup(
+      <LanguageContext.Provider
+        value={{
+          lang,
+          t: lang === "pt" ? pt : en,
+          locale: lang === "pt" ? "pt-BR" : "en-US",
+          setLang: () => {},
+        }}
+      >
+        <TrainingOverlay
+          status={completed}
+          progressEvents={events}
+          visible
+          taskAccent="oklch(0.74 0.18 22)"
+          taskLabel="Ownt"
+          taskKey="custom:ownt"
+          report={report}
+          tab="log"
+          onTabChange={() => {}}
+          onClose={() => {}}
+        />
+      </LanguageContext.Provider>,
+    );
+  }
+
+  it("says so in the log, with the server's reason, in both languages", () => {
+    const report = { report_dir: "/r", history_error: reason };
+    expect(finished("pt", report)).toContain(
+      `&gt; treino concluído, mas a entrada do Histórico não foi gravada: ${reason}`,
+    );
+    expect(finished("en", report)).toContain(
+      `&gt; training complete, but the History entry was not written: ${reason}`,
+    );
+  });
+
+  it("says nothing of the kind when the entry was written", () => {
+    for (const report of [{ report_dir: "/r" }, { report_dir: "/r", history_error: null }]) {
+      expect(finished("pt", report)).not.toContain("entrada do Histórico");
+    }
+  });
+});
