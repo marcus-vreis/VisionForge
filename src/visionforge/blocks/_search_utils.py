@@ -12,7 +12,7 @@ from loguru import logger
 
 from visionforge.blocks.classification import ClassificationBlock
 from visionforge.core.cancellation import STOPPED, STOPPED_NOTE, CancellationToken
-from visionforge.core.run_groups import write_run_group
+from visionforge.core.run_groups import HISTORY_ERROR_KEY, write_run_group
 from visionforge.core.task_runner import trial_progress_wrapper
 from visionforge.core.trial_name import trial_name
 from visionforge.utils.config import ExperimentConfig
@@ -244,7 +244,15 @@ def write_sweep_group(
     return None
 
 
+def with_history_error(report: dict[str, Any], error: str | None) -> dict[str, Any]:
+    """``report`` with ``history_error`` set when the group entry was not written (ADR-278)."""
+    if error is not None:
+        report[HISTORY_ERROR_KEY] = error
+    return report
+
+
 __all__ = [
+    "with_history_error",
     "write_sweep_group",
     "set_nested",
     "validate_dot_keys",

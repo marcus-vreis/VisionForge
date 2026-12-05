@@ -11,6 +11,7 @@ from visionforge.blocks._search_utils import (
     make_trial_progress_wrapper,
     run_trial,
     validate_dot_keys,
+    with_history_error,
     write_best_config_yaml,
     write_sweep_group,
     write_trials_csv,
@@ -18,7 +19,6 @@ from visionforge.blocks._search_utils import (
 from visionforge.blocks.base import ExperimentBlock
 from visionforge.core.cancellation import STOPPED, is_cancelled, job_was_stopped
 from visionforge.core.learning_rate import grid_trial_rate
-from visionforge.core.run_groups import HISTORY_ERROR_KEY
 from visionforge.utils.config import ExperimentConfig
 
 _LEARNING_RATE_AXIS = "training.learning_rate"
@@ -178,9 +178,7 @@ class GridSearchBlock(ExperimentBlock):
             # left unrun -- all of them, if it landed in the first.
             "stopped": stopped,
         }
-        if self._history_error is not None:
-            report[HISTORY_ERROR_KEY] = self._history_error
-        return report
+        return with_history_error(report, self._history_error)
 
     # ── private ───────────────────────────────────────────────────────────────
 

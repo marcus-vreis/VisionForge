@@ -17,7 +17,6 @@ from visionforge.core.cancellation import (
     job_was_stopped,
 )
 from visionforge.core.learning_rate import comparison_trial_rate
-from visionforge.core.run_groups import HISTORY_ERROR_KEY
 from visionforge.core.significance import infer_direction
 from visionforge.core.strict_json import dumps_strict
 from visionforge.core.task_runner import ProgressCallback, UnitProgress, rank_by_metric
@@ -208,9 +207,9 @@ class ModelComparisonBlock(ExperimentBlock):
             # left unrun -- all of them, if it landed in the first.
             "stopped": stopped,
         }
-        if self._history_error is not None:
-            report[HISTORY_ERROR_KEY] = self._history_error
-        return report
+        from visionforge.blocks._search_utils import with_history_error
+
+        return with_history_error(report, self._history_error)
 
     # ── private ───────────────────────────────────────────────────────────────
 
