@@ -8444,7 +8444,7 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 ## ADR-212 — A multi-user server mode in this repository: threat model, route inventory and phases (proposal)
 
 **Date:** 2026-11-18
-**Status:** Proposed. Nothing here is built; this ADR fixes what has to be true before the first line of server code, and each phase gets its own ADR when it lands.
+**Status:** Amended by ADR-274 (phase 0 and most of phase 1 are built, in the ADRs that extend this one; the audience and the 1.0.0 scope are fixed there)
 **Extends:** ADR-075 (one run queue per server), ADR-114 (profiles are output folders, not access control), ADR-179 (security headers)
 
 **Context:** VisionForge is a local tool: the browser and the Python process are on the same machine and belong to the same person. ADR-114 let a lab share one `visionforge gui --host` and said in its title what it was not: access control. Issue 352 asks for the other thing: one server for many people, each signing in, each seeing only their own runs and datasets, a queue that says how many jobs are ahead and not whose, datasets that arrive by upload and are deleted after use, and sign-in with GitHub and other accounts to publish weights and runs.
@@ -10307,3 +10307,47 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Compare only `best_val_loss`, as ADR-267's "the metrics the trials were ranked by".* Drops two recorded values the reader can check at no cost and with no claim attached.
 - *Keep ADR-267's first-finished fallback for grid and random.* It would re-train trial 0 of a group whose winner is unknown and report it as the winner.
 - *Add `best_val_loss` to `ClassificationRunner`'s `selection_metrics`.* Changes what every classification strategy can rank by, for a reproduction detail.
+
+---
+
+## ADR-274 — Server mode is for a known group, experimental, and outside the `1.0.0` criteria
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-212 (the proposal, phases and threat model), ADR-254 (the operator's sandbox command), ADR-255 (the operator's switch for user code)
+**Relates to:** ADR-247 (CI behind oauth2-proxy), ADR-249 (dataset deleted after the run), ADR-257 (operator commands)
+
+**Context:** ADR-212 was written on 2026-11-18 as a proposal for issue 352 and ended with phase 1, "open multi-user", for people who do not trust each other. Since then phase 0 and most of phase 1 are on `development`: identity from the proxy and a class for every route (ADR-213, ADR-255), isolation of datasets, runs and the queue by owner (ADR-214, ADR-215), a fair queue with a per-person limit (ADR-245), resumable `.zip` upload (ADR-246), deletion of the dataset after the run when the person asks (ADR-249), a disk quota (ADR-225), a ceiling on heavy actions (ADR-226), one process per job (ADR-248, ADR-251, ADR-252), the operator's sandbox command (ADR-254), user code behind that command (ADR-255, ADR-256, ADR-258), tokens encrypted at rest (ADR-253), GitHub OAuth for publishing (ADR-250) and the operator's commands to list, export and erase a person (ADR-257). The proposal's own status still read "Proposed", and no ADR said who the mode is for or whether `1.0.0` includes it. The roadmap's three criteria for `1.0.0` do not mention it.
+
+What is not built, read in the code on 2026-12-04:
+
+- The server starts no container and no system account per job. Isolation between people exists only where the operator sets `VISIONFORGE_JOB_WRAPPER`, and the server cannot check that the command isolates (ADR-254).
+- No limit of GPU, memory or running time per job: `job_process.py` has a stop grace of 600 s and an exit grace of 30 s and nothing else, and no `resource` limit is set anywhere in `src/`. The fair queue counts trainings, not time.
+- Nothing is deleted by the clock: no retention of runs, datasets or accounts. An abandoned upload is removed after 24 h only when that person starts another.
+- No roles. Authorization is "the owner of the profile"; the operator administers by command line on the server.
+- No audit log by identity (who read, downloaded or deleted what). The deletion of a dataset after a run is logged and written to `run.json` (ADR-249).
+- CI exercises one proxy with a mock OpenID Connect provider (ADR-247). No real provider (GitHub, Google, an institution) has been exercised, and the example compose file sets `--cookie-secure=false`.
+- The reference sandbox keeps the network open. Real trainings ran inside it in CI on the CPU (`tests/gui/test_job_sandbox_bwrap.py`, job "sandbox (bubblewrap, real training)"); the GPU through the sandbox and pretrained weights downloaded inside it are not verified (ADR-254).
+- Deleting the dataset at the end of the run is opt-in per upload, not the default. Colab, DVC, MLflow local and Kaggle downloads are off, and the Drive through Google's API is not built.
+
+**Decision:**
+
+- **Who it is for.** A known group: a lab, a class, people the operator can name and who can be asked to stop. Not unknown outside users, and not the open internet. ADR-212's phase 1 as "open multi-user" is not the goal of the repository for now.
+- **Status of the feature.** Experimental, as the title of `docs/gui/servidor.md` already says. The roadmap lists it as experimental and outside the criteria for `1.0.0`: the `1.0.0` freeze of the HTTP API and of `run.json` does not cover the server-only routes and keys.
+- **User code stays the operator's switch.** `--allow-user-code` remains off by default and refuses to start without a wrapper (ADR-255). Turning it on for people the operator does not trust is not supported.
+- **The documentation says it.** `docs/gui/servidor.md` states the audience, what each piece guarantees and a section "what this mode does not do", with the gaps above; `SECURITY.md` states that a vulnerability in server mode is in scope as long as it breaks a guarantee the documentation gives, and that the gaps above are known limits, not vulnerabilities.
+- **What would reopen it.** A concrete group of outside users, named by the project owner. Then a new ADR decides the container or account per job managed by VisionForge, limits per job, retention, roles, audit and a test with a real provider, each as its own slice.
+
+Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Consequences:** nothing changes in the code. An operator reads, before installing, that the isolation between people is the sandbox they configure and that nobody limits a job's time or memory. A report about a gap listed here is answered with the documentation. Moving to open multi-user later is a new decision with its own cost; the pieces built so far stay useful for the known group.
+
+**Known limits:** the list of gaps is what a reading of the code found, not an audit: the upload limits on entries and compression ratio, the shared cache of Hub weights between people and exfiltration by network from inside a job were not examined.
+
+**Not verified:** nothing was run for this ADR; it records a decision and what the code and the existing ADRs say.
+
+**Alternatives considered:**
+
+- *Open multi-user for unknown people (ADR-212's phase 1 taken to the end).* Container per job managed by the project, limits, retention, roles and audit are several slices with a continuing duty to maintain them, and no such users exist. Reopened by a named group.
+- *Remove the mode.* Throws away working isolation that the lab for which ADR-114 was written can use today.
+- *Declare it supported and put it in the `1.0.0` criteria.* It would freeze routes and `run.json` keys for a mode whose isolation depends on the operator's command.

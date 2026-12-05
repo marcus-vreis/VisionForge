@@ -1,25 +1,85 @@
 # Modo servidor — um VisionForge para várias pessoas (experimental)
 
-> **Leia antes de instalar.** O modo servidor está em construção. Nesta versão
-> ele identifica quem entrou, lê datasets das pastas de cada pessoa e das
-> compartilhadas, **treina um job por vez** nas cinco tarefas, com as
-> estratégias (validação cruzada, busca, comparação, réplicas), e mostra a fila,
-> o progresso e o histórico de cada um. Um run pronto pode ser retomado, testado
-> em outro dataset, explicado com Grad-CAM, usado em lote e exportado para
-> ONNX. Cada pessoa pode baixar um dataset, enviar um `.zip` do próprio
-> computador, criar o de exemplo e usar o Laboratório de datasets, gravando só
-> na própria pasta. Um run pode ser
-> baixado (ZIP, Markdown) e publicado no Hugging Face Hub, no Zenodo e no
-> GitHub com o token de quem o treinou. Cada pessoa pode mandar os próprios
-> treinos ao Weights & Biases e ao Comet, com a própria chave. O Colab, o DVC
-> e o MLflow local não estão disponíveis, e a tela não os mostra. E ele é
-> para um **grupo que já confia entre
-> si**: o treino roda num processo próprio, mas do mesmo usuário do sistema que
-> o servidor, sem isolamento de arquivos entre as pessoas. Não ofereça este
-> servidor a desconhecidos.
+> **Leia antes de instalar.** O modo servidor é **experimental** e é para um
+> **grupo conhecido** (um laboratório, uma turma), não para desconhecidos nem
+> para a internet aberta. Ele identifica quem entrou por um proxy de login,
+> isola datasets, runs e fila por pessoa, enfileira os treinos das cinco tarefas
+> e das estratégias, aceita upload de `.zip`, cota de disco e tokens por perfil.
+> O isolamento do **código** que treina depende de um sandbox que **você, o
+> operador, configura**: sem ele, o treino roda como o mesmo usuário do sistema
+> que o servidor. Veja "O que este modo NÃO faz" antes de decidir. Fica fora
+> dos critérios da `1.0.0` (ADR-274).
 
 Esta página sai do código atual (`gui/server_mode.py`) e das decisões ADR-212
-a ADR-227 e ADR-246. O que não foi testado está marcado como *não verificado*.
+a ADR-227, ADR-245 a ADR-258 e ADR-274. O que não foi testado está marcado
+como *não verificado*.
+
+## Para quem é
+
+Para um grupo cujos membros o operador conhece e pode chamar: um laboratório,
+uma turma. A ameaça considerada é a do colega que olha o que não devia ou
+erra o caminho de um arquivo, não a de um desconhecido que quer atacar o
+servidor. Quem **não** deve usar este modo: um serviço aberto a quem se
+cadastra, ou qualquer instalação em que alguém possa trazer código de uma
+pessoa em quem o operador não confia. Se esse for o seu caso, o VisionForge
+ainda não oferece isso; abrir esse escopo seria uma decisão nova, com limites
+por job, retenção e auditoria (ADR-274).
+
+## O que existe, e o que cada peça garante
+
+| Peça | O que garante | O que não garante |
+| --- | --- | --- |
+| Identidade pelo proxy (`--trusted-proxy`) | Só o endereço do proxy é atendido (403 para os outros); o nome vem do cabeçalho do proxy e o `X-VF-Profile` do navegador é ignorado; o servidor não sobe sem `--trusted-proxy` | Senha, 2FA, limite de tentativas e HTTPS: são do proxy e da sua configuração |
+| Classe de cada rota | Toda rota é aberta, do dono, confinada às pastas da pessoa, de código próprio ou desligada; um teste percorre a tabela de rotas e falha se uma rota nova não tiver classe | Que uma rota nova esteja certa na classe que recebeu |
+| Isolamento por dono | Runs, fila, eventos e arquivos só do dono (404 para o alheio); datasets só na pasta da pessoa ou nas compartilhadas pelo operador | Isolamento no sistema operacional: é regra do servidor, não do disco |
+| Fila | Cada pessoa vê os seus jobs e, dos outros, só quantos estão na frente; a vez rotaciona entre pessoas; no máximo `--max-queued` por pessoa | Justiça por tempo de GPU: a vez conta treinos |
+| Um processo por treino | Ambiente sem tokens, pasta de configuração vazia, pasta temporária, parada por stdin e encerramento depois do prazo | Isolamento de arquivos: é o mesmo usuário do sistema |
+| Sandbox do operador (`VISIONFORGE_JOB_WRAPPER`) | O servidor roda o seu comando na frente de cada treino e diz a ele quais pastas o job usa; o exemplo `deploy/server/job-sandbox-bwrap.sh` esconde a configuração e as pastas das outras pessoas | Que o seu comando isole: o servidor não confere |
+| Tarefas próprias (`--allow-user-code`) | Desligadas por padrão; ligadas, exigem o sandbox, e o arquivo só é importado no processo filho | Segurança além do que o seu sandbox der |
+| Upload de `.zip` | Em partes que se retomam, 3 abertos por pessoa, limite `--max-upload-gb`, confere o tamanho descompactado, expira em 24 h | Limpeza por relógio (veja abaixo) |
+| Apagar o dataset depois do treino | Quando a pessoa marca, apaga ao fim do treino e registra no log e no `run.json` (`dataset_cleanup`) | Que apague sem a pessoa marcar |
+| Cota de disco (`--quota-gb`) e ações (`--max-actions`) | Recusa (507, 429) antes de começar uma ação que grava ou pesa | Limite durante a escrita; reserva de espaço |
+| Tokens por perfil | Cifrados em disco se o operador definir `VISIONFORGE_TOKEN_KEY`; GitHub OAuth e publicação com o token de quem treinou | Cifra sem a variável: ficam em texto puro, com aviso no log |
+| Comandos do operador | `visionforge server people`, `export` e `remove` | Conformidade com a LGPD ou outra lei (veja "Operar o servidor") |
+| CI | Sobe o oauth2-proxy com um provedor de teste e duas contas; treina na CPU dentro do bubblewrap de exemplo | Um provedor real, a GPU, HTTPS |
+
+## O que este modo NÃO faz
+
+Lacunas conferidas no código e nas decisões em 2026-12-04. O que o servidor
+não faz continua sendo seu como operador.
+
+- **Não isola o código por conta própria.** Não cria contêiner nem conta de
+  sistema por job. Sem `VISIONFORGE_JOB_WRAPPER`, um treino lê tudo o que o
+  usuário do sistema do servidor lê: a pasta de configuração e as pastas das
+  outras pessoas. Com o comando, o isolamento é o que o comando fizer, e o
+  servidor não consegue conferir (ADR-254).
+- **Não limita GPU, memória nem tempo por job.** O único relógio é o da
+  parada: 10 minutos depois do pedido de parar, o processo é encerrado. Um
+  treino roda enquanto durar e a vez da fila conta treinos, não tempo. As
+  ações de avaliação dividem a GPU ou o processador com o treino em andamento.
+- **Não fecha a rede do job.** O sandbox de exemplo deixa a rede e a GPU
+  abertas; um job pode enviar o que lê para fora. Treinos reais dentro do
+  sandbox rodaram na CI, na CPU. *Não verificado:* a GPU dentro do sandbox e
+  os caches de pesos pré-treinados baixados lá dentro.
+- **Não apaga nada por tempo.** Não há retenção de runs, datasets nem contas;
+  o disco só diminui quando alguém apaga. Um `.zip` parado por 24 h só é
+  removido quando a mesma pessoa começa outro envio. O dataset só é apagado
+  ao fim do treino se a pessoa marcar a opção.
+- **Não tem papéis.** Autorizar é "ser o dono do perfil". Não há administrador
+  na interface nem compartilhamento entre pessoas, só as pastas
+  `--datasets-dir` do operador; quem administra usa a linha de comando no
+  servidor.
+- **Não registra auditoria por pessoa.** Não há log de quem leu, baixou ou
+  apagou o quê. O servidor registra a exclusão do dataset depois do treino; o
+  resto do rastro é o do seu proxy.
+- **Não foi testado com um provedor de login real.** A CI e o exemplo do
+  repositório usam um provedor de teste, em HTTP e com `--cookie-secure=false`.
+  GitHub, Google, uma instituição, HTTPS e o Authelia ficam por sua conta.
+- **Não mede a cota durante a escrita.** O limite de disco é um só para todos
+  e é conferido antes da ação; um treino em andamento pode passar dele.
+- **Não oferece o que depende do disco ou da conta do servidor:** Colab, DVC,
+  MLflow local, download do Kaggle, o Drive pela API do Google e a criação de
+  outro perfil. Uma pasta compartilhada é só de leitura.
 
 ## O que muda em relação ao uso local
 
@@ -708,7 +768,8 @@ simuladas pelo cabeçalho que o proxy enviaria:
 - Um treino apontando para uma pasta fora do alcance foi recusado com 422 e não
   entrou na fila.
 
-*Não verificado:* um proxy de login real na frente, GPU, as outras quatro
+*Não verificado:* um provedor de login real (a CI cobre um oauth2-proxy com
+provedor de teste, veja "Exemplo com oauth2-proxy"), GPU, as outras quatro
 tarefas, e mais de duas pessoas ao mesmo tempo.
 
 No mesmo dia, a tela foi aberta num navegador atrás de um proxy de teste que

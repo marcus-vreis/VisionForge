@@ -19,6 +19,10 @@ VisionForge is below `1.0.0`: the configuration schema and the HTTP API may stil
 
 `0.22.0` shipped everything that was listed here, and four items that were under "Planned next": the paired comparison in the GUI for the five task families, `ultralytics` as the optional `detection` extra, the guaranteed offline mode (`--offline`) and the Apple Silicon GPU (`mps`, experimental until it is validated on a real Mac). The full list is in the [`CHANGELOG.md`](../CHANGELOG.md).
 
+## Server mode (experimental)
+
+The multi-user server mode (`visionforge gui --server`, issue 352) is experimental, meant for a known group such as a lab or a class, and outside the criteria for `1.0.0`: the freeze of the HTTP API and of `run.json` does not cover its server-only routes and keys. What it does and does not do is in [`docs/gui/servidor.md`](gui/servidor.md); the decision is ADR-274.
+
 ## Planned next
 
 - Nothing listed for now; the active backlog is in [`docs/dev/BACKLOG.md`](dev/BACKLOG.md).
@@ -51,6 +55,10 @@ O VisionForge está abaixo da `1.0.0`: o schema de configuração e a API HTTP a
 - **Reprodução de sweep de classificação:** `visionforge reproduce` também aceita os blocos de classificação `grid_search`, `random_search` e `model_comparison`, pela regra do sweep: retreina a vencedora na semente dela e relata a diferença nos números que a busca gravou, sem veredito (ADR-273).
 
 A `0.22.0` levou tudo o que estava listado aqui e quatro itens que estavam em "Próximos passos": a comparação pareada na GUI nas cinco famílias de tarefa, o `ultralytics` como extra opcional `detection`, o modo offline garantido (`--offline`) e a GPU Apple Silicon (`mps`, experimental até ser validada num Mac de verdade). A lista completa está no [`CHANGELOG.md`](../CHANGELOG.md).
+
+## Modo servidor (experimental)
+
+O modo servidor multiusuário (`visionforge gui --server`, issue 352) é experimental, para um grupo conhecido como um laboratório ou uma turma, e fica fora dos critérios da `1.0.0`: o congelamento da API HTTP e do `run.json` não cobre as rotas e chaves só do servidor. O que ele faz e não faz está em [`docs/gui/servidor.md`](gui/servidor.md); a decisão é o ADR-274.
 
 ## Próximos passos
 
