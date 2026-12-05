@@ -3698,6 +3698,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "O arquivo de metadados '{path}' tem múltiplos hard links e não pode ser alterado como parte de um grupo.",
         "en": "Metadata file '{path}' has multiple hard links and cannot be changed as part of a group.",
     },
+    # A K-fold none of whose folds finished: the first fold's exception, as
+    # "<type>: <message>" (run_groups.finish_kfold).
+    "group.all_folds_failed": {
+        "pt": "Todos os folds falharam — sem agregado. O primeiro, o fold {fold}, falhou com {cause}",
+        "en": "All folds failed — no aggregate available. The first, fold {fold}, failed with {cause}",
+    },
+    "group.all_folds_failed_no_cause": {
+        "pt": "Todos os folds falharam — sem agregado.",
+        "en": "All folds failed — no aggregate available.",
+    },
     "config.file_not_found": {
         "pt": "Arquivo de config não encontrado: {path}",
         "en": "Config file not found: {path}",

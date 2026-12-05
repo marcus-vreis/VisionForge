@@ -266,6 +266,7 @@ def _run_fold(
             )
     except Exception as exc:  # noqa: BLE001
         record.error = str(exc)
+        record.error_type = type(exc).__name__
         cut = False
         logger.warning("Fold {}/{} failed: {}", record.fold + 1, context.n_folds, exc)
     finally:
@@ -342,6 +343,7 @@ def run_detection_cross_validation(
         except OSError as exc:
             shutil.rmtree(fold_dir, ignore_errors=True)
             record.error = str(exc)
+            record.error_type = type(exc).__name__
             logger.warning("Fold {}/{} failed: {}", fold_idx + 1, n_folds, exc)
             trained, cut, result = False, False, None
         else:

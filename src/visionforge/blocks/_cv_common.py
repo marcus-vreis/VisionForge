@@ -42,6 +42,9 @@ class FoldResult:
     val_size: int
     metrics: dict[str, float] = field(default_factory=dict)
     error: str = ""
+    # The class name of the exception that failed the fold ("" otherwise), so a
+    # K-fold none of whose folds finished can say what went wrong.
+    error_type: str = ""
     # The fold's own run folder; None when it failed before training.
     run_dir: str | None = None
     # The rule that picked the fold's epoch (ADR-242) and the epoch it picked;
@@ -351,6 +354,7 @@ def _run_fold(
         )
     except Exception as exc:  # noqa: BLE001
         record.error = str(exc)
+        record.error_type = type(exc).__name__
         # An evaluation failure remains a failure even inside the stop window.
         cut = False
         logger.warning("Fold {}/{} failed: {}", record.fold + 1, n_folds, exc)
