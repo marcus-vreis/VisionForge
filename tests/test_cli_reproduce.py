@@ -648,6 +648,140 @@ def test_a_sweep_reproduces_its_winner_on_cpu_end_to_end(
         assert (path / "run.json").read_bytes() == raw
 
 
+# A two-trial search of each classification block (ADR-273).
+_CLASSIFICATION_SEARCHES: dict[str, dict[str, Any]] = {
+    "grid_search": {"hyperparameters": {"training.learning_rate": [0.01, 0.0001]}},
+    "random_search": {
+        "n_trials": 2,
+        "seed": 1,
+        "search_space": {
+            "training.learning_rate": {"type": "log_uniform", "low": 1e-4, "high": 1e-2}
+        },
+    },
+    "model_comparison": {"model_names": ["resnet18", "resnet34"], "metric": "f1"},
+}
+
+
+def _classification_search_config(tmp_path: Path, block: str) -> dict[str, Any]:
+    from visionforge.utils.selftest_data import build_classification_dataset
+
+    base = build_classification_dataset(tmp_path / "dataset", per_class=2)
+    return {
+        "name": "cls",
+        "task": "binary",
+        "block": block,
+        "model": {"name": "resnet18", "num_classes": 1, "pretrained": False},
+        "training": {"epochs": 1, "batch_size": 2, "seed": 3},
+        "data": {
+            "base_dir": str(base),
+            "num_workers": 0,
+            "pin_memory": False,
+            "transforms": {"image_size": 32},
+        },
+        "output": {
+            key: str(tmp_path / "original" / key.removesuffix("_dir"))
+            for key in ("models_dir", "graphics_dir", "logs_dir", "reports_dir")
+        },
+        block: _CLASSIFICATION_SEARCHES[block],
+        "device": {"kind": "cpu"},
+    }
+
+
+@pytest.mark.parametrize("block", list(_CLASSIFICATION_SEARCHES))
+def test_a_classification_search_reproduces_its_winner_on_cpu_end_to_end(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    block: str,
+) -> None:
+    """A two-trial, 1-epoch classification search, bundled, its winner re-trained."""
+    from visionforge.core.trial_name import trial_name
+
+    monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "")
+    path = tmp_path / "cls.yaml"
+    path.write_text(
+        yaml.safe_dump(_classification_search_config(tmp_path, block)),
+        encoding="utf-8",
+    )
+    assert _invoke(monkeypatch, ["run", str(path)]) == 0
+    (group_dir,) = (tmp_path / "original" / "models" / "cls_sweep").iterdir()
+    group = json.loads((group_dir / "run.json").read_text(encoding="utf-8"))["group"]
+    assert len(group["children"]) == 2
+    winner = next(
+        c for c in group["children"] if c["trial_index"] == group["best_index"]
+    )
+    originals = {
+        Path(c["run_dir"]): (Path(c["run_dir"]) / "run.json").read_bytes()
+        for c in group["children"]
+    }
+    bundle = export_experiment_bundle(group_dir, tmp_path / "cls.zip")
+    capsys.readouterr()
+
+    out = tmp_path / "repro"
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), "--output", str(out)])
+
+    report = json.loads(capsys.readouterr().out)
+    assert code == 0, report
+    models = block == "model_comparison"
+    assert (report["kind"], report["seed"], report["split"]) == (
+        "sweep",
+        3,
+        "test" if models else "validation",
+    )
+    assert report["ranked_by"] == ("f1" if models else "best_val_loss")
+    assert report["verdict"] == "no_interval"
+    assert (report["trial_index"], report["overrides"]) == (
+        winner["trial_index"],
+        winner["overrides"],
+    )
+    run_dir = Path(report["run_dir"])
+    name = trial_name("cls", winner["overrides"])
+    assert run_dir.is_relative_to(out / "models" / f"{name}_repro")
+    new = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    assert new["config"]["block"] == "classification"
+    rows = {r["name"]: r for r in report["metrics"]}
+    assert set(rows) == set(winner["metrics"])
+    assert set(rows) >= (
+        {"accuracy", "f1"} if models else {"best_val_loss", "test_accuracy", "test_f1"}
+    )
+    for row in rows.values():
+        assert row["inside"] is None
+        # Same code, seed and CPU: the winner's recorded numbers come back.
+        assert row["recorded"] is not None
+        assert row["delta"] == pytest.approx(0.0, abs=1e-6)
+    assert set(report["evaluation_metrics"]) >= {"accuracy", "f1"}
+    for run, raw in originals.items():
+        assert (run / "run.json").read_bytes() == raw
+
+
+def test_a_classification_search_that_contradicts_its_mode_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake: FakeRunner,
+) -> None:
+    record = _sweep_record(tmp_path)
+    record["config"] = {
+        **_classification_search_config(tmp_path, "random_search"),
+        "data": {"base_dir": str(tmp_path / "data")},
+    }
+    bundle = _record_bundle(tmp_path, record)
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    _assert_exit_2(capsys, code, "inconsistent")
+
+
+def test_a_classification_trials_own_run_exits_2(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    fake: FakeRunner,
+) -> None:
+    config = _classification_search_config(tmp_path, "grid_search")
+    bundle = _record_bundle(tmp_path, {"config": config, "metrics": {}})
+    code = _invoke(monkeypatch, ["reproduce", str(bundle), *_out(tmp_path)])
+    _assert_exit_2(capsys, code, "classification 'grid_search' run")
+
+
 def _kfold_record(tmp_path: Path) -> dict[str, Any]:
     """Five folds, r2 mean 0.80 and std sqrt(2.5e-4); interval 0.80 ± 0.0416467."""
     values = [0.78, 0.79, 0.80, 0.81, 0.82]

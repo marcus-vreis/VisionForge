@@ -255,9 +255,13 @@ def test_another_seed_trains_with_no_recorded_value(tmp_path: Path) -> None:
     assert plan.config["training"]["seed"] == 9
 
 
-def test_a_classification_search_block_is_still_refused(tmp_path: Path) -> None:
-    record = _record(tmp_path)
-    record["config"] = {"name": "cls", "task": "multiclass", "block": "grid_search"}
+def test_a_classification_trials_own_run_is_still_refused(tmp_path: Path) -> None:
+    # A classification search is reproduced as its sweep group (ADR-273,
+    # tests/core/test_reproduce_classification_sweep.py); one grid trial's own
+    # run.json carries the search's block and no group.
+    record = {
+        "config": {**_config(tmp_path), "task": "multiclass", "block": "grid_search"}
+    }
     with pytest.raises(ReproduceError, match="classification 'grid_search'"):
         _plan(tmp_path, record)
 

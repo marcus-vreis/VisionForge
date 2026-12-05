@@ -312,9 +312,27 @@ O JSON traz, além das chaves de um run único, `mode`, `ranked_by`,
 O que isso responde: **o valor registrado da vencedora se repete na semente
 dela?** O que não garante: que a ordem do sweep ou a escolha da vencedora se
 repetem. Para afirmar que uma configuração é melhor que outra, use uma
-comparação pareada com várias sementes, que tem veredito (seção acima). Um
-sweep de classificação (blocos `grid_search`, `random_search` e
-`model_comparison`) ainda sai com código 2.
+comparação pareada com várias sementes, que tem veredito (seção acima).
+
+- **Classificação:** o sweep de classificação (blocos `grid_search`,
+  `random_search` e `model_comparison`) segue a mesma regra, sem veredito
+  (ADR-273). A vencedora treina como o treino de classificação simples que ela
+  foi (`block: classification`, sem a seção da busca). A busca em grade e a
+  aleatória ordenam por `best_val_loss` (validação) e gravam também
+  `test_accuracy` e `test_f1` de cada tentativa; as linhas do JSON são essas
+  três, com o valor do retreino (`best_val_loss` do `run.json` novo, as de
+  teste das métricas finais). `split` continua `validation`, o split de
+  `ranked_by`. A comparação de modelos compara as métricas de teste, como a das
+  outras tarefas. Numa grade em `suggested_multiplier`, o `lr_multiplier` dos
+  `overrides` é descartado: a taxa em que a tentativa treinou já está em
+  `training.learning_rate`.
+- **Bundle inconsistente:** sai com código 2, antes de procurar o dataset, um
+  grupo cujo `mode` não é o do bloco (`grid`, `random`, `models`), um config sem
+  a seção do bloco, uma grade ou busca aleatória sem `best_index` (os filhos
+  estão na ordem em que rodaram, então não há como saber a vencedora) e uma
+  tentativa sem o `model.name` (comparação de modelos) ou sem a taxa que a busca
+  escolheu para ela. O `run.json` de uma tentativa isolada, que traz o bloco da
+  busca sem o grupo, também sai com código 2.
 
 ### K-fold
 
