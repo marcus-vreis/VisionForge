@@ -17,6 +17,7 @@ from visionforge.core.cancellation import (
     job_was_stopped,
 )
 from visionforge.core.learning_rate import comparison_trial_rate
+from visionforge.core.run_groups import HISTORY_ERROR_KEY
 from visionforge.core.significance import infer_direction
 from visionforge.core.strict_json import dumps_strict
 from visionforge.core.task_runner import ProgressCallback, UnitProgress, rank_by_metric
@@ -42,6 +43,8 @@ class ModelComparisonBlock(ExperimentBlock):
         self._config = config
         # Populated by run(); sorted descending by metric after all trials complete.
         self._trials: list[dict[str, Any]] = []
+        # Why the History entry was not written, when it was not (ADR-278).
+        self._history_error: str | None = None
 
     def run(self) -> None:
         """Execute one ClassificationRunner trial per architecture and collect metrics."""
@@ -158,7 +161,7 @@ class ModelComparisonBlock(ExperimentBlock):
         self._write_artifacts()
         from visionforge.blocks._search_utils import write_sweep_group
 
-        write_sweep_group(
+        self._history_error = write_sweep_group(
             self._config,
             self._trials,
             mode="models",
@@ -196,7 +199,7 @@ class ModelComparisonBlock(ExperimentBlock):
                 "ModelComparisonBlock: all architectures failed — no ranking available."
             )
 
-        return {
+        report: dict[str, Any] = {
             "top_3": successful[:3],
             "total_ran": len(self._trials),
             "failed_count": sum(1 for t in self._trials if t["status"] == "failed"),
@@ -205,6 +208,9 @@ class ModelComparisonBlock(ExperimentBlock):
             # left unrun -- all of them, if it landed in the first.
             "stopped": stopped,
         }
+        if self._history_error is not None:
+            report[HISTORY_ERROR_KEY] = self._history_error
+        return report
 
     # ── private ───────────────────────────────────────────────────────────────
 

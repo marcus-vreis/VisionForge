@@ -19,6 +19,7 @@ from visionforge.blocks._search_utils import (
 )
 from visionforge.blocks.base import ExperimentBlock
 from visionforge.core.cancellation import STOPPED, is_cancelled, job_was_stopped
+from visionforge.core.run_groups import HISTORY_ERROR_KEY
 from visionforge.utils.config import ExperimentConfig
 
 # ── search param types (private, flat within this module) ─────────────────────
@@ -109,6 +110,8 @@ class RandomSearchBlock(ExperimentBlock):
 
         self._config = config
         self._trials: list[dict[str, Any]] = []
+        # Why the History entry was not written, when it was not (ADR-278).
+        self._history_error: str | None = None
         # Injected by the GUI layer to stream live per-trial progress via SSE.
         self._progress_callback: Callable[[dict[str, Any]], None] | None = None
 
@@ -175,7 +178,7 @@ class RandomSearchBlock(ExperimentBlock):
         self._write_artifacts()
         best = best_trial(self._trials)
         names = list(self._params)
-        write_sweep_group(
+        self._history_error = write_sweep_group(
             self._config,
             self._trials,
             mode="random",
@@ -217,7 +220,7 @@ class RandomSearchBlock(ExperimentBlock):
                 "RandomSearchBlock: all trials failed — no best trial available."
             )
 
-        return {
+        report: dict[str, Any] = {
             "best_trial": best_trial(self._trials),
             "total_trials": len(self._trials),
             "successful_trials": len(successful),
@@ -227,6 +230,9 @@ class RandomSearchBlock(ExperimentBlock):
             # left unrun -- all of them, if it landed in the first.
             "stopped": stopped,
         }
+        if self._history_error is not None:
+            report[HISTORY_ERROR_KEY] = self._history_error
+        return report
 
     # ── private ───────────────────────────────────────────────────────────────
 
