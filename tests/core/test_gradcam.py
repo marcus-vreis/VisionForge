@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 import torch
 import torch.nn as nn
 from PIL import Image
@@ -19,7 +21,7 @@ class TinyCNN(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = torch.relu(self.conv(x))
         x = self.pool(x).flatten(1)
-        return self.fc(x)
+        return cast(torch.Tensor, self.fc(x))
 
 
 class TestResolveTargetLayer:

@@ -9,7 +9,7 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from threading import Event
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -64,7 +64,7 @@ class RandomizedData:
             generator=generator,
         )
 
-    def val_loader(self) -> DataLoader:
+    def val_loader(self) -> Any:
         """Return evaluation batches."""
         return DataLoader(RandomizedDataset(), batch_size=4, num_workers=0)
 
@@ -199,7 +199,7 @@ class TinyAutoencoder(ConvAutoencoder):
 
     def forward(self, inputs: torch.Tensor) -> torch.Tensor:
         """Reconstruct the small input with stochastic training activations."""
-        return self.layers(inputs)
+        return cast(torch.Tensor, self.layers(inputs))
 
 
 @pytest.mark.parametrize("task", ["regression", "segmentation", "anomaly"])
@@ -223,7 +223,7 @@ def test_standalone_stochastic_resume_matches_continuous(
         trainer_factory = partial(
             RegressionTrainer, RegressionConfig.model_validate(payload)
         )
-        initial = nn.Sequential(nn.Dropout(0.4), nn.Linear(4, 1))
+        initial: nn.Module = nn.Sequential(nn.Dropout(0.4), nn.Linear(4, 1))
     elif task == "segmentation":
         payload["model"] = {"name": "unet", "num_classes": 2, "pretrained": False}
         payload["data"] = {"base_dir": str(tmp_path / "dataset")}
@@ -492,6 +492,6 @@ def test_async_best_checkpoint_owns_submission_time_weights(
         release_writer.set()
     assert result.best_epoch == 1
     saved = torch.load(result.model_path, weights_only=True)
-    assert saved._metadata == model.state_dict()._metadata
+    assert cast(Any, saved)._metadata == cast(Any, model.state_dict())._metadata
     for name, weights in expected.items():
         assert torch.equal(saved[name], weights), name

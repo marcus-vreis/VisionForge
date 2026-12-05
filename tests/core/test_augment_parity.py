@@ -12,7 +12,7 @@ from __future__ import annotations
 import random
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -234,7 +234,7 @@ def _anomaly(tmp_path: Path, augment: bool) -> Dataset:  # type: ignore[type-arg
 
 def _captured_fold_train_ds(
     monkeypatch: pytest.MonkeyPatch, module: Any, run: Callable[[], object]
-) -> Dataset:  # type: ignore[type-arg]
+) -> Dataset[Any]:
     """The training dataset a K-fold hands to ``run_folds``, without training."""
     seen: list[Any] = []
 
@@ -244,7 +244,7 @@ def _captured_fold_train_ds(
     monkeypatch.setattr(module, "run_folds", stub)
     run()
     assert len(seen) == 1
-    return seen[0]
+    return cast("Dataset[Any]", seen[0])
 
 
 _PATHS: dict[str, Callable[..., Dataset]] = {  # type: ignore[type-arg]
