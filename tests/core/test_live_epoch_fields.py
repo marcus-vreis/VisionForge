@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
@@ -117,7 +117,7 @@ class _Binary(nn.Module):
         self.fc = nn.Linear(3 * 8 * 8, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 class _NamedDataModule:

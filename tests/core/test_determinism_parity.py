@@ -9,7 +9,7 @@ config classes makes a new task that forgets the field fail here.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
@@ -102,7 +102,7 @@ class _TinySegModel(nn.Module):
         self.conv = nn.Conv2d(3, num_classes, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.conv(x)
+        return cast(torch.Tensor, self.conv(x))
 
 
 class _TinyRegressor(nn.Module):
@@ -111,7 +111,7 @@ class _TinyRegressor(nn.Module):
         self.fc = nn.Linear(3 * 32 * 32, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 class _FakeLoaders:

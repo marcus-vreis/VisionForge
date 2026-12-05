@@ -42,7 +42,7 @@ def test_bilinear_upsampling_gradients_repeat_on_cuda() -> None:
     weights = (
         torch.arange(2 * 8 * 32 * 32, device="cuda").view(2, 8, 32, 32).float().sin()
     )
-    grads = []
+    grads: list[torch.Tensor] = []
     for _ in range(5):
         x.grad = None
         out = F.interpolate(x, size=(32, 32), mode="bilinear", align_corners=False)

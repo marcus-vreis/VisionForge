@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import random
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -43,7 +43,7 @@ class _TinyCnn(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.head(self.features(x))
+        return cast(torch.Tensor, self.head(self.features(x)))
 
 
 class _Images(Dataset[tuple[torch.Tensor, int]]):
@@ -299,10 +299,13 @@ def _insights(tmp_path: Path, every: int = 1) -> LiveGradCam:
 
 def test_after_epoch_restores_training_mode(tmp_path: Path) -> None:
     model = _TinyCnn().train()
-    running_mean = model.features[1].running_mean.clone()
+    batch_norm = model.features[1]
+    assert isinstance(batch_norm, nn.BatchNorm2d)
+    assert batch_norm.running_mean is not None
+    running_mean = batch_norm.running_mean.clone()
     _insights(tmp_path).after_epoch(model, 1, 0.5, None)
     assert model.training
-    assert torch.equal(model.features[1].running_mean, running_mean)
+    assert torch.equal(batch_norm.running_mean, running_mean)
 
 
 def test_schedule_every_n_the_last_and_each_best(tmp_path: Path) -> None:

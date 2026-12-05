@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from PIL import Image
+from PIL import GifImagePlugin, Image, WebPImagePlugin
 
 from scripts.capture_docs_images import (
     EXPECTED_IMAGES,
@@ -165,10 +165,12 @@ def test_build_film_writes_the_gif_and_the_interface_files(tmp_path: Path) -> No
     with Image.open(images / FILM_GIF) as gif:
         assert gif.format == "GIF"
         assert gif.size == (FILM_GIF_WIDTH, round(960 * FILM_GIF_WIDTH / 1440))
+        assert isinstance(gif, GifImagePlugin.GifImageFile)
         assert gif.n_frames == 3
     with Image.open(assets / "training-film.webp") as film:
         assert film.format == "WEBP"
         assert film.size == (FILM_WEBP_WIDTH, round(960 * FILM_WEBP_WIDTH / 1440))
+        assert isinstance(film, WebPImagePlugin.WebPImageFile)
         assert film.n_frames == 3
     for name in LEARN_STILLS:
         with Image.open(assets / name) as still:

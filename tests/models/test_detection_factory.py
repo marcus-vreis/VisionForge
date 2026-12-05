@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
+from torchvision.models.detection.faster_rcnn import FasterRCNN, FastRCNNPredictor
 
 from visionforge.models.detection_factory import build_torchvision_detector
 
@@ -32,13 +33,19 @@ class TestFasterRCNNFamily:
         model = build_torchvision_detector(
             "fasterrcnn_resnet50_fpn", num_classes=3, pretrained=False
         )
-        assert model.roi_heads.box_predictor.cls_score.out_features == 4
+        predictor = cast(
+            FastRCNNPredictor, cast(FasterRCNN, model).roi_heads.box_predictor
+        )
+        assert predictor.cls_score.out_features == 4
 
     def test_mobilenet_variant_builds_with_resized_head(self) -> None:
         model = build_torchvision_detector(
             "fasterrcnn_mobilenet_v3_large_fpn", num_classes=2, pretrained=False
         )
-        assert model.roi_heads.box_predictor.cls_score.out_features == 3
+        predictor = cast(
+            FastRCNNPredictor, cast(FasterRCNN, model).roi_heads.box_predictor
+        )
+        assert predictor.cls_score.out_features == 3
 
     def test_eval_forward_returns_detection_dicts(self) -> None:
         model = build_torchvision_detector(
