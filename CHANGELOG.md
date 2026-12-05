@@ -20,6 +20,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 ### Changed
 
 - Detecção de anomalia não tem K-fold, por decisão e não por pendência: o treino vê só imagens normais e só o teste tem anomalias rotuladas, então uma parte do treino separada para validar não tem como medir AUROC nem F1. `visionforge run` com `strategy.kind: cv` numa config de anomalia sai com status 2 e uma mensagem que diz isso e aponta `kind: replicates`, no lugar do "não disponível" genérico (ADR-269).
+- Modo servidor: declarado experimental, para um grupo conhecido (laboratório, turma) e fora dos critérios da `1.0.0`; `docs/gui/servidor.md` e o `SECURITY.md` dizem o que cada peça garante e o que o modo não faz (sem limite de GPU, memória ou tempo por job, sem retenção por tempo, sem papéis, sem log de auditoria, sem provedor de login real testado), e o ADR-212 passa a "Amended by ADR-274" (ADR-274).
 
 ### Fixed
 
