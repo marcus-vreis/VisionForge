@@ -94,7 +94,7 @@ Os campos que `tests/core/test_run_json_contract.py` sustenta (a lista está em 
 
 ### O que não é garantido
 
-- Os valores: números, caminhos, data, a ordem das chaves ou dos itens de lista.
+- Os valores: números, caminhos, horários, a ordem das chaves ou dos itens de lista.
 - Chaves de `environment` e de `dataset_fingerprint` além das citadas; o conteúdo delas mudou com o tempo e não é datado por versão.
 - O que os leitores não consultam dentro de `config`: a config segue a própria `schema_version`.
 - Os arquivos derivados: o `run.json` público dos pacotes de GitHub, DVC e Zenodo (o registro com os caminhos locais reduzidos ao nome, ADR-174) segue esta página, mas o `run.json` do pacote do Hub é uma projeção de métricas com `export_format` próprio.
