@@ -61,6 +61,16 @@ export function datasetLabel(path: string): string {
   if (parts.length === 0) return "";
   let last = parts[parts.length - 1].replace(/\.ya?ml$/i, "");
   if ((GENERIC_DIRS.has(last.toLowerCase()) || last === "data") && parts.length > 1) {
+    // `outputs/profiles/<slug>/datasets` is a profile's datasets folder, not a
+    // dataset: the folder above it is the profile, which every run's path
+    // already carries, and repeating it in the name doubled it there.
+    if (
+      last.toLowerCase() === "datasets" &&
+      parts.length > 2 &&
+      parts[parts.length - 3].toLowerCase() === "profiles"
+    ) {
+      return "";
+    }
     last = parts[parts.length - 2];
   }
   return slug(last);

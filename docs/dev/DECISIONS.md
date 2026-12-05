@@ -10429,3 +10429,24 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 
 - *Keep `src/` only.* The 54 to 2 cleanup would erode without anything noticing.
 - *Silence the two errors with `type: ignore` in the test.* The annotation was the wrong side; the code already accepts nested lists.
+
+---
+
+## ADR-278 — A group job whose History entry was not written says so in its report
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-113, ADR-123, ADR-124 (group `run.json` of a strategies job), ADR-184 (`finish_*`)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `record_run_group` writes a strategies job's History entry after its trainings and report are done, and a failure there was only logged so the job would not fail for it. The machine acceptance of 2026-12-05 hit that case: in server mode on Windows, an own-task sweep named with the GUI's suggestion put its group `run.json` at 279 characters, the write failed with `FileNotFoundError [WinError 3]`, the sheet said "treino concluído" and the group was simply missing from History. The suggestion was long because `datasetLabel` named the run after the profile when the base folder is the profile's own `outputs/profiles/<slug>/datasets`, so the slug appeared twice more in the path.
+
+**Decision:** the job stays completed, and `record_run_group` adds `history_error` to the report it returns: the exception's `"<type>: <message>"`. The key is absent when the entry was written (a server-mode own-task report, which the server checks with a model, carries it as `null`). It reaches the GUI through the result route of the built-in strategies and of a person's own task, whose child cuts it to `MAX_TEXT_CHARS` like a unit's `error`. The training sheet adds a log line after "treino concluído" with that reason. The summary files under `reports/` are written before the group and do not carry the key. The CLI keeps the logged error it already printed. Separately, `datasetLabel` returns no label for a profile's `datasets` folder, so the suggestion starts with the task's key, as with no dataset folder.
+
+**Consequences:** the researcher learns at the end of the job that History will not list it, and why; the report folder is still there. Nothing changes the layout of the folders or `run.json`: a deep root on Windows without long paths enabled can still fail the write, now visibly. The classification blocks' own sweep group (`blocks/_search_utils.write_sweep_group`) still only logs: its result does not go through `record_run_group`. `tests/core/test_run_groups.py`, `tests/gui/test_server_user_task_strategies.py`, `TrainingOverlay.test.tsx` and `experiment-name.test.ts` pin the behaviour.
+
+**Alternatives considered:**
+
+- *Fail the job.* Its trainings and report are done and on disk; a failed job would hide them behind an error about bookkeeping.
+- *Shorten or `\\?\`-prefix the group path.* Changes where groups live, and the `run.json` and History readers of every existing group; a decision of its own.

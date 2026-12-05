@@ -650,3 +650,57 @@ class TestSweepGroup:
         group = build_group("sweep", report, None)
         assert group["best_index"] is None
         assert group["n_finished"] == 0
+
+
+class TestHistoryEntryNotWritten:
+    """A job whose group cannot be written still finishes, and its report says so.
+
+    On Windows a ``run.json`` past 260 characters fails with ``FileNotFoundError``;
+    here a file where the group's folder goes makes the same ``OSError`` on any OS.
+    """
+
+    @staticmethod
+    def _finish(tmp_path: Path) -> dict[str, Any]:
+        from visionforge.core.run_groups import finish_replicates
+
+        models = tmp_path / "models"
+        trials = _trials(models, "rep", {1: 0.80, 2: 0.90})
+        config = {
+            "name": "rep",
+            "task": "regression",
+            "output": {
+                "models_dir": str(models),
+                "reports_dir": str(tmp_path / "reports"),
+            },
+        }
+        return finish_replicates(
+            trials,
+            seeds=[1, 2],
+            metric="r2",
+            config=config,
+            run_id="rep_20260101",
+            token=None,
+            models_dir=models,
+        )
+
+    def test_the_report_carries_why_the_entry_was_not_written(
+        self, tmp_path: Path
+    ) -> None:
+        blocker = tmp_path / "models" / "rep_replicates"
+        blocker.parent.mkdir(parents=True)
+        blocker.write_text("not a folder", encoding="utf-8")
+
+        report = self._finish(tmp_path)
+
+        assert report["successful_replicates"] == 2
+        assert Path(report["report_dir"], "replicates_summary.json").is_file()
+        reason = report["history_error"]
+        assert reason.split(":", 1)[0] in {"FileExistsError", "NotADirectoryError"}
+        assert blocker.is_file()
+
+    def test_a_written_entry_adds_nothing_to_the_report(self, tmp_path: Path) -> None:
+        report = self._finish(tmp_path)
+
+        assert "history_error" not in report
+        group = tmp_path / "models" / "rep_replicates" / "rep_20260101" / "run.json"
+        assert group.is_file()

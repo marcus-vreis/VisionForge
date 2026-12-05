@@ -266,6 +266,45 @@ def test_the_child_cuts_every_error_and_blanks_every_non_finite_number() -> None
     assert cut["alpha"] == 0.05
 
 
+def test_a_history_entry_the_child_could_not_write_reaches_the_result(
+    client: TestClient, tmp_path: Path, source: str
+) -> None:
+    """The job still completes; its report says the History entry is missing.
+
+    A file where the group's folder goes fails the write as a Windows path past
+    260 characters does (ADR-278).
+    """
+    _send(client, source)
+    blocker = _root(tmp_path, ANA) / "models" / OWN_RUNS / "demo_replicates"
+    blocker.parent.mkdir(parents=True, exist_ok=True)
+    blocker.write_text("not a folder", encoding="utf-8")
+
+    report = _result(
+        client,
+        _submit(client, "replicates", {"config": _base(tmp_path), "seeds": [1, 2]}),
+    )
+
+    assert report["successful_replicates"] == 2
+    reason = report["history_error"]
+    assert reason.split(":", 1)[0] in {"FileExistsError", "NotADirectoryError"}
+    assert blocker.is_file()
+
+
+def test_the_child_cuts_a_long_history_error_and_the_server_takes_it(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "ana"
+    cut = bounded_report({**_sweep_report(root), "history_error": "h" * 9000})
+
+    assert len(cut["history_error"]) == MAX_TEXT_CHARS
+    checked = checked_strategy_report(cut, "sweep", root)
+    assert checked.history_error == cut["history_error"]
+    assert (
+        checked_strategy_report(_sweep_report(root), "sweep", root).history_error
+        is None
+    )
+
+
 # ── refused before any child starts ──────────────────────────────────────────
 
 

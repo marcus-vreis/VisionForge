@@ -3525,6 +3525,10 @@ export const pt = {
     // The server says the run was not cut (`stopped: false`): the stop arrived too late
     // to change anything, or the run had ended on its own.
     stopTooLate: "> a parada não cortou nada: o treino terminou normalmente",
+    // The job finished but its group run.json could not be written (ADR-278):
+    // the report's `history_error`, as the server worded it.
+    historyNotWritten: (reason: string) =>
+      `> treino concluído, mas a entrada do Histórico não foi gravada: ${reason}`,
   },
   // The "Resultados" tab of the training sheet (components/LiveResults.tsx, ADR-160).
   // Shared line chart (components/ui/LineChart).

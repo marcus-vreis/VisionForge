@@ -3267,6 +3267,8 @@ export const en: Dict = {
         ? "stopped · memory bank saved, not scored (score it later with “Test on another dataset”)"
         : "stopped during extraction · nothing was kept",
     stopTooLate: "> the stop cut nothing: the run finished normally",
+    historyNotWritten: (reason: string) =>
+      `> training complete, but the History entry was not written: ${reason}`,
   },
   chart: {
     epoch: (n: number) => `Epoch ${n}`,

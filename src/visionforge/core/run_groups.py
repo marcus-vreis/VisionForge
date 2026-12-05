@@ -63,6 +63,10 @@ if TYPE_CHECKING:
 
 GroupKind = Literal["replicates", "replicated_comparison", "kfold", "sweep"]
 
+# The key a group job's report gains when its History entry could not be
+# written: the exception's type and text (ADR-278). Absent when it was written.
+HISTORY_ERROR_KEY = "history_error"
+
 # The folder under the models directory holds one sub-folder per group, named
 # by the group id, so running the same set twice leaves both in History rather
 # than the second overwriting the first (which would orphan its children).
@@ -687,9 +691,10 @@ def record_run_group(
     just written; this writes the ``run.json`` that ties them together, copied
     from that report, under the config's ``output.models_dir`` (``models_dir``
     when the config names none). It is the last step of a job whose training
-    and report are already done, so a failure here is logged rather than
-    turned into a failed job: the researcher keeps a report and loses only the
-    grouped entry.
+    and report are already done, so a failure here does not fail the job: the
+    researcher keeps a report and loses only the grouped entry, and the report
+    says why in ``history_error`` so the result does not read as complete
+    (ADR-278).
     """
     target = Path((config.get("output") or {}).get("models_dir") or models_dir)
     try:
@@ -703,8 +708,9 @@ def record_run_group(
             models_dir=target,
         )
     # the report is on disk; do not fail the job
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.exception("Could not write the History entry of group {}", run_id)
+        report[HISTORY_ERROR_KEY] = f"{type(exc).__name__}: {exc}"
 
 
 def record_sweep_group(
@@ -740,6 +746,8 @@ def record_sweep_group(
     record_run_group(
         "sweep", run_id, config, group_report, report_name, models_dir=models_dir
     )
+    if HISTORY_ERROR_KEY in group_report:
+        report[HISTORY_ERROR_KEY] = group_report[HISTORY_ERROR_KEY]
 
 
 def finish_replicates(
@@ -967,6 +975,7 @@ def finish_kfold(
 
 
 __all__ = [
+    "HISTORY_ERROR_KEY",
     "GroupKind",
     "build_group",
     "comparison_report",
