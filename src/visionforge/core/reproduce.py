@@ -49,7 +49,11 @@ trial's ``overrides``, on the winner's own seed. The report gives the delta of
 each metric the trial was ranked by and no verdict (ADR-267): a sweep records
 one value per configuration and no spread between seeds, so there is nothing
 to judge the delta against, and the winner's value is the best of several
-noisy ones, which overstates it.
+noisy ones, which overstates it. A classification search (blocks
+``grid_search``, ``random_search`` and ``model_comparison``) follows the same
+rule (ADR-273): its winner trains as the plain classification run the search
+trained it as, and a grid or random search, ranked by ``best_val_loss``, is
+compared on that and on the test accuracy and F1 it also recorded.
 
 A K-fold is reproduced by re-running the whole K-fold on the recorded folds
 (the same ``n_folds``, ``shuffle`` and ``fold_seed``) with the same epoch rule
@@ -136,6 +140,23 @@ KFOLD_PROVISIONAL = (
 # The sweep mode a single-seed model comparison is recorded under (ADR-262):
 # its trials are ranked by the final (test) metrics, not the validation ones.
 MODELS_MODE = "models"
+# The classification blocks that record a sweep group, and the ``mode`` each
+# writes in it (``blocks._search_utils.write_sweep_group``, ADR-273).
+CLASSIFICATION_SWEEP_BLOCKS = {
+    "grid_search": "grid",
+    "random_search": "random",
+    "model_comparison": MODELS_MODE,
+}
+# A grid trial's row records the factor of the suggested rate (ADR-158) beside
+# the rate it trained at; the factor is not a config path.
+_LR_MULTIPLIER = "lr_multiplier"
+_LEARNING_RATE = "training.learning_rate"
+# A classification grid or random search records each trial's test scores
+# under these names, taken from the run's final metrics (``run_trial``).
+_CLASSIFICATION_TRIAL_TEST = {"test_accuracy": "accuracy", "test_f1": "f1"}
+# ... and the best validation loss it ranks them by, which the run's run.json
+# writes under the same name in ``metrics``.
+_BEST_VAL_LOSS = "best_val_loss"
 # What a sweep's reproduction answers, why it has no verdict, and what it
 # does not say; printed in its report (ADR-267).
 SWEEP_QUESTION = (
@@ -364,11 +385,15 @@ def task_of(record: Mapping[str, Any], config: Mapping[str, Any]) -> str:
     A classification K-fold (block ``cross_validation``) is accepted only as
     the K-fold group it records (ADR-271): one fold's own run.json carries the
     same block, and re-training it as a plain run would not train that fold.
+    Likewise a classification search (``grid_search``, ``random_search``,
+    ``model_comparison``) only as its sweep group (ADR-273): a grid or random
+    trial's own run.json carries the search's block too.
 
     Raises:
         ReproduceError: for a record that does not say its task, a
             ``custom:`` without a key, or a classification config whose
-            block is neither a plain training nor the K-fold of a K-fold group.
+            block is neither a plain training nor the K-fold or search of
+            its group.
     """
     top = record.get("task")
     if isinstance(top, str) and top.startswith(CUSTOM_PREFIX):
@@ -386,8 +411,10 @@ def task_of(record: Mapping[str, Any], config: Mapping[str, Any]) -> str:
     task = str(config.get("task", "multiclass"))
     block = config.get("block", "classification")
     group = record.get("group")
-    kfold_group = isinstance(group, Mapping) and group.get("kind") == KFOLD
-    if block == CLASSIFICATION_KFOLD_BLOCK and kfold_group:
+    group_kind = group.get("kind") if isinstance(group, Mapping) else None
+    if block == CLASSIFICATION_KFOLD_BLOCK and group_kind == KFOLD:
+        return task
+    if block in CLASSIFICATION_SWEEP_BLOCKS and group_kind == SWEEP:
         return task
     if task in _CLASSIFICATION_TASKS and block != "classification":
         raise ReproduceError(
@@ -558,25 +585,121 @@ def sweep_winner(group: Mapping[str, Any]) -> dict[str, Any]:
     return winner
 
 
+def check_classification_sweep(
+    config: Mapping[str, Any], group: Mapping[str, Any]
+) -> None:
+    """Check that a classification search's record says what it ran (ADR-273).
+
+    The config's block must be the one that writes the group's ``mode`` and
+    carry its section. A grid or random search lists its trials in the order
+    they ran, not best first, so a finished trial with no ``best_index`` leaves
+    the winner unknown; a model comparison lists them best first, as every
+    other sweep does.
+
+    Raises:
+        ReproduceError: the block and the mode disagree, the block's section
+            is missing, or a grid or random search names no winner.
+    """
+    block = str(config.get("block"))
+    mode = CLASSIFICATION_SWEEP_BLOCKS[block]
+    if group.get("mode") != mode:
+        raise ReproduceError(
+            f"the bundle is inconsistent: its config's block '{block}' records "
+            f"a '{mode}' sweep, but the group records mode {group.get('mode')!r}"
+        )
+    if not isinstance(config.get(block), Mapping):
+        raise ReproduceError(
+            f"the bundle is inconsistent: its config's block is '{block}', "
+            f"but it records no '{block}' section"
+        )
+    finished = any(
+        isinstance(c, Mapping) and c.get("status") == _SUCCESS
+        for c in group.get("children") or []
+    )
+    if mode != MODELS_MODE and finished and group.get("best_index") is None:
+        raise ReproduceError(
+            f"the bundle is inconsistent: the {block} lists its trials in the "
+            "order they ran and records no best_index, so its winner is not known"
+        )
+
+
+def sweep_trial_overrides(
+    config: Mapping[str, Any], trial: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The config paths a trial set: its ``overrides``, less a grid's ``lr_multiplier``.
+
+    A classification grid in ``suggested_multiplier`` mode records the factor
+    beside the rate it resolved to; the trial trained at that rate, and the
+    factor is not a config path (ADR-273).
+
+    Raises:
+        ReproduceError: the overrides are not a mapping.
+    """
+    overrides = trial.get("overrides") or {}
+    if not isinstance(overrides, Mapping):
+        index = trial.get("trial_index")
+        raise ReproduceError(f"trial {index} records overrides that are not a mapping")
+    paths = {str(path): value for path, value in overrides.items()}
+    if config.get("block") == "grid_search":
+        paths.pop(_LR_MULTIPLIER, None)
+    return paths
+
+
+def _check_classification_trial(
+    config: Mapping[str, Any], block: str, overrides: Mapping[str, Any], index: Any
+) -> None:
+    """Refuse a classification trial whose overrides miss what set it apart.
+
+    Raises:
+        ReproduceError: a model comparison's trial names no ``model.name``, or
+            a trial whose rate the search chose (``lr_policy: suggested``,
+            ``lr_mode: suggested_multiplier``) records no rate.
+    """
+    section = _section(config, block)
+    if block == "model_comparison" and "model.name" not in overrides:
+        raise ReproduceError(
+            f"the bundle is inconsistent: trial {index} of the model comparison "
+            "records no model.name"
+        )
+    chosen_rate = (
+        block == "grid_search" and section.get("lr_mode") == "suggested_multiplier"
+    ) or (block == "model_comparison" and section.get("lr_policy") == "suggested")
+    if chosen_rate and _LEARNING_RATE not in overrides:
+        raise ReproduceError(
+            f"the bundle is inconsistent: trial {index} records no "
+            f"{_LEARNING_RATE}, the rate the {block} chose for it"
+        )
+
+
 def sweep_trial_config(
     config: Mapping[str, Any], trial: Mapping[str, Any]
 ) -> dict[str, Any]:
     """The recorded config with one trial's ``overrides`` applied, as the sweep did.
 
+    A classification search's trial trained as a plain classification run
+    (``ClassificationBlock``), so its config becomes one: block
+    ``classification`` and no search section, as the model comparison already
+    builds each trial's (ADR-273).
+
     Raises:
-        ReproduceError: the overrides are not a mapping or name a path the
-            recorded config does not have.
+        ReproduceError: the overrides are not a mapping, name a path the
+            recorded config does not have, or miss what set a classification
+            trial apart.
     """
-    overrides = trial.get("overrides") or {}
+    overrides = sweep_trial_overrides(config, trial)
     index = trial.get("trial_index")
-    if not isinstance(overrides, Mapping):
-        raise ReproduceError(f"trial {index} records overrides that are not a mapping")
+    block = config.get("block")
+    if block in CLASSIFICATION_SWEEP_BLOCKS:
+        _check_classification_trial(config, str(block), overrides, index)
     trial_config = copy.deepcopy(dict(config))
     for path, value in overrides.items():
         try:
-            _set_nested(trial_config, str(path), value)
+            _set_nested(trial_config, path, value)
         except ValueError as exc:
             raise ReproduceError(f"trial {index}: {exc}") from exc
+    if block in CLASSIFICATION_SWEEP_BLOCKS:
+        trial_config["block"] = "classification"
+        trial_config[str(block)] = None
     return trial_config
 
 
@@ -745,6 +868,8 @@ def plan_reproduction(
     # Before the seed and the dataset: a K-fold that cannot be re-run on its
     # own folds is refused whatever else is asked.
     fold_split = kfold_split(bundle.record["group"]) if kind == KFOLD else None
+    if kind == SWEEP and bundle.config.get("block") in CLASSIFICATION_SWEEP_BLOCKS:
+        check_classification_sweep(bundle.config, bundle.record["group"])
     chosen, child = pick_seed(kind, bundle.record, bundle.config, seed)
     base = str(bundle.config.get("name") or bundle.record.get("experiment") or "run")
     trained = bundle.config
@@ -752,7 +877,7 @@ def plan_reproduction(
         assert child is not None  # pick_seed returns the winner or raises
         trained = sweep_trial_config(bundle.config, child)
         # The name the sweep gave the trial (``core.trial_name``), plus the suffix.
-        name = trial_name(base, dict(child.get("overrides") or {}))
+        name = trial_name(base, sweep_trial_overrides(bundle.config, child))
     else:
         # A K-fold's folds are named ``<name>_repro_fold<i>`` by its runner.
         name = base if kind in ("single", KFOLD) else f"{base}_s{chosen}"
@@ -1495,6 +1620,11 @@ def _run_sweep_winner(
     new run's final metrics are reported beside the rows either way: the
     group keeps no test value of a sweep's trials to compare them with.
 
+    A classification grid or random search ranked by ``best_val_loss`` and
+    recorded each trial's test accuracy and F1 too, so its rows are those
+    three numbers of the new run, under the names the search recorded them
+    (ADR-273).
+
     Raises:
         ValueError: the config does not validate for its task (nothing
             trained), or a model comparison's run had no test split while the
@@ -1509,6 +1639,7 @@ def _run_sweep_winner(
     winner = plan.child or {}
     recorded_metrics: Mapping[str, Any] = winner.get("metrics") or {}
     evaluation = {k: _finite(v) for k, v in runner.metrics(result).items()}
+    current = _current_record(result.run_dir)
     split: Split = "validation"
     reproduced = {k: _finite(v) for k, v in result.selection_metrics.items()}
     if group.get("mode") == MODELS_MODE:
@@ -1520,6 +1651,8 @@ def _run_sweep_winner(
                 "ranked its trials by test scores; pass --data with the "
                 "dataset's test split"
             )
+    elif plan.task in _CLASSIFICATION_TASKS:
+        reproduced = _classification_trial_metrics(evaluation, current)
     if not plan.recorded_is_this_seed:
         logger.warning(
             "Seed {} is not the winner's recorded seed: no recorded value or "
@@ -1529,7 +1662,6 @@ def _run_sweep_winner(
     names = list(dict.fromkeys([*reproduced, *map(str, recorded_metrics)]))
     recorded = {name: recorded_value(plan, name, split) for name in names}
     rows = compare_metrics(names, recorded, reproduced, {}, {})
-    current = _current_record(result.run_dir)
     return {
         "bundle": str(plan.bundle),
         "kind": plan.kind,
@@ -1551,6 +1683,24 @@ def _run_sweep_winner(
         # Never judged: the delta is reported as it is (ADR-267).
         "verdict": "no_interval",
     }
+
+
+def _classification_trial_metrics(
+    final: Mapping[str, float | None], record: Mapping[str, Any]
+) -> dict[str, float | None]:
+    """A new run's numbers under the names a classification search records a trial's.
+
+    ``best_val_loss`` comes from the run's run.json, the test scores from its
+    final metrics, as ``blocks._search_utils.run_trial`` takes them from the
+    block's report.
+    """
+    metrics = record.get("metrics")
+    loss = metrics.get(_BEST_VAL_LOSS) if isinstance(metrics, Mapping) else None
+    reproduced: dict[str, float | None] = {_BEST_VAL_LOSS: _finite(loss)}
+    for name, source in _CLASSIFICATION_TRIAL_TEST.items():
+        if source in final:
+            reproduced[name] = final[source]
+    return reproduced
 
 
 def _fold_rows(
@@ -1646,6 +1796,7 @@ def exit_code(verdict: str) -> int:
 
 __all__ = [
     "CLASSIFICATION_KFOLD_BLOCK",
+    "CLASSIFICATION_SWEEP_BLOCKS",
     "COMPARISON",
     "KFOLD",
     "KFOLD_FIELDS",
@@ -1668,6 +1819,7 @@ __all__ = [
     "VariantPlan",
     "bundle_kind",
     "check_classification_kfold",
+    "check_classification_sweep",
     "check_recorded_differences",
     "compare_kfold_means",
     "compare_metrics",
@@ -1689,6 +1841,7 @@ __all__ = [
     "reproduction_config",
     "run_reproduction",
     "sweep_trial_config",
+    "sweep_trial_overrides",
     "sweep_winner",
     "task_of",
     "variant_children",
