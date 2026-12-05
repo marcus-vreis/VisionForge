@@ -415,7 +415,8 @@ code (ADR-275, `docs/STABILITY.md`); the rest of the engine is not part of it.
   `batch_size`, `learning_rate`, `optimizer`, `weight_decay`, `early_stopping_patience`,
   `seed`, `deterministic`, `mixed_precision`, `scheduler`), `output` and `device`.
 - *Level 2 context.* `TaskRunContext`: `run_dir`, `device`, `device_label`, `emit` and
-  `save_checkpoint(model, name="best_model.pth")`.
+  `save_checkpoint(model, name="best_model.pth")`. The engine records the checkpoint it
+  saved in `artifacts.model` (`best_model.pth` if saved, else the last one; `null` if none, ADR-276).
 - *What `visionforge new-task <key> [--package] [--force]` writes.* One file, with the
   key checked against the same rules: a task `Config` with `n_samples` and
   `hidden_units`, a synthetic dataset, a small regression model and the four hooks, with
