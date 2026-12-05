@@ -336,10 +336,13 @@ function SchedulerFields({
  */
 function WeightsPathField({
   task,
+  stepKey,
   value,
   onChange,
 }: {
   task: string;
+  /** The panel's key in the step navigation (`StepShell`'s `taskKey`). */
+  stepKey: string;
   value: string;
   onChange: (v: string) => void;
 }) {
@@ -443,7 +446,9 @@ function WeightsPathField({
           </button>
         )}
       </div>
-      {ownList && <OwnCheckpointChooser task={task} value={value} onPick={onChange} />}
+      {ownList && (
+        <OwnCheckpointChooser task={task} stepKey={stepKey} value={value} onPick={onChange} />
+      )}
       {message && (
         <span
           style={{
@@ -2671,6 +2676,7 @@ export function ParamPanel({
               )}
               <WeightsPathField
                 task="classification"
+                stepKey={task.key}
                 value={String(modelData["weights_path"] ?? "")}
                 onChange={(v) => setField("model", "weights_path", v === "" ? null : v)}
               />

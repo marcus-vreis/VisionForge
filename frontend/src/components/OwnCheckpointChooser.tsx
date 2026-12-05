@@ -2,7 +2,12 @@ import { useEffect, useState } from "react";
 
 import { fetchOwnCheckpoints, type OwnCheckpoint } from "../api/client";
 import { useI18n } from "../i18n/useT";
-import { checkpointOptionText, chosenCheckpoint } from "../lib/own-checkpoints";
+import {
+  checkpointOptionText,
+  chosenCheckpoint,
+  onCheckpointsChanged,
+} from "../lib/own-checkpoints";
+import { useStepNav } from "../lib/steps";
 
 type Load = "loading" | "ready" | "failed";
 
@@ -79,21 +84,34 @@ export function OwnCheckpointChooserView({
 }
 
 /** Loads the person's checkpoints for `task` and offers them in the weights
- *  field of a server, where the native file dialog is closed. */
+ *  field of a server, where the native file dialog is closed.
+ *
+ *  The panel keeps every step mounted, so the list is read again each time the
+ *  Modelo step of `stepKey` opens and whenever a run finishes, not only once
+ *  with the page. */
 export function OwnCheckpointChooser({
   task,
+  stepKey,
   value,
   onPick,
 }: {
   task: string;
+  /** The panel's key in the step navigation; without it the list loads on mount. */
+  stepKey?: string;
   value: string;
   onPick: (path: string) => void;
 }) {
   const [load, setLoad] = useState<Load>("loading");
   const [checkpoints, setCheckpoints] = useState<OwnCheckpoint[]>([]);
   const [truncated, setTruncated] = useState(false);
+  const nav = useStepNav();
+  const shown = stepKey === undefined || nav === null || nav.stepFor(stepKey) === "model";
+  const [version, setVersion] = useState(0);
+
+  useEffect(() => onCheckpointsChanged(() => setVersion((n) => n + 1)), []);
 
   useEffect(() => {
+    if (!shown) return;
     let alive = true;
     fetchOwnCheckpoints(task)
       .then((body) => {
@@ -108,7 +126,7 @@ export function OwnCheckpointChooser({
     return () => {
       alive = false;
     };
-  }, [task]);
+  }, [task, shown, version]);
 
   return (
     <OwnCheckpointChooserView
