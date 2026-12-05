@@ -10353,7 +10353,9 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 - *Open multi-user for unknown people (ADR-212's phase 1 taken to the end).* Container per job managed by the project, limits, retention, roles and audit are several slices with a continuing duty to maintain them, and no such users exist. Reopened by a named group.
 - *Remove the mode.* Throws away working isolation that the lab for which ADR-114 was written can use today.
 - *Declare it supported and put it in the `1.0.0` criteria.* It would freeze routes and `run.json` keys for a mode whose isolation depends on the operator's command.
-## ADR-274 — `run.json` carries `record_version`, and the stability guarantee covers what the contract tests hold
+
+---
+
 ## ADR-275 — `run.json` carries `record_version`, and the stability guarantee covers what the contract tests hold
 
 **Date:** 2026-12-05
