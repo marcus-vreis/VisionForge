@@ -29,7 +29,7 @@ from typing import Any
 import pytest
 import yaml
 
-from visionforge import __main__ as cli
+import visionforge.__main__ as cli
 from visionforge.core.user_code import code_entry, file_sha256
 from visionforge.gui.api.run_history import parse_run_summary
 from visionforge.models import registry as model_registry

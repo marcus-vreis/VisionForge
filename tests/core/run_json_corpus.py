@@ -11,6 +11,7 @@ test reads the files the product writes today, not a dict typed by hand.
 from __future__ import annotations
 
 import os
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -62,14 +63,14 @@ def _payload(task: str, base: Path, work: Path) -> dict[str, Any]:
 def _dataset(task: str, base: Path) -> Path:
     import visionforge.utils.selftest_data as sd
 
-    build = {
+    builders: dict[str, Callable[..., Path]] = {
         "classification": sd.build_classification_dataset,
         "regression": sd.build_regression_dataset,
         "segmentation": sd.build_segmentation_dataset,
         "anomaly": sd.build_anomaly_dataset,
         "detection": sd.build_detection_dataset,
-    }[task]
-    return Path(build(base))
+    }
+    return Path(builders[task](base))
 
 
 def _only_run(models: Path) -> Path:
