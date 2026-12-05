@@ -286,6 +286,19 @@ class TestArtifacts:
             block.run()
         return block
 
+    def test_an_entry_that_could_not_be_written_reaches_the_report(
+        self, mc_config: ExperimentConfig
+    ) -> None:
+        """Same contract as the sweeps (ADR-278): the report says why."""
+        blocker = mc_config.output.models_dir / f"{mc_config.name}_sweep"
+        blocker.parent.mkdir(parents=True)
+        blocker.write_text("not a folder", encoding="utf-8")
+
+        report = self._run_block(mc_config).report()
+
+        reason = report["history_error"]
+        assert reason.split(":", 1)[0] in {"FileExistsError", "NotADirectoryError"}
+
     def test_comparison_summary_json_written(self, mc_config: ExperimentConfig) -> None:
         """run() must write comparison_summary.json with one entry per trial."""
         self._run_block(mc_config)

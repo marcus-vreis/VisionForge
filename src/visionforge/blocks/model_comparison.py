@@ -42,6 +42,8 @@ class ModelComparisonBlock(ExperimentBlock):
         self._config = config
         # Populated by run(); sorted descending by metric after all trials complete.
         self._trials: list[dict[str, Any]] = []
+        # Why the History entry was not written, when it was not (ADR-278).
+        self._history_error: str | None = None
 
     def run(self) -> None:
         """Execute one ClassificationRunner trial per architecture and collect metrics."""
@@ -158,7 +160,7 @@ class ModelComparisonBlock(ExperimentBlock):
         self._write_artifacts()
         from visionforge.blocks._search_utils import write_sweep_group
 
-        write_sweep_group(
+        self._history_error = write_sweep_group(
             self._config,
             self._trials,
             mode="models",
@@ -196,7 +198,7 @@ class ModelComparisonBlock(ExperimentBlock):
                 "ModelComparisonBlock: all architectures failed — no ranking available."
             )
 
-        return {
+        report: dict[str, Any] = {
             "top_3": successful[:3],
             "total_ran": len(self._trials),
             "failed_count": sum(1 for t in self._trials if t["status"] == "failed"),
@@ -205,6 +207,9 @@ class ModelComparisonBlock(ExperimentBlock):
             # left unrun -- all of them, if it landed in the first.
             "stopped": stopped,
         }
+        from visionforge.blocks._search_utils import with_history_error
+
+        return with_history_error(report, self._history_error)
 
     # ── private ───────────────────────────────────────────────────────────────
 
