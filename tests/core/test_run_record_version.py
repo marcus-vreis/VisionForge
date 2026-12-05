@@ -1,4 +1,4 @@
-"""The version of the ``run.json`` contract (ADR-274), read with tolerance.
+"""The version of the ``run.json`` contract (ADR-275), read with tolerance.
 
 A record without ``record_version`` predates the field and is version 1, the
 contract of every earlier release; a record of a version newer than this build

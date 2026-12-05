@@ -791,7 +791,7 @@ def _execute_run_test(run_dir: Path, req: RunTestRequest) -> RunTestResponse:
     from visionforge.models.factory import ModelFactory
 
     run_json_path = run_dir / RUN_FILENAME
-    # A record of a newer contract gets no test appended by this build (ADR-274).
+    # A record of a newer contract gets no test appended by this build (ADR-275).
     data = load_run_record(run_json_path)
     task = _run_task(data)
 

@@ -88,7 +88,7 @@ def run_exporter(
 ) -> ExportResult:
     """Call ``exporter`` on ``run_dir`` after checking that it holds a ``run.json``.
 
-    A record of a newer contract (ADR-274) is refused here, so no plugin reads it
+    A record of a newer contract (ADR-275) is refused here, so no plugin reads it
     as the version it was written for.
     """
     path = run_dir / RUN_RECORD

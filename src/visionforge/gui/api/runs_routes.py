@@ -131,7 +131,7 @@ def build_runs_router(
 def _read_run_json(run_dir: Path) -> dict[str, Any]:
     """Read the run file and map parsing errors to the existing HTTP response."""
     try:
-        # A newer contract version is refused here too, with its message (ADR-274).
+        # A newer contract version is refused here too, with its message (ADR-275).
         return load_run_record(run_dir / RUN_FILENAME)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, tr(RUN_BAD_JSON_KEY, error=exc)) from exc

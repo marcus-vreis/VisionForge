@@ -2631,7 +2631,7 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não foi possível ler o run.json: {error}",
         "en": "Failed to parse run.json: {error}",
     },
-    # ADR-274: the version of the run.json contract a record follows.
+    # ADR-275: the version of the run.json contract a record follows.
     "run.record_newer": {
         "pt": (
             "O run.json tem record_version {version}, gravado por uma versão mais "

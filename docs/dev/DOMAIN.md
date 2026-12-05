@@ -255,7 +255,7 @@ dataset path and append a record to `tests[]`.
 Criterion 1 of `1.0.0` (`docs/ROADMAP.md`) asks for a stable `run.json`. This is the
 inventory of what the code writes and reads today. `tests/core/test_run_json_contract.py`
 holds the code to it, and `tests/core/run_json_spec.py` is the same inventory as data.
-These fields are the stability guarantee (ADR-274, `docs/STABILITY.md`): a field is added
+These fields are the stability guarantee (ADR-275, `docs/STABILITY.md`): a field is added
 in a minor release, removed, renamed or retyped only in a major one. The record says
 which version of this contract it follows in `record_version` (`core/run_record_version`):
 a record without it is version 1, and a reader refuses one newer than its build.
@@ -316,7 +316,7 @@ between `0.1.0` and `0.18.1`. The keys inside `environment` and the content of
 
 Inside the records, a reader depends on these names (the tests fail when one goes):
 
-- `record_version` (the version of this contract, ADR-274), `config.schema_version`
+- `record_version` (the version of this contract, ADR-275), `config.schema_version`
   (the config version, ADR-039; it is not a version of `run.json`), `config.task`, `config.model.name`, `config.training.seed` and
   `config.training.epochs`. The seed of a run is `config.training.seed`; there is no
   top-level `seed`.
@@ -388,7 +388,7 @@ What a researcher's own files can count on today, found in the code and held by 
 (`tests/tasks/test_task_api_contract.py` pins names and signatures, ADR-190;
 `tests/tasks/test_user_surface_contract.py` trains what the current and earlier
 templates generate). What these tests hold is the stability guarantee for researcher
-code (ADR-274, `docs/STABILITY.md`); the rest of the engine is not part of it.
+code (ADR-275, `docs/STABILITY.md`); the rest of the engine is not part of it.
 
 <!-- user-surface:start -->
 **Tasks (`user_tasks/`, ADR-058).**

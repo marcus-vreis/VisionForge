@@ -149,7 +149,7 @@ class TestSingleRunRecord:
     def test_it_says_which_version_of_the_contract_it_follows(
         self, run_json_corpus: Corpus, label: str
     ) -> None:
-        """ADR-274: every writer stamps the version, and it is not the config's."""
+        """ADR-275: every writer stamps the version, and it is not the config's."""
         record = run_json_corpus.record(label)
         assert record[RECORD_VERSION_KEY] == CURRENT_RECORD_VERSION
         assert next(iter(record)) == RECORD_VERSION_KEY
@@ -643,7 +643,7 @@ class TestRecordsOfEarlierReleases:
         assert "user_code" not in record
         assert "origin" not in record
         assert "group" not in record
-        # ADR-274: a record from before the version field is version 1.
+        # ADR-275: a record from before the version field is version 1.
         assert RECORD_VERSION_KEY not in record
         assert record_version(record) == 1
 

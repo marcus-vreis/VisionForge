@@ -53,7 +53,7 @@ _TASKS = "the task trainer"
 
 # Every field a single run or a group record can hold at the top level.
 FIELDS: dict[str, Field] = {
-    # ADR-274: the version of this contract; a record without it is version 1.
+    # ADR-275: the version of this contract; a record without it is version 1.
     "record_version": _f(
         int,
         RUN_LABELS,
@@ -344,7 +344,7 @@ STATIC_READERS: dict[str, tuple[str, ...]] = {
     "environment": ("reproduce (environment diff)",),
     "device_used": ("reproduce (environment diff)",),
     "user_code": ("reproduce (user-code report)",),
-    # Checked where the file is opened, before the record is handed on (ADR-274).
+    # Checked where the file is opened, before the record is handed on (ADR-275).
     "record_version": (
         "history list and detail (file read)",
         "model card route",

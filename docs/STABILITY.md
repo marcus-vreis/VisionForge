@@ -1,6 +1,6 @@
 # Stability of `run.json`, `user_tasks/` and `user_models/`
 
-What a researcher can rely on across releases: the record every run writes (`run.json`) and the files of their own that VisionForge loads (`user_tasks/`, `user_models/`). The promise covers exactly what the tests hold, no more; the gaps are listed below. It does not cover the configuration schema (versioned by `schema_version`, ADR-039) or the HTTP API. Decision record: ADR-274 in [`docs/dev/DECISIONS.md`](dev/DECISIONS.md); field-by-field inventory: [`docs/dev/DOMAIN.md`](dev/DOMAIN.md).
+What a researcher can rely on across releases: the record every run writes (`run.json`) and the files of their own that VisionForge loads (`user_tasks/`, `user_models/`). The promise covers exactly what the tests hold, no more; the gaps are listed below. It does not cover the configuration schema (versioned by `schema_version`, ADR-039) or the HTTP API. Decision record: ADR-275 in [`docs/dev/DECISIONS.md`](dev/DECISIONS.md); field-by-field inventory: [`docs/dev/DOMAIN.md`](dev/DOMAIN.md).
 
 ## The rule
 
@@ -22,7 +22,7 @@ Every `run.json` written from the release after `0.23.0` on starts with `record_
 
 The fields that `tests/core/test_run_json_contract.py` holds (the list is `tests/core/run_json_spec.py`, repeated in `docs/dev/DOMAIN.md`):
 
-- Each top-level field of a run record and of a group record, with its JSON type. A field marked "every run" is always written; an optional one (`user_code`, `metric_cis`, `group_id`, `origin`, `error`, `transfer_learning`, `dataset_cleanup`) has that type when present.
+- Each top-level field of a run record and of a group record, with its JSON type. A field marked "every run" is always written; an optional one (`user_code`, `metric_cis`, `group_id`, `origin`, `error`, `transfer_learning`) has that type when present. `dataset_cleanup` is the exception: it is written only by the server mode, which is experimental and outside the `1.0.0` criteria, and its server-only keys are not covered (ADR-274). The tests still hold its type.
 - Inside the record, the names the readers look up: `config.schema_version`, `config.task`, `config.model.name`, `config.training.seed` and `config.training.epochs`; per task, the metric names of `metrics` and the per-epoch names of `history` (`METRICS_REQUIRED`, `HISTORY_REQUIRED`); the keys `python`, `platform`, `torch`, `torchvision`, `numpy` and `visionforge` of `environment`; `digest`, `method`, `n_files`, `total_bytes` and `root` of `dataset_fingerprint`; `model`, `graphics` and `report` of `artifacts`; the `user_code` block (ADR-266).
 - The `group` section of each group kind (replicates, K-fold, paired comparison, sweep) and the keys of each child, including the K-fold's `select_on`, `shuffle` and `fold_seed` (ADR-268).
 - Real records of earlier releases go through every reader: `0.18.2` (classification, segmentation, detection) and `0.22.0` (classification, public form).
@@ -65,7 +65,7 @@ A `user_models/` model in segmentation and a Level 2 `run` are not trained by th
 
 # Estabilidade do `run.json`, de `user_tasks/` e de `user_models/`
 
-No que o pesquisador pode confiar de uma versão para outra: o registro que toda execução grava (`run.json`) e os arquivos dele que o VisionForge carrega (`user_tasks/`, `user_models/`). A promessa cobre exatamente o que os testes sustentam, nada além; as lacunas estão listadas abaixo. Não cobre o schema de configuração (versionado por `schema_version`, ADR-039) nem a API HTTP. Registro da decisão: ADR-274 em [`docs/dev/DECISIONS.md`](dev/DECISIONS.md); inventário campo a campo: [`docs/dev/DOMAIN.md`](dev/DOMAIN.md).
+No que o pesquisador pode confiar de uma versão para outra: o registro que toda execução grava (`run.json`) e os arquivos dele que o VisionForge carrega (`user_tasks/`, `user_models/`). A promessa cobre exatamente o que os testes sustentam, nada além; as lacunas estão listadas abaixo. Não cobre o schema de configuração (versionado por `schema_version`, ADR-039) nem a API HTTP. Registro da decisão: ADR-275 em [`docs/dev/DECISIONS.md`](dev/DECISIONS.md); inventário campo a campo: [`docs/dev/DOMAIN.md`](dev/DOMAIN.md).
 
 ## A regra
 
@@ -87,7 +87,7 @@ Todo `run.json` gravado a partir da versão seguinte à `0.23.0` começa com `re
 
 Os campos que `tests/core/test_run_json_contract.py` sustenta (a lista está em `tests/core/run_json_spec.py` e repetida em `docs/dev/DOMAIN.md`):
 
-- Cada campo de primeiro nível de um registro de execução e de um registro de grupo, com o tipo JSON. Um campo marcado "toda execução" é sempre gravado; um opcional (`user_code`, `metric_cis`, `group_id`, `origin`, `error`, `transfer_learning`, `dataset_cleanup`) tem esse tipo quando aparece.
+- Cada campo de primeiro nível de um registro de execução e de um registro de grupo, com o tipo JSON. Um campo marcado "toda execução" é sempre gravado; um opcional (`user_code`, `metric_cis`, `group_id`, `origin`, `error`, `transfer_learning`) tem esse tipo quando aparece. A exceção é o `dataset_cleanup`: só o modo servidor o grava, e esse modo é experimental e fica fora dos critérios da `1.0.0`, com as chaves só dele fora da garantia (ADR-274). Os testes seguem segurando o tipo dele.
 - Dentro do registro, os nomes que os leitores consultam: `config.schema_version`, `config.task`, `config.model.name`, `config.training.seed` e `config.training.epochs`; por tarefa, os nomes de métrica de `metrics` e os nomes por época de `history` (`METRICS_REQUIRED`, `HISTORY_REQUIRED`); as chaves `python`, `platform`, `torch`, `torchvision`, `numpy` e `visionforge` de `environment`; `digest`, `method`, `n_files`, `total_bytes` e `root` de `dataset_fingerprint`; `model`, `graphics` e `report` de `artifacts`; o bloco `user_code` (ADR-266).
 - A seção `group` de cada tipo de grupo (réplicas, K-fold, comparação pareada, sweep) e as chaves de cada filho, inclusive `select_on`, `shuffle` e `fold_seed` do K-fold (ADR-268).
 - Registros reais de versões anteriores passam por todos os leitores: `0.18.2` (classificação, segmentação, detecção) e `0.22.0` (classificação, forma pública).

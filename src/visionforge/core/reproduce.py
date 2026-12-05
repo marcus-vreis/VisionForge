@@ -332,7 +332,7 @@ def read_bundle_record(bundle_path: Path | str) -> BundleRecord:
         if not isinstance(record, dict):
             raise ReproduceError("run.json in the bundle is not a run record")
         try:
-            # A newer contract is refused before anything is judged by it (ADR-274).
+            # A newer contract is refused before anything is judged by it (ADR-275).
             record_version(record)
         except UnsupportedRecordVersionError as exc:
             raise ReproduceError(str(exc)) from exc

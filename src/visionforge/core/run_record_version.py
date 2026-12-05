@@ -1,4 +1,4 @@
-"""The version of the ``run.json`` contract a record follows (ADR-274).
+"""The version of the ``run.json`` contract a record follows (ADR-275).
 
 ``record_version`` is a top-level integer that every writer stamps and every
 reader checks. It moves only when a change breaks the contract (a field
@@ -22,7 +22,7 @@ from visionforge.utils.messages import tr
 
 RECORD_VERSION_KEY = "record_version"
 CURRENT_RECORD_VERSION = 1
-# What a record without the field is: every record written before ADR-274.
+# What a record without the field is: every record written before ADR-275.
 _IMPLICIT_RECORD_VERSION = 1
 
 

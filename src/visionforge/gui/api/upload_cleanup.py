@@ -143,7 +143,7 @@ def _run_json(job: QueuedJob, run_dir: str | None) -> Path | None:
 def _record(path: Path, entries: list[dict[str, Any]]) -> None:
     """Add ``entries`` to the ``dataset_cleanup`` list of the run.json ``path``."""
     try:
-        # Not an object, or a newer contract (ADR-274): logged, left as it is.
+        # Not an object, or a newer contract (ADR-275): logged, left as it is.
         data = load_run_record(path)
     except (OSError, ValueError) as exc:
         logger.warning("GUI: could not read {} to record a deletion: {}", path, exc)

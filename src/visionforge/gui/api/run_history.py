@@ -121,7 +121,7 @@ def load_runs(models_dir: Path) -> list[RunSummary]:
     for run_json_path in models_dir.rglob(RUN_FILENAME):
         try:
             # A record of a newer contract is skipped with the reason logged
-            # (ADR-274), like any other record this build cannot read.
+            # (ADR-275), like any other record this build cannot read.
             data = load_run_record(run_json_path)
             summary = parse_run_summary(run_json_path.parent, data)
             summaries.append(summary)

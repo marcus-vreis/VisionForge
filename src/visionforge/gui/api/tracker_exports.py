@@ -76,7 +76,7 @@ def retry_record(
     try:
         data = json.loads((run_dir / RUN_FILENAME).read_bytes())
         if isinstance(data, dict):
-            # A newer contract is refused, not resent (ADR-274).
+            # A newer contract is refused, not resent (ADR-275).
             record_version(data)
     except (OSError, ValueError) as exc:
         raise HTTPException(500, tr(RUN_BAD_JSON_KEY, error=exc)) from exc
