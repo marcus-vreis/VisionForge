@@ -89,7 +89,7 @@ jobs:
       - name: Type check (mypy)
         run: |
           source .venv/bin/activate
-          mypy src/
+          mypy src/ tests/
 
       - name: Check version bump on PR
         if: github.event_name == 'pull_request'
