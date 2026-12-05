@@ -25,6 +25,8 @@ The fields that `tests/core/test_run_json_contract.py` holds (the list is `tests
 - Each top-level field of a run record and of a group record, with its JSON type. A field marked "every run" is always written; an optional one (`user_code`, `metric_cis`, `group_id`, `origin`, `error`, `transfer_learning`) has that type when present. `dataset_cleanup` is the exception: it is written only by the server mode, which is experimental and outside the `1.0.0` criteria, and its server-only keys are not covered (ADR-274). The tests still hold its type.
 - Inside the record, the names the readers look up: `config.schema_version`, `config.task`, `config.model.name`, `config.training.seed` and `config.training.epochs`; per task, the metric names of `metrics` and the per-epoch names of `history` (`METRICS_REQUIRED`, `HISTORY_REQUIRED`); the keys `python`, `platform`, `torch`, `torchvision`, `numpy` and `visionforge` of `environment`; `digest`, `method`, `n_files`, `total_bytes` and `root` of `dataset_fingerprint`; `model`, `graphics` and `report` of `artifacts`; the `user_code` block (ADR-266).
 - The `group` section of each group kind (replicates, K-fold, paired comparison, sweep) and the keys of each child, including the K-fold's `select_on`, `shuffle` and `fold_seed` (ADR-268).
+- `metric_cis`, when a task writes it: one entry per metric (`metric`, `value`, `ci_low`, `ci_high`, `confidence`, `n_resamples`, `n_samples`) for classification, regression, segmentation and anomaly, absent when the test split has fewer than 20 images (`tests/core/test_run_json_rare_fields.py`, `tests/core/test_run_json_gap_fields.py`). Detection has none in the run record; its intervals sit inside the `metrics` of a `tests[]` entry.
+- Each entry of `tests[]`, as `POST /api/runs/<id>/test` appends it: `test_id`, `label`, `base_dir`, `timestamp`, `metrics` and `artifacts`, with the metric names of each task (`tests/core/test_run_json_gap_fields.py`).
 - Real records of earlier releases go through every reader: `0.18.2` (classification, segmentation, detection) and `0.22.0` (classification, public form).
 
 ### What is not guaranteed
@@ -37,7 +39,7 @@ The fields that `tests/core/test_run_json_contract.py` holds (the list is `tests
 ### Gaps: what the tests do not show
 
 - **Old records.** Git holds real records only from `0.18.2` and `0.22.0`. There is none of regression or anomaly from an earlier release, none from `0.1.0` to `0.18.1`, and no old group record (replicates, K-fold, comparison, sweep). Records of those releases have no `record_version` and are read as version 1, but no fixture proves that each one reads.
-- **Not exercised:** `metric_cis` is written and read only for classification (`tests/core/test_run_json_rare_fields.py`, a 20-image test split); the other tasks' intervals are not. `dataset_cleanup` is exercised through its writer and the run page, not through a server-mode job end to end. The `tests[]` entries that `POST /api/runs/<id>/test` appends, `artifacts.onnx`, the Ultralytics detection backend, the MLflow, W&B and Comet trackers, a Level 2 `run` and a `user_models/` model in segmentation are not trained or run by these tests.
+- **Not exercised:** `dataset_cleanup` is exercised through its writer and the run page, not through a server-mode job end to end. `artifacts.onnx` is written only by the Ultralytics detection export, so it is not exported here; the ONNX export of the other tasks leaves no field in the record. The Ultralytics detection backend and the MLflow, W&B and Comet trackers are not trained or run by these tests.
 - The inventory is checked on the platform the suite runs on.
 
 ## `user_tasks/` and `user_models/`
@@ -50,6 +52,7 @@ What `tests/tasks/test_task_api_contract.py` and `tests/tasks/test_user_surface_
 - `@register_model("name")` on a function that takes one `int` and returns an `nn.Module`, and `build_custom_model(name, *, num_outputs, user_models_dir=None)`.
 - The names the guides import from the package.
 - What `visionforge new-task <key>` writes, flat and with `--package`, loads from `./user_tasks/` and trains. So do the two generations of that file in git (`v0.1.0`, `v0.9.0`), the example task shipped since `v0.1.0` and the example model, which trains classification and regression.
+- A Level 2 `run` (`tests/tasks/test_user_surface_gaps.py`) and a `user_models/` model in segmentation (same file) train for one epoch on the CPU and leave a record the History, the run page, the model card and the bundle read; the record names the researcher's file in `user_code`.
 
 ### What is not guaranteed
 
@@ -57,7 +60,7 @@ The engine's internals and anything not listed above: they can change in any rel
 
 ### Gaps
 
-A `user_models/` model in segmentation and a Level 2 `run` are not trained by these tests, and no template generates a Level 2 `run`.
+No template generates a Level 2 `run`; the test writes one by hand. `artifacts.model` of a Level 2 record is not pinned: whether it names the checkpoint `ctx.save_checkpoint` wrote is an open question.
 
 ---
 
@@ -90,6 +93,8 @@ Os campos que `tests/core/test_run_json_contract.py` sustenta (a lista está em 
 - Cada campo de primeiro nível de um registro de execução e de um registro de grupo, com o tipo JSON. Um campo marcado "toda execução" é sempre gravado; um opcional (`user_code`, `metric_cis`, `group_id`, `origin`, `error`, `transfer_learning`) tem esse tipo quando aparece. A exceção é o `dataset_cleanup`: só o modo servidor o grava, e esse modo é experimental e fica fora dos critérios da `1.0.0`, com as chaves só dele fora da garantia (ADR-274). Os testes seguem segurando o tipo dele.
 - Dentro do registro, os nomes que os leitores consultam: `config.schema_version`, `config.task`, `config.model.name`, `config.training.seed` e `config.training.epochs`; por tarefa, os nomes de métrica de `metrics` e os nomes por época de `history` (`METRICS_REQUIRED`, `HISTORY_REQUIRED`); as chaves `python`, `platform`, `torch`, `torchvision`, `numpy` e `visionforge` de `environment`; `digest`, `method`, `n_files`, `total_bytes` e `root` de `dataset_fingerprint`; `model`, `graphics` e `report` de `artifacts`; o bloco `user_code` (ADR-266).
 - A seção `group` de cada tipo de grupo (réplicas, K-fold, comparação pareada, sweep) e as chaves de cada filho, inclusive `select_on`, `shuffle` e `fold_seed` do K-fold (ADR-268).
+- O `metric_cis`, quando a tarefa o grava: uma entrada por métrica (`metric`, `value`, `ci_low`, `ci_high`, `confidence`, `n_resamples`, `n_samples`) na classificação, regressão, segmentação e anomalia, ausente quando o split de teste tem menos de 20 imagens (`tests/core/test_run_json_rare_fields.py`, `tests/core/test_run_json_gap_fields.py`). A detecção não tem o bloco no registro da execução; os intervalos dela ficam dentro de `metrics` de uma entrada de `tests[]`.
+- Cada entrada de `tests[]`, como o `POST /api/runs/<id>/test` a acrescenta: `test_id`, `label`, `base_dir`, `timestamp`, `metrics` e `artifacts`, com os nomes de métrica de cada tarefa (`tests/core/test_run_json_gap_fields.py`).
 - Registros reais de versões anteriores passam por todos os leitores: `0.18.2` (classificação, segmentação, detecção) e `0.22.0` (classificação, forma pública).
 
 ### O que não é garantido
@@ -102,7 +107,7 @@ Os campos que `tests/core/test_run_json_contract.py` sustenta (a lista está em 
 ### Lacunas: o que os testes não mostram
 
 - **Registros antigos.** O git só tem registros reais do `0.18.2` e do `0.22.0`. Não há nenhum de regressão ou anomalia de versão anterior, nenhum de `0.1.0` a `0.18.1`, e nenhum registro de grupo antigo (réplicas, K-fold, comparação, sweep). Os registros dessas versões não têm `record_version` e são lidos como versão 1, mas nenhuma fixture prova que cada um é lido.
-- **Não exercitados:** o `metric_cis` é gravado e lido só na classificação (`tests/core/test_run_json_rare_fields.py`, com split de teste de 20 imagens); os intervalos das outras tarefas não. O `dataset_cleanup` é exercitado pelo gravador e pela página da execução, não por um job do modo servidor de ponta a ponta. As entradas de `tests[]` que o `POST /api/runs/<id>/test` acrescenta, o `artifacts.onnx`, o backend Ultralytics da detecção, os trackers MLflow, W&B e Comet, um `run` de Nível 2 e um modelo de `user_models/` em segmentação não são treinados nem executados por esses testes.
+- **Não exercitados:** o `dataset_cleanup` é exercitado pelo gravador e pela página da execução, não por um job do modo servidor de ponta a ponta. O `artifacts.onnx` só é gravado pela exportação ONNX da detecção com Ultralytics, então não é exportado aqui; a exportação ONNX das outras tarefas não deixa campo no registro. O backend Ultralytics da detecção e os trackers MLflow, W&B e Comet não são treinados nem executados por esses testes.
 - O inventário é conferido na plataforma em que a suíte roda.
 
 ## `user_tasks/` e `user_models/`
@@ -115,6 +120,7 @@ O que `tests/tasks/test_task_api_contract.py` e `tests/tasks/test_user_surface_c
 - `@register_model("nome")` numa função que recebe um `int` e devolve um `nn.Module`, e `build_custom_model(name, *, num_outputs, user_models_dir=None)`.
 - Os nomes que os guias importam do pacote.
 - O que `visionforge new-task <chave>` grava, plano e com `--package`, carrega de `./user_tasks/` e treina. O mesmo vale para as duas gerações desse arquivo no git (`v0.1.0`, `v0.9.0`), para a tarefa de exemplo entregue desde a `v0.1.0` e para o modelo de exemplo, que treina classificação e regressão.
+- Um `run` de Nível 2 (`tests/tasks/test_user_surface_gaps.py`) e um modelo de `user_models/` em segmentação (mesmo arquivo) treinam uma época na CPU e deixam um registro que o Histórico, a página da execução, o cartão do modelo e o bundle leem; o registro nomeia o arquivo do pesquisador em `user_code`. (réplicas, K-fold, comparação pareada, sweep) e as chaves de cada filho, inclusive `select_on`, `shuffle` e `fold_seed` do K-fold (ADR-268).
 
 ### O que não é garantido
 
@@ -122,4 +128,4 @@ O interior do motor e tudo o que não está listado acima: pode mudar em qualque
 
 ### Lacunas
 
-Um modelo de `user_models/` em segmentação e um `run` de Nível 2 não são treinados por esses testes, e nenhum template gera um `run` de Nível 2.
+Nenhum template gera um `run` de Nível 2; o teste escreve um à mão. O `artifacts.model` de um registro de Nível 2 não é fixado: se ele nomeia o checkpoint que `ctx.save_checkpoint` gravou é uma pergunta em aberto.
