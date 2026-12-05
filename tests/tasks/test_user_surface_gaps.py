@@ -14,12 +14,13 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import torch
 import yaml
 
 import visionforge.__main__ as cli
 from visionforge.core import experiment_bundle
 from visionforge.core.user_code import code_entry, file_sha256
-from visionforge.gui.api import model_card, runs_routes
+from visionforge.gui.api import model_card, runs_routes, torch_onnx_export
 from visionforge.gui.api.run_history import parse_run_summary
 from visionforge.models import registry as model_registry
 from visionforge.tasks import registry as task_registry
@@ -198,18 +199,53 @@ class TestLevelTwoRun:
     def test_environment_fingerprint_and_artifacts_keep_their_keys(
         self, trained: tuple[Path, dict[str, Any], Path]
     ) -> None:
-        _run_dir, record, _source = trained
+        run_dir, record, _source = trained
         assert set(ENVIRONMENT_REQUIRED) <= set(record["environment"])
         assert set(FINGERPRINT_REQUIRED) <= set(record["dataset_fingerprint"])
         assert set(ARTIFACTS_REQUIRED) <= set(record["artifacts"])
         assert isinstance(record["artifacts"]["graphics"], list)
         assert record["artifacts"]["report"] is None
-        # Whether `artifacts.model` names the checkpoint `ctx.save_checkpoint`
-        # wrote is not pinned: see the open question in the PR.
-        assert isinstance(record["artifacts"]["model"], (str, type(None)))
+        # The checkpoint `ctx.save_checkpoint` wrote is the one the record names,
+        # in the form Level 1 and the built-in tasks use (ADR-276).
+        assert record["artifacts"]["model"] == str(run_dir / "best_model.pth")
         assert record["config"]["schema_version"] >= 1
         assert record["config"]["training"]["seed"] == 0
         assert "runtime" not in record
+
+    def test_readers_of_the_recorded_checkpoint_load_it(
+        self, trained: tuple[Path, dict[str, Any], Path]
+    ) -> None:
+        run_dir, record, _source = trained
+        checkpoint = torch_onnx_export._checkpoint(record, run_dir.name)
+        assert Path(checkpoint).is_file()
+        state = torch.load(checkpoint, map_location="cpu", weights_only=True)
+        assert set(state) == {"weight", "bias"}
+        assert checkpoint in model_card.render_run_markdown(run_dir, record)
+
+    def test_a_run_that_saved_no_checkpoint_records_none(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        source = tmp_path / "user_tasks" / "no_ckpt.py"
+        source.parent.mkdir()
+        task = LEVEL_2_TASK.replace('key="own_loop"', 'key="no_ckpt"')
+        task = task.replace("        ctx.save_checkpoint(model)\n", "")
+        assert "save_checkpoint" not in task.split("def run", 1)[1]
+        source.write_text(task, encoding="utf-8")
+        load_user_tasks()
+        info = get_task("no_ckpt")
+        assert info.spec_cls is not None
+        config = info.spec_cls.Config.model_validate(
+            {
+                "name": "level2_none",
+                "data": {"base_dir": str(tmp_path), "num_workers": 0},
+                "training": {"epochs": 1, "batch_size": 8, "seed": 0},
+                "output": {"models_dir": str(tmp_path / "models")},
+                "device": {"kind": "cpu"},
+            }
+        )
+        run_dir = GenericTaskEngine(info, config).run().run_dir
+        assert _record(run_dir)["artifacts"]["model"] is None
 
     def test_the_checkpoint_the_loop_saved_is_in_the_run_folder(
         self, trained: tuple[Path, dict[str, Any], Path]

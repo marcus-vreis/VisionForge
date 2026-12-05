@@ -10387,3 +10387,24 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 - *`environment.visionforge` as the version.* An exported record can say `unknown` (the `0.22.0` fixture does), and a release number says nothing about which changes broke the contract.
 - *Scope (b), only the fields a documented reader needs, or (c), (a) less `environment` and the group internals.* Both promise less than CI already holds, and the difference would be decided case by case when a change comes.
 - *Check the version inside `parse_run_summary` and the other dict-taking functions.* They are handed records by the callers that opened them; checking there too would repeat the check and change functions the contract spy observes, with no reader left uncovered.
+
+---
+
+## ADR-276 — A Level 2 `run.json` records the checkpoint `ctx.save_checkpoint` wrote
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-013 (`run.json` contract), ADR-275 (stability guarantee)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the contract test added with ADR-275 left open whether `artifacts.model` of a Level 2 record (a researcher's task that implements its own `run(cfg, ctx)`) names the checkpoint `ctx.save_checkpoint` wrote. The engine wrote `None` for every Level 2 run, so Grad-CAM, batch prediction, ONNX export, testing on another dataset and the model card answered "no checkpoint recorded" for a run whose folder held `best_model.pth`. No ADR or comment made `None` intentional, and the `TaskSpec.run` docstring promises that the engine writes `run.json` so "a custom loop still honours the contract".
+
+**Decision:** `TaskRunContext` keeps the paths `save_checkpoint` wrote, and the engine records `ctx._recorded_checkpoint()` in `artifacts.model`: the last `best_model.pth` saved, else the last file saved, else `None`. The value is `str(run_dir / name)`, the same form Level 1 uses. `record_version` does not move: the field and its `str | None` type already existed.
+
+**Consequences:** the readers of `artifacts.model` work on a Level 2 run that saved a checkpoint; a run that saved none still records `null`. A file the researcher writes with `torch.save` directly, not through `ctx.save_checkpoint`, is not recorded. `tests/tasks/test_user_surface_gaps.py` pins both cases and a reader.
+
+**Alternatives considered:**
+
+- *Keep `None` and document it.* Leaves the saved model unusable by every action that reads the record, for no reason the code states.
+- *Scan the run folder for `*.pth`.* Guesses at files the engine did not see; the official path is explicit.

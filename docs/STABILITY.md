@@ -60,7 +60,7 @@ The engine's internals and anything not listed above: they can change in any rel
 
 ### Gaps
 
-No template generates a Level 2 `run`; the test writes one by hand. `artifacts.model` of a Level 2 record is not pinned: whether it names the checkpoint `ctx.save_checkpoint` wrote is an open question.
+No template generates a Level 2 `run`; the test writes one by hand. `artifacts.model` of a Level 2 record names the checkpoint `ctx.save_checkpoint` wrote (`best_model.pth` if the `run` saved that name, else the last one saved), in the same form as every other task, and is `null` when the `run` saved none (ADR-276).
 
 ---
 
@@ -128,4 +128,4 @@ O interior do motor e tudo o que não está listado acima: pode mudar em qualque
 
 ### Lacunas
 
-Nenhum template gera um `run` de Nível 2; o teste escreve um à mão. O `artifacts.model` de um registro de Nível 2 não é fixado: se ele nomeia o checkpoint que `ctx.save_checkpoint` gravou é uma pergunta em aberto.
+Nenhum template gera um `run` de Nível 2; o teste escreve um à mão. O `artifacts.model` de um registro de Nível 2 nomeia o checkpoint que `ctx.save_checkpoint` gravou (`best_model.pth` se o `run` salvou esse nome, senão o último salvo), na mesma forma das demais tarefas, e é `null` quando o `run` não salvou nenhum (ADR-276).
