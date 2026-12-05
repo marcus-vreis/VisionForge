@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import csv
 import json
+import math
 import re
 import shutil
 from datetime import datetime
@@ -279,7 +280,7 @@ class TestEntriesOfTests:
         assert set(metrics) == TEST_METRICS[task]
         for name, value in metrics.items():
             assert type(value) is float, name
-            assert value == value, f"{name} is NaN"  # finite or inf, never NaN
+            assert not math.isnan(value), f"{name} is NaN"
 
     def test_the_artifacts_are_files_of_the_run_or_empty(
         self, run_json_corpus: Corpus, tmp_path: Path, task: str
