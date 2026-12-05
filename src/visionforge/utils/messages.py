@@ -2631,6 +2631,27 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não foi possível ler o run.json: {error}",
         "en": "Failed to parse run.json: {error}",
     },
+    # ADR-274: the version of the run.json contract a record follows.
+    "run.record_newer": {
+        "pt": (
+            "O run.json tem record_version {version}, gravado por uma versão mais "
+            "nova do VisionForge (esta lê até {supported}). Atualize o VisionForge "
+            "para lê-lo."
+        ),
+        "en": (
+            "run.json record_version {version} was written by a newer version of "
+            "VisionForge (this build reads up to {supported}). Upgrade VisionForge "
+            "to read it."
+        ),
+    },
+    "run.record_version_invalid": {
+        "pt": "O run.json tem record_version {version}, que não é um inteiro positivo.",
+        "en": "run.json record_version {version} is not a positive integer.",
+    },
+    "run.record_not_object": {
+        "pt": "O run.json não contém um objeto JSON.",
+        "en": "run.json does not hold a JSON object.",
+    },
     "run.cannot_resume_task": {
         "pt": "A tarefa '{task}' não pode ser retomada.",
         "en": "Task '{task}' cannot be resumed.",

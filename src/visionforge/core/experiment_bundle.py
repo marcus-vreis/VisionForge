@@ -16,6 +16,7 @@ from typing import IO, Any
 import yaml
 
 from visionforge.core.public_run_record import without_local_paths
+from visionforge.core.run_record_version import checked_record
 
 SAFETENSORS_SUFFIX = ".safetensors"
 JSON_SUFFIX = ".json"
@@ -314,7 +315,8 @@ def _read_run_record(root: Path) -> tuple[Path, bytes, dict[str, Any]]:
     data = json.loads(raw)
     if not isinstance(data, dict) or not isinstance(data.get("artifacts", {}), dict):
         raise ValueError("run.json must contain an object with an artifacts object")
-    return run_path, raw, data
+    # Before any artifact is collected: a newer contract is refused, not packaged.
+    return run_path, raw, checked_record(data)
 
 
 def _collect_recorded_artifacts(
@@ -539,6 +541,8 @@ def _imported_run_record(raw: bytes) -> dict[str, Any]:
     data = json.loads(raw)
     if not isinstance(data, dict):
         raise ValueError("run.json must contain an object")
+    # A record of a newer contract is not imported as if it were this one.
+    checked_record(data)
     config = data.get("config")
     metrics = data.get("metrics")
     if not (

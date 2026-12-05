@@ -23,6 +23,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException
 from loguru import logger
 
+from visionforge.core.run_record_version import load_run_record
 from visionforge.core.strict_json import dumps_strict
 from visionforge.gui.api.config_scope import profile_root
 from visionforge.gui.api.dataset_scope import current_scope
@@ -397,8 +398,7 @@ def _execute_batch_predict(
         batch_predict_regression_run,
     )
 
-    run_json_path = run_dir / RUN_FILENAME
-    data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
+    data = load_run_record(run_dir / RUN_FILENAME)
     task = str(data.get("config", {}).get("task", ""))
 
     input_dir = Path(req.input_dir)
@@ -485,8 +485,7 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
         export_segmentation_run,
     )
 
-    run_json_path = run_dir / RUN_FILENAME
-    data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
+    data = load_run_record(run_dir / RUN_FILENAME)
     # Detection exports via Ultralytics; regression/segmentation via the shared
     # core helper (their own factory builds the model); classification below.
     task = data.get("config", {}).get("task")
@@ -792,7 +791,8 @@ def _execute_run_test(run_dir: Path, req: RunTestRequest) -> RunTestResponse:
     from visionforge.models.factory import ModelFactory
 
     run_json_path = run_dir / RUN_FILENAME
-    data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
+    # A record of a newer contract gets no test appended by this build (ADR-274).
+    data = load_run_record(run_json_path)
     task = _run_task(data)
 
     # Each family evaluates through its own trainer (ADR-080). Detection had a
@@ -964,9 +964,7 @@ def _execute_run_gradcam(run_dir: Path, req: GradCamRequest) -> GradCamResponse:
     from visionforge.core.gradcam import GradCAM, overlay_cam, resolve_target_layer
     from visionforge.gui.api.torch_gradcam import build_gradcam
 
-    data: dict[str, Any] = json.loads(
-        (run_dir / RUN_FILENAME).read_text(encoding="utf-8")
-    )
+    data = load_run_record(run_dir / RUN_FILENAME)
     checkpoint_path = data.get("artifacts", {}).get("model")
     if not checkpoint_path or not Path(checkpoint_path).is_file():
         raise FileNotFoundError(

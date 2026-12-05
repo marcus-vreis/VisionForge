@@ -9,6 +9,7 @@ it. A plugin that cannot be loaded is skipped with a warning, never fatal.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from importlib.metadata import entry_points
@@ -17,6 +18,7 @@ from typing import Protocol, runtime_checkable
 
 from loguru import logger
 
+from visionforge.core.run_record_version import record_version
 from visionforge.utils.messages import tr
 
 ENTRY_POINT_GROUP = "visionforge.exporters"
@@ -84,7 +86,19 @@ def discover_exporters() -> dict[str, RunExporter]:
 def run_exporter(
     exporter: RunExporter, run_dir: Path, options: Mapping[str, str]
 ) -> ExportResult:
-    """Call ``exporter`` on ``run_dir`` after checking that it holds a ``run.json``."""
-    if not (run_dir / RUN_RECORD).is_file():
+    """Call ``exporter`` on ``run_dir`` after checking that it holds a ``run.json``.
+
+    A record of a newer contract (ADR-274) is refused here, so no plugin reads it
+    as the version it was written for.
+    """
+    path = run_dir / RUN_RECORD
+    if not path.is_file():
         raise ValueError(tr("exporters.no_run_json", run_dir=run_dir))
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # An unreadable record is the plugin's to report, as before.
+        record = None
+    if isinstance(record, dict):
+        record_version(record)
     return exporter.export(run_dir, options)

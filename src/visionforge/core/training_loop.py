@@ -28,6 +28,7 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
+from visionforge.core.run_record_version import version_header
 from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import HealthWarning, non_finite_metric
@@ -610,6 +611,7 @@ def run_json_header(
 ) -> dict[str, Any]:
     """Build the common ADR-013 metadata without changing task-specific fields."""
     return {
+        **version_header(),
         "id": f"{config.name}_{run_dir.name}",
         "experiment": config.name,
         "timestamp": datetime.now().isoformat(),

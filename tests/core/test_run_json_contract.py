@@ -38,6 +38,11 @@ from visionforge.core import (
     run_trackers,
     zenodo_export,
 )
+from visionforge.core.run_record_version import (
+    CURRENT_RECORD_VERSION,
+    RECORD_VERSION_KEY,
+    record_version,
+)
 from visionforge.core.training_loop import (
     NonFiniteMetricError,
     record_non_finite_failure,
@@ -139,6 +144,16 @@ class TestSingleRunRecord:
         assert record["device_used"] == "cpu"
         assert Path(record["run_dir"]).name == Path(run_json_corpus.runs[label]).name
         assert record["id"] == f"{record['experiment']}_{Path(record['run_dir']).name}"
+
+    @pytest.mark.parametrize("label", RUN_LABELS)
+    def test_it_says_which_version_of_the_contract_it_follows(
+        self, run_json_corpus: Corpus, label: str
+    ) -> None:
+        """ADR-274: every writer stamps the version, and it is not the config's."""
+        record = run_json_corpus.record(label)
+        assert record[RECORD_VERSION_KEY] == CURRENT_RECORD_VERSION
+        assert next(iter(record)) == RECORD_VERSION_KEY
+        assert record_version(record) == CURRENT_RECORD_VERSION
 
     @pytest.mark.parametrize("label", RUN_LABELS)
     def test_the_config_is_the_one_that_trained_it(
@@ -251,6 +266,7 @@ class TestGroupRecord:
                 assert isinstance(record[name], spec.types), f"{kind}: {name}"
         assert record["block"] == kind
         assert record["group"]["kind"] == kind
+        assert record[RECORD_VERSION_KEY] == CURRENT_RECORD_VERSION
 
     @pytest.mark.parametrize("kind", GROUP_KINDS)
     def test_the_group_section_has_exactly_the_declared_fields(
@@ -627,6 +643,18 @@ class TestRecordsOfEarlierReleases:
         assert "user_code" not in record
         assert "origin" not in record
         assert "group" not in record
+        # ADR-274: a record from before the version field is version 1.
+        assert RECORD_VERSION_KEY not in record
+        assert record_version(record) == 1
+
+    def test_the_readers_that_check_the_version_accept_it_without_one(
+        self, old_run: tuple[Path, Record, str, str]
+    ) -> None:
+        run_dir, record, _, _ = old_run
+        (listed,) = run_history.load_runs(run_dir.parents[1])
+        assert listed.experiment_name == record["experiment"]
+        assert runs_routes._read_run_json(run_dir)["experiment"] == record["experiment"]
+        assert experiment_bundle.read_run_record(run_dir)[1] == record
 
 
 # ------------------------------------------------------------------------- the doc
