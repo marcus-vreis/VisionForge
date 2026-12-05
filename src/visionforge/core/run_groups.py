@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import contextlib
 import csv
-import json
 import os
 from collections.abc import Iterable
 from dataclasses import asdict
@@ -44,6 +43,11 @@ from loguru import logger
 
 from visionforge.core.cancellation import STOPPED, CancellationToken, job_was_stopped
 from visionforge.core.latex_export import report_to_latex
+from visionforge.core.run_record_version import (
+    UnsupportedRecordVersionError,
+    load_run_record,
+    version_header,
+)
 from visionforge.core.strict_json import dumps_strict, json_safe
 from visionforge.core.user_code import USER_CODE_KEY, merge_user_code
 from visionforge.utils.messages import tr
@@ -271,10 +275,14 @@ def _copy_comparison_group(group: dict[str, Any], report: dict[str, Any]) -> Non
 
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        return load_run_record(path)
+    except UnsupportedRecordVersionError as exc:
+        # A child of a newer contract is not rewritten by a build that cannot
+        # read it: it stays a loose run, and the log says why.
+        logger.warning("{}: {}", path, exc)
+        return None
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
@@ -384,6 +392,7 @@ def write_run_group(
     metrics.update(extra_metrics or {})
     run_dir.mkdir(parents=True, exist_ok=True)
     run_json: dict[str, Any] = {
+        **version_header(),
         "id": group_id,
         "experiment": name,
         **inherited,

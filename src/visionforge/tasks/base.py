@@ -130,8 +130,9 @@ class TaskSpec[ConfigT: BaseTaskConfig](ABC):
 
         Return the final metrics dict to bypass the generic engine entirely;
         the default ``None`` means "use the Level 1 hooks". ``ctx``
-        provides ``run_dir``, ``emit(event)``, ``save_checkpoint`` and
-        ``write_run_json`` so a custom loop still honours the contracts.
+        (``TaskRunContext``) provides ``run_dir``, ``device``, ``device_label``,
+        ``emit(event)`` and ``save_checkpoint``; the engine writes ``run.json``
+        from the returned metrics, so a custom loop still honours the contract.
         """
         return None
 

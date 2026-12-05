@@ -254,9 +254,11 @@ dataset path and append a record to `tests[]`.
 
 Criterion 1 of `1.0.0` (`docs/ROADMAP.md`) asks for a stable `run.json`. This is the
 inventory of what the code writes and reads today. `tests/core/test_run_json_contract.py`
-holds the code to it, and `tests/core/run_json_spec.py` is the same inventory as data. It
-describes the record and promises nothing: the stability guarantee is a decision of the
-owner (see `docs/dev/DRAFT-stability-guarantee.md`).
+holds the code to it, and `tests/core/run_json_spec.py` is the same inventory as data.
+These fields are the stability guarantee (ADR-275, `docs/STABILITY.md`): a field is added
+in a minor release, removed, renamed or retyped only in a major one. The record says
+which version of this contract it follows in `record_version` (`core/run_record_version`):
+a record without it is version 1, and a reader refuses one newer than its build.
 
 Top-level fields of a run record and of a group record. "Present in" is what the tests
 see on the records that a real one-epoch training writes (the five tasks, a
@@ -273,6 +275,7 @@ on every field being plain JSON.
 <!-- run-json-contract:start -->
 | Field | Type | Present in | Written by | Read by | Since |
 |---|---|---|---|---|---|
+| `record_version` | integer | every run; group records | `core/run_record_version.version_header`, through `core/training_loop.run_json_header`, `tasks/engine` and `core/run_groups` | github, hub, zenodo, trackers, bundle and reproduce; also checked where the file is opened (history list and detail, model card route, resume, evaluation routes, label suspects, tracker retry, exporter plugins, dataset cleanup, group children) | unreleased (after v0.23.0) |
 | `id` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | run lookup | v0.1.0 |
 | `experiment` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, report, github, zenodo, run download | v0.1.0 |
 | `task` | string | runs of: custom | `tasks/engine` (`custom:<key>`) | history list, history detail, trackers, bundle and reproduce | v0.1.0 |
@@ -313,8 +316,8 @@ between `0.1.0` and `0.18.1`. The keys inside `environment` and the content of
 
 Inside the records, a reader depends on these names (the tests fail when one goes):
 
-- `config.schema_version` (the config version, ADR-039; it is not a version of
-  `run.json`), `config.task`, `config.model.name`, `config.training.seed` and
+- `record_version` (the version of this contract, ADR-275), `config.schema_version`
+  (the config version, ADR-039; it is not a version of `run.json`), `config.task`, `config.model.name`, `config.training.seed` and
   `config.training.epochs`. The seed of a run is `config.training.seed`; there is no
   top-level `seed`.
 - `metrics.total_epochs` and `metrics.best_epoch`, and per task the names the History and
@@ -362,9 +365,11 @@ table above equal to the spec.
 
 **What it does not hold.** No real record of regression or anomaly from an earlier
 release is in git, and none from `0.1.0` to `0.18.1`; no old group record (replicates,
-K-fold, comparison, sweep) is in git either. `metric_cis` and `dataset_cleanup` are read
-but not written on the test corpus (a tiny test split gives no interval; the cleanup is
-a server-mode job). The `tests[]` entries written by `POST /api/runs/<id>/test` and
+K-fold, comparison, sweep) is in git either. `metric_cis` and `dataset_cleanup` are not
+written on the test corpus (a tiny test split gives no interval; the cleanup is a
+server-mode job); `tests/core/test_run_json_rare_fields.py` writes and reads them apart,
+`metric_cis` for classification only (a 20-image test split) and `dataset_cleanup`
+through `upload_cleanup` and the run page, not a server job end to end. The `tests[]` entries written by `POST /api/runs/<id>/test` and
 `artifacts.onnx` are not exercised. The Ultralytics detection backend and the MLflow,
 W&B and Comet trackers are not trained or run here. The inventory is checked on the
 platform the suite runs on.
@@ -382,8 +387,8 @@ Runs are stored under `output.models_dir` (default `outputs/models`) as `<experi
 What a researcher's own files can count on today, found in the code and held by tests
 (`tests/tasks/test_task_api_contract.py` pins names and signatures, ADR-190;
 `tests/tasks/test_user_surface_contract.py` trains what the current and earlier
-templates generate). It describes the surface and promises nothing: the stability
-guarantee is a decision of the owner (see `docs/dev/DRAFT-stability-guarantee.md`).
+templates generate). What these tests hold is the stability guarantee for researcher
+code (ADR-275, `docs/STABILITY.md`); the rest of the engine is not part of it.
 
 <!-- user-surface:start -->
 **Tasks (`user_tasks/`, ADR-058).**
@@ -444,9 +449,7 @@ Since: `user_tasks/`, `user_models/`, `new-task`, `--package`, `register_task`,
 `v0.23.0`). The text `new-task` writes has two generations in git: `v0.1.0` (the same
 through `v0.8.0`) and `v0.9.0` (the same since); the shipped example task and model are
 byte-identical since `v0.1.0`. A model of `user_models/` for segmentation is not trained
-by any test here, and a Level 2 `run` is not generated by any template. `TaskSpec.run`'s
-docstring lists a `write_run_json` on `ctx` that `TaskRunContext` does not have (the
-engine writes the record); the guide in `docs/custom/TASKS.md` lists the real members.
+by any test here, and a Level 2 `run` is not generated by any template.
 
 ### Device
 

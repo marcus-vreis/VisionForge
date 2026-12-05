@@ -10,7 +10,6 @@ SSE event shape the classification Trainer uses (ADR-032) and write a
 
 from __future__ import annotations
 
-import json
 import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -38,6 +37,7 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
+from visionforge.core.run_record_version import load_run_record
 from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything
@@ -558,7 +558,7 @@ class DetectionTrainer:
         if not path.is_file():
             return []
         try:
-            data = json.loads(path.read_text(encoding="utf-8"))
+            data = load_run_record(path)
             return [DetectionEpochResult(**h) for h in data.get("history", [])]
         except (OSError, ValueError, TypeError) as exc:
             logger.warning("Could not read the history of {}: {}", run_dir, exc)

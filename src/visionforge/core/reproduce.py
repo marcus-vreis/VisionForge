@@ -100,6 +100,10 @@ from visionforge.core.replicates import (
     metric_domain,
 )
 from visionforge.core.run_groups import _writes_bare_names
+from visionforge.core.run_record_version import (
+    UnsupportedRecordVersionError,
+    record_version,
+)
 from visionforge.core.significance import infer_direction
 from visionforge.core.trial_name import trial_name
 from visionforge.core.user_code import USER_CODE_KEY, compare_user_code, log_user_code
@@ -327,6 +331,11 @@ def read_bundle_record(bundle_path: Path | str) -> BundleRecord:
             raise ReproduceError("run.json in the bundle does not parse") from exc
         if not isinstance(record, dict):
             raise ReproduceError("run.json in the bundle is not a run record")
+        try:
+            # A newer contract is refused before anything is judged by it (ADR-275).
+            record_version(record)
+        except UnsupportedRecordVersionError as exc:
+            raise ReproduceError(str(exc)) from exc
         config = record.get("config")
         if not isinstance(config, dict):
             name = next((n for n in _CONFIG_MEMBERS if n in members), None)

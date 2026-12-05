@@ -9,6 +9,7 @@ from typing import Any, Literal
 from loguru import logger
 
 from visionforge.core.dataset_fingerprint import fingerprint_from_config, same_dataset
+from visionforge.core.run_record_version import record_version
 
 
 def validate_resume_dataset(run_dir: Path, config: Any) -> None:
@@ -25,6 +26,8 @@ def validate_resume_dataset(run_dir: Path, config: Any) -> None:
         ) from exc
     if not isinstance(report, dict):
         raise ValueError("Cannot validate resume dataset: run.json must be an object.")
+    # A run of a newer contract is not continued by a build that cannot read it.
+    record_version(report)
     recorded = report.get("dataset_fingerprint")
     if not isinstance(recorded, dict) or recorded.get("method") not in (
         "manifest",

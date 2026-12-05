@@ -53,6 +53,15 @@ _TASKS = "the task trainer"
 
 # Every field a single run or a group record can hold at the top level.
 FIELDS: dict[str, Field] = {
+    # ADR-275: the version of this contract; a record without it is version 1.
+    "record_version": _f(
+        int,
+        RUN_LABELS,
+        f"`core/run_record_version.version_header`, through {_HEADER}, "
+        "`tasks/engine` and `core/run_groups`",
+        UNRELEASED,
+        group=True,
+    ),
     "id": _f(str, RUN_LABELS, f"{_HEADER}; `tasks/engine`", "v0.1.0", group=True),
     "experiment": _f(
         str, RUN_LABELS, f"{_HEADER}; `tasks/engine`", "v0.1.0", group=True
@@ -301,12 +310,15 @@ READS: dict[str, frozenset[str]] = {
         "* artifacts config experiment history metrics status timestamp".split()
     ),
     "github": frozenset(
-        "* artifacts config experiment history metrics status timestamp".split()
+        "* artifacts config experiment history metrics record_version status "
+        "timestamp".split()
     ),
-    "hub": frozenset("artifacts config history metrics status".split()),
-    "zenodo": frozenset("* artifacts experiment".split()),
-    "trackers": frozenset("config history status stopped task".split()),
-    "bundle and reproduce": frozenset("artifacts block config group task".split()),
+    "hub": frozenset("artifacts config history metrics record_version status".split()),
+    "zenodo": frozenset("* artifacts experiment record_version".split()),
+    "trackers": frozenset("config history record_version status stopped task".split()),
+    "bundle and reproduce": frozenset(
+        "artifacts block config group record_version task".split()
+    ),
 }
 # Readers the spy cannot observe (they open the file inside a request or a trainer);
 # read from the code, with the line each lookup sits on, and not asserted by a test.
@@ -332,4 +344,16 @@ STATIC_READERS: dict[str, tuple[str, ...]] = {
     "environment": ("reproduce (environment diff)",),
     "device_used": ("reproduce (environment diff)",),
     "user_code": ("reproduce (user-code report)",),
+    # Checked where the file is opened, before the record is handed on (ADR-275).
+    "record_version": (
+        "history list and detail (file read)",
+        "model card route",
+        "resume",
+        "evaluation routes",
+        "label suspects",
+        "tracker retry",
+        "exporter plugins",
+        "dataset cleanup",
+        "group children",
+    ),
 }

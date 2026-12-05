@@ -27,6 +27,7 @@ from torch import nn
 from visionforge.core.cancellation import CancellationToken, is_cancelled
 from visionforge.core.dataset_fingerprint import fingerprint_from_config
 from visionforge.core.plotter import MetricsPlotter
+from visionforge.core.run_record_version import version_header
 from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything, resolve_device
@@ -533,6 +534,7 @@ class GenericTaskEngine:
     def _write_run_json(self, result: TaskRunResult) -> None:
         """Write the ADR-013 run.json; ``task`` is stamped ``custom:<key>``."""
         run_json: dict[str, Any] = {
+            **version_header(),
             "id": f"{self._config.name}_{result.run_dir.name}",
             "experiment": self._config.name,
             "task": f"custom:{self._info.key}",

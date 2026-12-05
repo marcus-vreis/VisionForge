@@ -17,6 +17,7 @@ from typing import Any, Protocol
 from fastapi import HTTPException
 
 from visionforge.core.history_keys import upgrade_run_history
+from visionforge.core.run_record_version import record_version
 from visionforge.core.run_trackers import TrackerFactory, export_run_record
 from visionforge.gui.api import execution
 from visionforge.gui.api.dataset_scope import current_scope
@@ -74,6 +75,9 @@ def retry_record(
         raise HTTPException(409, tr(unavailable))
     try:
         data = json.loads((run_dir / RUN_FILENAME).read_bytes())
+        if isinstance(data, dict):
+            # A newer contract is refused, not resent (ADR-275).
+            record_version(data)
     except (OSError, ValueError) as exc:
         raise HTTPException(500, tr(RUN_BAD_JSON_KEY, error=exc)) from exc
     # Any task: the sidecar above proves the run was exported (ADR-197).

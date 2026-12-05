@@ -6,7 +6,6 @@ list, the detail and the resume rules are testable without HTTP.
 
 from __future__ import annotations
 
-import json
 import re
 from datetime import datetime
 from pathlib import Path
@@ -17,6 +16,7 @@ from loguru import logger
 
 from visionforge.core.dataset_fingerprint import dataset_identity
 from visionforge.core.resume import can_resume
+from visionforge.core.run_record_version import load_run_record
 from visionforge.core.task_runner import runner_metric_direction
 from visionforge.gui.api.schemas import RunGroupBrief, RunSummary
 from visionforge.tasks.registry import get_task
@@ -120,7 +120,9 @@ def load_runs(models_dir: Path) -> list[RunSummary]:
     summaries: list[RunSummary] = []
     for run_json_path in models_dir.rglob(RUN_FILENAME):
         try:
-            data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
+            # A record of a newer contract is skipped with the reason logged
+            # (ADR-275), like any other record this build cannot read.
+            data = load_run_record(run_json_path)
             summary = parse_run_summary(run_json_path.parent, data)
             summaries.append(summary)
         except Exception as exc:  # noqa: BLE001
