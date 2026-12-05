@@ -520,6 +520,66 @@ def _kfold_report(models_dir: Path, name: str, values: list[float]) -> dict[str,
     }
 
 
+class TestKFoldAllFailed:
+    """A K-fold none of whose folds finished names the first fold's cause."""
+
+    @staticmethod
+    def _raise(tmp_path: Path, folds: list[Any]) -> str:
+        from visionforge.blocks._cv_common import CrossValidationReport
+        from visionforge.core.run_groups import finish_kfold
+
+        report = CrossValidationReport(
+            n_folds=len(folds), metric="r2", folds=folds, aggregate={}
+        )
+        with pytest.raises(RuntimeError) as raised:
+            finish_kfold(
+                report,
+                n_folds=len(folds),
+                config={"name": "cv"},
+                validated_config={"name": "cv"},
+                run_id="cv_1",
+                token=None,
+                models_dir=tmp_path,
+            )
+        return str(raised.value)
+
+    def test_a_long_cause_is_cut_and_an_empty_fold_is_skipped(
+        self, tmp_path: Path
+    ) -> None:
+        from visionforge.blocks._cv_common import FoldResult
+        from visionforge.utils.messages import tr
+
+        folds = [
+            FoldResult(fold=0, status="failed", train_size=4, val_size=2),
+            FoldResult(
+                fold=1,
+                status="failed",
+                train_size=4,
+                val_size=2,
+                error="x" * 2000,
+                error_type="OSError",
+            ),
+        ]
+
+        message = self._raise(tmp_path, folds)
+
+        assert message.startswith(
+            tr("group.all_folds_failed", fold=2, cause="OSError: x")
+        )
+        assert message.endswith("…")
+        assert len(message) < 700
+
+    def test_without_any_cause_it_says_only_that_all_failed(
+        self, tmp_path: Path
+    ) -> None:
+        from visionforge.blocks._cv_common import FoldResult
+        from visionforge.utils.messages import tr
+
+        folds = [FoldResult(fold=0, status="failed", train_size=4, val_size=2)]
+
+        assert self._raise(tmp_path, folds) == tr("group.all_folds_failed_no_cause")
+
+
 class TestKFoldGroup:
     """A K-fold is a History group whose children are its folds (ADR-123)."""
 

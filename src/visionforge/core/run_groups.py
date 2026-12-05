@@ -929,6 +929,31 @@ def finish_model_comparison(
     return report
 
 
+# What of a fold's exception the K-fold's own error repeats: enough to name the
+# cause, short enough for the line the GUI shows.
+_CAUSE_CHARS = 500
+
+
+def _all_folds_failed(folds: list[Any]) -> str:
+    """The error of a K-fold none of whose folds finished, with the first cause.
+
+    Each fold's exception is caught and logged, so without this the job only
+    said that every fold failed and the reason stayed in the server's log.
+    """
+    for fold in folds:
+        if fold.status != "failed":
+            continue
+        kind = getattr(fold, "error_type", "")
+        text = " ".join(str(fold.error).split())
+        if not (kind or text):
+            continue
+        cause = f"{kind}: {text}" if kind and text else kind or text
+        if len(cause) > _CAUSE_CHARS:
+            cause = cause[: _CAUSE_CHARS - 1] + "…"
+        return tr("group.all_folds_failed", fold=fold.fold + 1, cause=cause)
+    return tr("group.all_folds_failed_no_cause")
+
+
 def finish_kfold(
     cv: Any,
     *,
@@ -951,7 +976,7 @@ def finish_kfold(
     """
     stopped = job_was_stopped([f.status for f in cv.folds], n_folds, token)
     if not any(f.status == _SUCCESS for f in cv.folds) and not stopped:
-        raise RuntimeError("All folds failed — no aggregate available.")
+        raise RuntimeError(_all_folds_failed(cv.folds))
     report: dict[str, Any] = {
         "n_folds": cv.n_folds,
         "metric": cv.metric,
@@ -961,7 +986,11 @@ def finish_kfold(
         # leaves them None.
         "shuffle": getattr(cv, "shuffle", None),
         "fold_seed": getattr(cv, "fold_seed", None),
-        "fold_results": [asdict(f) for f in cv.folds],
+        # ``error_type`` only words the error above; the report and its
+        # ranking CSV keep the columns they had.
+        "fold_results": [
+            {k: v for k, v in asdict(f).items() if k != "error_type"} for f in cv.folds
+        ],
         "aggregate": cv.aggregate,
         "successful_folds": sum(1 for f in cv.folds if f.status == _SUCCESS),
         "stopped": stopped,

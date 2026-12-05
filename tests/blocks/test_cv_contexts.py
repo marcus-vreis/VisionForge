@@ -144,6 +144,43 @@ def test_fold_context_isolates_factory_failure_and_closes_its_progress(
     }
 
 
+def test_a_kfold_whose_folds_all_fail_says_why_the_first_did(tmp_path: Path) -> None:
+    """The job's error names the first fold's exception, not only that all failed.
+
+    The machine acceptance of 2026-12-05 saw only "All folds failed" while the
+    cause (a weight download the offline mode refused) stayed in the server log.
+    """
+    from visionforge.core.run_groups import finish_kfold
+    from visionforge.utils.messages import tr
+
+    def refuse_download(config: Any) -> nn.Module:
+        raise ConnectionError(
+            "yolo11n.pt: download refused (offline mode)\nsecond line"
+        )
+
+    report = cv.run_folds(
+        _context(tmp_path), cv.FoldTask(refuse_download, RegressionTrainer, _metrics())
+    )
+    assert [fold.status for fold in report.folds] == ["failed"] * 3
+    assert report.folds[0].error_type == "ConnectionError"
+
+    with pytest.raises(RuntimeError) as raised:
+        finish_kfold(
+            report,
+            n_folds=3,
+            config={"name": "context_cv"},
+            validated_config={"name": "context_cv"},
+            run_id="context_cv_1",
+            token=None,
+            models_dir=tmp_path / "models",
+        )
+
+    cause = "ConnectionError: yolo11n.pt: download refused (offline mode) second line"
+    assert str(raised.value) == tr("group.all_folds_failed", fold=1, cause=cause)
+    assert cause in str(raised.value)
+    assert "Traceback" not in str(raised.value)
+
+
 @pytest.mark.parametrize("stop_epoch", [0, 1])
 def test_fold_context_discards_stopped_resume_and_excludes_aggregate(
     tmp_path: Path, stop_epoch: int
