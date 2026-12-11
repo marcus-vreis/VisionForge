@@ -643,6 +643,82 @@ class TestModelComparison:
         assert cli_report["stopped"] is False
         assert cli_report["metric_direction"] == "higher"
 
+    def test_the_table_follows_the_language_of_the_run_like_the_gui(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        arch_runner: ArchRunner,
+    ) -> None:
+        """The `.tex` is worded by ``VISIONFORGE_LANG`` on the CLI and by the page's language in the GUI (ADR-116).
+
+        With the same language bound, the two routes write the same file byte for
+        byte; across languages only the words change, never the numbers, the
+        columns or the order.
+        """
+        import asyncio
+
+        import visionforge.gui.api.execution as execution_mod
+        import visionforge.gui.api.strategies as strategies_mod
+        from tests.gui.conftest import job_run, release_queue, start_job
+        from visionforge.core.cancellation import CancellationToken
+        from visionforge.utils.messages import using_lang
+
+        def cli_tex(lang: str | None) -> str:
+            def run() -> str:
+                if lang is None:
+                    monkeypatch.delenv("VISIONFORGE_LANG", raising=False)
+                else:
+                    monkeypatch.setenv("VISIONFORGE_LANG", lang)
+                main_mod._bind_language_from_env()
+                report = cli.run_strategy(
+                    {"kind": "model_comparison", "model_names": ARCHITECTURES},
+                    _task_config(tmp_path),
+                )
+                return (Path(report["report_dir"]) / "comparison_table.tex").read_text(
+                    encoding="utf-8"
+                )
+
+            return contextvars.copy_context().run(run)
+
+        def gui_tex(lang: str) -> str:
+            start_job(execution_mod, "gui", cancel_token=CancellationToken())
+            try:
+                with using_lang(lang):  # type: ignore[arg-type]
+                    asyncio.run(
+                        strategies_mod._execute_comparison(
+                            ArchRunner(),
+                            _task_config(tmp_path),
+                            ARCHITECTURES,
+                            R2,
+                            "gui",
+                            models_dir=tmp_path / "models",
+                        )
+                    )
+                report = dict(job_run(execution_mod, "gui")["report"])
+            finally:
+                release_queue(execution_mod)
+            return (Path(report["report_dir"]) / "comparison_table.tex").read_text(
+                encoding="utf-8"
+            )
+
+        def body(tex: str) -> list[str]:
+            """The data rows: numbers and order, which no language touches."""
+            return [
+                line
+                for line in tex.splitlines()
+                if line.lstrip()[:2] in ("1 ", "2 ", "3 ")
+            ]
+
+        cli_pt, gui_pt = cli_tex("pt"), gui_tex("pt")
+        cli_en, gui_en = cli_tex("en"), gui_tex("en")
+        assert cli_pt == gui_pt
+        assert cli_en == gui_en
+        assert cli_pt != cli_en
+        assert body(cli_pt) == body(cli_en)
+        assert len(body(cli_pt)) == len(ARCHITECTURES)
+        # Nobody chose a language: an artifact is English (ADR-116).
+        assert cli_tex(None) == cli_en
+
     def test_a_lower_is_better_metric_ranks_ascending(
         self, tmp_path: Path, arch_runner: ArchRunner
     ) -> None:
