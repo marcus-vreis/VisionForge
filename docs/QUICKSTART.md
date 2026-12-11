@@ -125,6 +125,10 @@ The strategies of section 4 run without the GUI too. Wrap the task config under
 ones the GUI sends, and `visionforge run --help` lists them. The job writes the
 same report as the GUI (`*_summary.json`, `*_ranking.csv` and a `*_table.tex`
 under `output.reports_dir`) and one History entry under `output.models_dir`.
+The words of the `.tex` (caption, note, column titles) follow the language of the
+run: the GUI uses the page's language, and the command line uses `VISIONFORGE_LANG=pt`
+or `en` and writes English when it is not set (ADR-116). Numbers, columns and order
+do not change with the language.
 A YAML without `strategy:` trains once, as before.
 
 Replicates (mean ± 95% CI per metric, any task):
@@ -361,7 +365,11 @@ da tarefa em `config:` e diga o que fazer com ela em `strategy:`; as opções s�
 as mesmas que a interface envia, e `visionforge run --help` as lista. O job
 escreve o mesmo relatório da interface (`*_summary.json`, `*_ranking.csv` e um
 `*_table.tex` em `output.reports_dir`) e uma entrada de Histórico em
-`output.models_dir`. Um YAML sem `strategy:` treina uma vez, como antes.
+`output.models_dir`. As palavras do `.tex` (legenda, nota, títulos de coluna)
+seguem o idioma da execução: a interface usa o idioma da página, e a linha de
+comando usa `VISIONFORGE_LANG=pt` ou `en` e escreve em inglês quando a variável
+não está definida (ADR-116). Números, colunas e ordem não mudam com o idioma.
+Um YAML sem `strategy:` treina uma vez, como antes.
 
 Réplicas (média ± IC 95% por métrica, qualquer tarefa):
 
