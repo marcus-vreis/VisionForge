@@ -130,8 +130,9 @@ class SegmentationDataset(Dataset):  # type: ignore[type-arg]
         if mask.mode in ("RGB", "RGBA"):
             raise ValueError(
                 f"Mask '{mask_path.name}' is {mask.mode}; segmentation expects a "
-                f"single-channel integer-id mask (mode 'L' or 'P'). RGB/palette-"
-                f"color masks need a colour→id map, which is not implemented."
+                f"single-channel integer-id mask (mode 'L' or 'P'). Convert color "
+                f"masks with a color→id map first: "
+                f"visionforge.core.dataset_rgb_masks (ADR-285)."
             )
 
         size = [self._image_size, self._image_size]

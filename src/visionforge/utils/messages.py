@@ -3190,6 +3190,64 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "A categoria {id} se chama '{first}' em um arquivo e '{second}' em outro. Ignore um dos arquivos.",
         "en": "Category {id} is called '{first}' in one file and '{second}' in another. Skip one of the files.",
     },
+    # ── COCO polygons as segmentation masks (core/dataset_coco_masks.py, ADR-285) ──
+    "coco.no_polygons": {
+        "pt": "Nenhuma imagem dos arquivos escolhidos tem polígono para desenhar. Imagens com anotação em RLE, sem polígono ou com polígono malformado ficam de fora (veja os motivos na prévia).",
+        "en": "No image of the chosen files has a polygon to draw. Images with an annotation in RLE, without a polygon or with a malformed one are left out (see the reasons in the preview).",
+    },
+    "coco.bad_ignore_index": {
+        "pt": "O ignore_index {ignore} não serve: as máscaras usam os ids de 0 a {last} ({num_classes} classes, com o fundo) e são de 8 bits. Escolha um valor entre {num_classes} e 255.",
+        "en": "The ignore_index {ignore} does not fit: the masks use ids 0 to {last} ({num_classes} classes, background included) and are 8-bit. Pick a value from {num_classes} to 255.",
+    },
+    # ── color (RGB) masks as id masks (core/dataset_rgb_masks.py, ADR-285) ────
+    "rgbmask.source_missing": {
+        "pt": _BASE_MISSING_PT,
+        "en": _BASE_MISSING_EN,
+    },
+    "rgbmask.no_pairs": {
+        "pt": "Nenhum par imagem↔máscara em {path} (esperado <divisão>/images e <divisão>/masks, com os nomes dos arquivos iguais sem a extensão).",
+        "en": "No image-mask pair in {path} (expected <split>/images and <split>/masks, with file names that match without the extension).",
+    },
+    "rgbmask.nothing_to_convert": {
+        "pt": "Nenhuma máscara é colorida (RGB): as máscaras já são de ids e o treino as lê como estão.",
+        "en": "No mask is in color (RGB): the masks already hold ids and training reads them as they are.",
+    },
+    "rgbmask.no_color_map": {
+        "pt": "As máscaras são coloridas (RGB) e falta o mapa cor→id; nenhuma cor é adivinhada. Cores encontradas ({count}): {colors}. Informe o id de cada uma.",
+        "en": "The masks are in color (RGB) and the color→id map is missing; no color is guessed. Colors found ({count}): {colors}. Give the id of each one.",
+    },
+    "rgbmask.unmapped_colors": {
+        "pt": "O mapa cor→id não tem {count} cor(es) que as máscaras usam: {colors}. Acrescente-as ao mapa; nenhuma cor é trocada pela mais próxima.",
+        "en": "The color→id map lacks {count} color(s) the masks use: {colors}. Add them to the map; no color is replaced by the nearest one.",
+    },
+    "rgbmask.bad_color": {
+        "pt": "Cor inválida no mapa: '{color}'. Use #rrggbb ou r,g,b (de 0 a 255).",
+        "en": "Invalid color in the map: '{color}'. Use #rrggbb or r,g,b (0 to 255).",
+    },
+    "rgbmask.bad_id": {
+        "pt": "O id da cor '{color}' é '{id}': precisa ser um inteiro de 0 a 255, porque as máscaras gravadas são de 8 bits.",
+        "en": "The id of color '{color}' is '{id}': it must be an integer from 0 to 255, since the masks written are 8-bit.",
+    },
+    "rgbmask.duplicate_color": {
+        "pt": "A cor {color} aparece duas vezes no mapa.",
+        "en": "The color {color} appears twice in the map.",
+    },
+    "rgbmask.color_map_unreadable": {
+        "pt": 'Não consegui ler o mapa de cores {path}: ele precisa ser um JSON com um objeto {{"#rrggbb": id}}.',
+        "en": 'Could not read the color map {path}: it must be a JSON file with one object {{"#rrggbb": id}}.',
+    },
+    "rgbmask.bad_dest_name": {
+        "pt": _BAD_DEST_NAME_PT,
+        "en": _BAD_DEST_NAME_EN,
+    },
+    "rgbmask.dest_exists": {
+        "pt": _DEST_EXISTS_PT,
+        "en": _DEST_EXISTS_EN,
+    },
+    "rgbmask.base_changed": {
+        "pt": "O dataset mudou desde a análise das máscaras. Refaça a análise.",
+        "en": "The dataset changed since the masks were analyzed. Analyze again.",
+    },
     # ── updating the install from the page (gui/api/routes.py, ADR-120) ──────
     "update.foreign_origin": {
         "pt": "Atualização recusada: o pedido veio de uma página de outro site.",
