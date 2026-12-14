@@ -1,7 +1,7 @@
 """Per-run evaluation endpoints, split out of ``routes.py`` (#204, ADR-132).
 
-Testing a saved checkpoint on another dataset, Grad-CAM overlays, batch
-prediction over a folder and ONNX export: each one reloads a finished run's
+Testing a saved checkpoint on another dataset or under corruptions, Grad-CAM
+overlays, batch prediction over a folder and ONNX export: each one reloads a finished run's
 checkpoint and works in a thread. ``routes.py`` owns the run lookup and the
 profile resolution and passes them in, read per request, so tests that repoint
 ``routes._MODELS_DIR`` or ``routes._find_run_dir`` still reach these routes.
@@ -44,6 +44,11 @@ from visionforge.gui.api.label_suspects_run import (
     saved_report,
 )
 from visionforge.gui.api.profiles import PROFILE_HEADER, Profile
+from visionforge.gui.api.robustness_run import (
+    RobustnessRequest,
+    RobustnessResponse,
+    execute_robustness,
+)
 from visionforge.gui.api.run_history import (
     CUSTOM_TASK_PREFIX,
     RUN_FILENAME,
@@ -107,6 +112,33 @@ def build_evaluation_router(
         # Run the actual evaluation in a worker thread (PyTorch + disk I/O).
         return await _run_off_loop(
             _execute_run_test, run_dir, req, run_id, "Test on run {} failed"
+        )
+
+    @router.post(
+        "/runs/{run_id}/robustness",
+        responses={
+            400: {"description": BAD_REQUEST_TEXT},
+            404: {"description": NOT_FOUND_TEXT},
+            409: {"description": _FOREIGN_CHECKPOINT_TEXT},
+            500: {"description": SERVER_ERROR_TEXT},
+        },
+    )
+    async def robustness_run(
+        run_id: str, req: RobustnessRequest, profile: ProfileDep
+    ) -> RobustnessResponse:
+        """Score this run's test split clean and under fixed corruptions (ADR-286).
+
+        Classification only. Each pass is appended to run.json ``tests``, like a
+        test on another dataset.
+        """
+        run_dir = _checkpoint_run_dir(find_run_dir, run_id, profile, "robustness")
+        confine_stored_config(run_dir, profile)
+        return await _run_off_loop(
+            execute_robustness,
+            run_dir,
+            req,
+            run_id,
+            "Robustness suite on run {} failed",
         )
 
     @router.post(

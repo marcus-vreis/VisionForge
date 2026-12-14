@@ -250,6 +250,14 @@ augmentation pipeline, and per-model test history. A **+ testar** button calls
 `POST /api/runs/{id}/test` to evaluate the saved checkpoint against a new
 dataset path and append a record to `tests[]`.
 
+`POST /api/runs/{id}/robustness` (classification only, no GUI button yet) scores
+the run's own test split clean and under fixed corruptions (`core/corruptions`:
+Gaussian noise, Gaussian blur, brightness, contrast and JPEG, severities 1-5,
+seed 0, applied before `Normalize`). It appends one `tests[]` entry per pass, the
+clean one first: the keys above plus `robustness` (`suite_id`, `perturbation`,
+`severity`, `seed`, `metric`, `value`, `clean_value`, `relative_drop`) and, from
+20 images on, `metric_cis` in the shape of the run-level block.
+
 #### `run.json` contract inventory
 
 Criterion 1 of `1.0.0` (`docs/ROADMAP.md`) asks for a stable `run.json`. This is the
@@ -295,7 +303,7 @@ on every field being plain JSON.
 | `metric_cis` | object | optional | the task blocks, from per-sample test scores (absent on a tiny test split) | history detail, model card | v0.3.0 |
 | `history` | array | every run; group records | the task trainer | history detail, model card, report, github, hub, trackers, MLflow, W&B, Comet | v0.1.0 |
 | `artifacts` | object | every run; group records | the task trainer | history detail, model card, report, github, hub, zenodo, bundle and reproduce, evaluation routes, detection export and test | v0.1.0 |
-| `tests` | array | every run; group records | the task trainer; appended by `POST /api/runs/<id>/test` | history detail, model card | v0.1.0 |
+| `tests` | array | every run; group records | the task trainer; appended by `POST /api/runs/<id>/test` and `POST /api/runs/<id>/robustness` | history detail, model card | v0.1.0 |
 | `warnings` | array | every run | `run_json_tail`; `tasks/engine` | none found | v0.9.0 |
 | `block` | string | group records | `core/run_groups` (group record only) | history list, bundle and reproduce | v0.13.0 |
 | `group` | object | group records | `core/run_groups` (group record only) | history list, history detail, bundle and reproduce, evaluation routes | v0.13.0 |

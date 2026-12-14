@@ -10452,3 +10452,31 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 - *Shorten or `\\?\`-prefix the group path.* Changes where groups live, and the `run.json` and History readers of every existing group; a decision of its own.
 
 **Addendum (2026-12-05, classification blocks):** `write_sweep_group` now returns the same `"<type>: <message>"` (None when the entry was written), and `GridSearchBlock`, `RandomSearchBlock` and `ModelComparisonBlock` put it in `report()` as `history_error` (`run_groups.HISTORY_ERROR_KEY`), absent when written. The job stays completed and the training sheet shows the same line, since it reads the key from any report; no new interface text. `tests/blocks/test_grid_search.py`, `test_random_search.py` and `test_model_comparison.py` pin it.
+
+---
+
+## ADR-286 — A classification run is scored under fixed corruptions, and each pass is a `tests[]` entry
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-013 (`run.json` contract), ADR-074 (bootstrap interval of a test split), ADR-080 (testing a saved checkpoint)
+**Relates to:** ADR-237 (a run's own split, server route class), ADR-275 (record version)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** a run reports how it scores on its clean test split, and `POST /api/runs/<id>/test` how it scores on another folder. Nothing reported how fast the score falls when the images degrade (noise, blur, lighting, compression), which is the first question when a model leaves the lab. The pieces already existed: `Evaluator`, `bootstrap_eval_cis` and the `tests[]` history of a run.
+
+**Decision:** `core/corruptions.py` defines five pure corruptions of a `[0, 1]` image tensor `(C, H, W)`: `gaussian_noise`, `gaussian_blur`, `brightness` (the same shift added to every channel), `contrast` (each channel pulled towards its own mean) and `jpeg` (a Pillow encode/decode round trip). Each has five fixed severity levels (`LEVELS`), laid out like ImageNet-C's; severity 0 returns a copy. Noise is seeded per image from `(seed, position in the split)` through `numpy.random.SeedSequence`, so the batch size and the number of loader workers do not change it. The seed is fixed at `CORRUPTION_SEED = 0`: every suite and every model see the same noisy images. Torch, numpy and Pillow are imported inside the functions, so the route module still loads without torch.
+
+`core/robustness.py` scores the clean split first and then each `(corruption, severity)`. The loader stops at `ToTensor` (`class_folder_test_loader(..., normalize=False)`, a keyword whose default keeps `Normalize`); `CorruptedBatches` corrupts each batch and then normalizes it with the config's mean and std, and `Evaluator` plus `bootstrap_eval_cis` score it, so no metric is reimplemented. The interval's resampling keeps its own seed, `training.seed`, as for every test split (ADR-074).
+
+`POST /api/runs/{run_id}/robustness` (classification only; body `perturbations` and `severities`, defaulting to all five at 1-5, repeats dropped in the order given) runs this on the run's own `data.base_dir`/`data.test_dir`. Class names come from the record, as Grad-CAM reads them, else from the test split's folders. The model is rebuilt with `pretrained=False`, because the checkpoint holds every weight. The route appends one `tests[]` entry per pass, clean first: the six keys of a holdout entry (`test_id`, `label`, `base_dir`, `timestamp`, `metrics`, `artifacts: {}`), plus `robustness` (`suite_id`, `perturbation`, `severity`, `seed`, `metric`, `value`, `clean_value`, `relative_drop = (clean - value) / clean`, null when either value is missing or the clean one is 0), plus `metric_cis` in the run-level shape when the split has at least 20 images. The clean pass is `perturbation: "clean"`, `severity: 0`. `suite_id` is `robustness_<timestamp>`, `test_id` is `<suite_id>_<tag>` and `label` is `clean` or `<corruption> s<severity>`: identifiers, not translated text. The primary metric is `ClassificationRunner.primary_metric()` (accuracy) and the request cannot change it. `run.json` is read again just before the write, so a test appended while the suite ran is kept. `record_version` and `config.schema_version` do not move: the change only adds keys inside `tests[]` entries, and `tests` keeps its type. In server mode the route is classed `owner` but stays out of `READY`, so a server answers 404 until its quota and action-slot treatment are decided.
+
+**Consequences:** a researcher gets a per-corruption, per-severity accuracy with its bootstrap interval and its drop from clean, reproducible and comparable across models. The History and the model card list each pass as an ordinary test: 26 rows for the default suite, with no grouping and no GUI button yet. The default suite costs 26 evaluations of the test split, one after another, and JPEG goes through Pillow image by image. The severity parameters were not checked against ImageNet-C's reference code. The re-read before writing narrows, but does not close, the race with a concurrent `/test`: there is no lock on `run.json`. The new keys of a `tests[]` entry are not part of `docs/STABILITY.md`. `tests/core/test_corruptions.py`, `tests/core/test_robustness.py` and `tests/gui/test_robustness_route.py` pin the behaviour; the OpenAPI snapshot gains the route.
+
+**Alternatives considered:**
+
+- *Corrupt inside the dataset transform.* It runs in loader workers that do not know the image's index, so the noise would depend on batching and workers.
+- *Un-normalize the normal loader's output, corrupt, re-normalize.* Floating-point round trips, and the corruptions would no longer act on the pixels the model was fed.
+- *One summary entry per suite.* The History, model card and frontend read `tests[]` entries with scalar `metrics`; one entry per pass is readable today without frontend work.
+- *Seed from `training.seed`.* Two models would then be scored on different noisy images, which spoils a comparison between them.

@@ -56,6 +56,7 @@ def _build_transforms(
     *,
     is_train: bool,
     preprocessing: PreprocessingConfig | None = None,
+    normalize: bool = True,
 ) -> T.Compose:
     """Build a transform pipeline.
 
@@ -67,6 +68,8 @@ def _build_transforms(
         config: transform/augmentation settings.
         is_train: whether to include random augmentation steps.
         preprocessing: optional filter pipeline applied before everything else.
+        normalize: False stops at ``ToTensor``, for a caller that changes the
+            ``[0, 1]`` pixels before normalizing them itself.
 
     Returns:
         A composed torchvision transform.
@@ -88,10 +91,9 @@ def _build_transforms(
         if config.color_jitter:
             steps.append(T.ColorJitter(brightness=0.2, contrast=0.2, saturation=0.2))
 
-    steps += [
-        T.ToTensor(),
-        T.Normalize(mean=config.normalize_mean, std=config.normalize_std),
-    ]
+    steps.append(T.ToTensor())
+    if normalize:
+        steps.append(T.Normalize(mean=config.normalize_mean, std=config.normalize_std))
     return T.Compose(steps)
 
 
@@ -311,13 +313,18 @@ class DataModule:
 
 
 def class_folder_test_loader(
-    config: ExperimentConfig, folder: Path, class_names: list[str]
+    config: ExperimentConfig,
+    folder: Path,
+    class_names: list[str],
+    *,
+    normalize: bool = True,
 ) -> DataLoader:  # type: ignore[type-arg]
     """Loader for one labelled folder scored on its own, with no training split.
 
     Scoring a saved model needs only the vocabulary it was trained with; going
     through ``DataModule`` made the folder's parent stand in for a dataset root
-    and demanded a ``train``/``val`` beside it.
+    and demanded a ``train``/``val`` beside it. ``normalize=False`` yields the
+    ``[0, 1]`` tensors before ``Normalize`` (the robustness suite corrupts them).
     """
     cfg = config.data
     dataset = _SplitImageFolder(
@@ -325,7 +332,10 @@ def class_folder_test_loader(
         "test",
         {name: index for index, name in enumerate(class_names)},
         transform=_build_transforms(
-            cfg.transforms, is_train=False, preprocessing=cfg.preprocessing
+            cfg.transforms,
+            is_train=False,
+            preprocessing=cfg.preprocessing,
+            normalize=normalize,
         ),
     )
     return DataLoader(
