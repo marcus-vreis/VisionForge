@@ -28,6 +28,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ### Fixed
 
+- Classificação: `classification.mode: infer` é recusado quando a config carrega, com mensagem (PT e EN) que aponta para o bloco `batch_prediction`; antes passava na validação e falhava depois, no `run()`, com um `NotImplementedError` sem tradução (ADR-279).
 - Sweep de grade, sweep aleatório e comparação de modelos de classificação: quando a entrada do grupo no Histórico não pode ser gravada, o relatório traz `history_error` com o motivo e a folha de treino avisa, como nas demais estratégias; antes só o log do servidor registrava ([ADR-278](docs/dev/DECISIONS.md)).
 - Réplicas, comparação replicada, sweep, comparação de modelos e K-fold de tarefa: quando a entrada do grupo no Histórico não pode ser gravada (no Windows, um `run.json` além de 260 caracteres), o treino continua concluído, mas o relatório traz `history_error` com o motivo e a folha de treino diz "treino concluído, mas a entrada do Histórico não foi gravada: <motivo>"; antes só o log do servidor registrava e o grupo sumia do Histórico sem aviso. O nome sugerido para uma tarefa cuja pasta base é a pasta `datasets` do perfil começa pela chave da tarefa, não pelo slug do perfil, que já está no caminho ([ADR-278](docs/dev/DECISIONS.md)).
 - Modo servidor, etapa Modelo da classificação: a lista "Meus checkpoints" é lida de novo quando a etapa abre e quando um treino termina; antes era lida uma vez, com a página, e o checkpoint de um treino feito na mesma página só aparecia depois de recarregar (ADR-258).
