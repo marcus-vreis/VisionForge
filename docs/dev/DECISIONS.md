@@ -10452,3 +10452,27 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 - *Shorten or `\\?\`-prefix the group path.* Changes where groups live, and the `run.json` and History readers of every existing group; a decision of its own.
 
 **Addendum (2026-12-05, classification blocks):** `write_sweep_group` now returns the same `"<type>: <message>"` (None when the entry was written), and `GridSearchBlock`, `RandomSearchBlock` and `ModelComparisonBlock` put it in `report()` as `history_error` (`run_groups.HISTORY_ERROR_KEY`), absent when written. The job stays completed and the training sheet shows the same line, since it reads the key from any report; no new interface text. `tests/blocks/test_grid_search.py`, `test_random_search.py` and `test_model_comparison.py` pin it.
+
+---
+
+## ADR-282 — Batch prediction covers segmentation: index masks beside the CSV
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-041 (batch prediction through the shared `core.batch_predict` helper, slice 3), ADR-218 (run actions on a server)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `POST /api/runs/{id}/batch_predict` covered classification, regression and anomaly and refused detection and segmentation with `testrun.batch_unsupported`. A segmentation prediction is per pixel and does not fit one CSV row, which is why it was left out. The useful output is a mask per image, which the trained model already produces.
+
+**Decision:** segmentation runs go through `core.batch_predict.predict_folder_to_csv`, like regression and anomaly (`gui/api/torch_batch_predict.batch_predict_segmentation_run`). The model is rebuilt from `config.model` with `pretrained=False` and `weights_path=None` and loads `artifacts.model` with `weights_only=True`, as the ONNX export does. Each image goes through the same steps as the segmentation dataset at evaluation: preprocessing, square bilinear resize to `data.image_size`, normalisation. The argmax of the logits is resized back to the image's own size by nearest neighbour and saved as a single-channel PNG of class ids: 8-bit (mode `L`) up to 256 classes, 16-bit past that. Masks go to `<csv stem>_masks/` beside the CSV, mirroring the input subfolders and named by the image stem, the key the segmentation dataset pairs images and masks by. The CSV columns are `filename,mask_path,fraction_0..fraction_{K-1}`, the share of the mask's pixels per class; the segmentation config has no class names, so the columns use the class id. Two images that would write the same mask (`a.jpg` and `a.png` in one folder) are refused with a 400 before anything is written (`testrun.batch_mask_clash`). To name the mask, the `infer` callback of `predict_folder_to_csv` now receives `(tensor, path)`; regression and anomaly ignore the path. The route, its checks and the response contract (`output_csv`, `total_processed`, `failed_count`, `failed_files`) are unchanged. Detection stays refused.
+
+**Consequences:** a run's predicted masks over a new folder can be reviewed, overlaid on the source images or corrected as pseudo-labels. For a flat input folder they can serve as the `masks/` folder of a segmentation split once placed or renamed as such; `SegmentationDataset` does not recurse, so masks of nested input folders need flattening first. In server mode the CSV, and with it the masks, go under the run's `predictions/` folder. A mask costs one byte (two past 256 classes) per source pixel, but its edges are only as fine as `data.image_size`. The GUI still hides the button for segmentation (`canBatchPredict` in `frontend/src/components/RunDetailPanel.tsx`): until that changes, only the API reaches it. `tests/gui/test_routes_batch_predict_segmentation.py` and `tests/core/test_batch_predict.py` pin the masks, their size and mode, the fractions, the clash refusal and the path passed to `infer`.
+
+**Alternatives considered:**
+
+- *Only the fractions CSV, no masks.* The CSV alone cannot be inspected or reused as labels; the mask is the prediction.
+- *Bilinear resize of the logits to the source size before the argmax.* Smoother edges, but a 12-megapixel image with 21 classes needs about 1 GB of floats.
+- *Masks at the model's `image_size`.* They would not line up with the source image for review or overlay.
+- *Name masks by the full file name (`a.jpg.png`) so they never clash.* Breaks the stem pairing the segmentation dataset reads.
+- *Add the path as an optional `infer` argument instead of changing the signature.* Both callers and the core tests were updated in the same change; a second calling convention would stay for no caller.

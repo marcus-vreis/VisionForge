@@ -49,7 +49,7 @@ class TestPredictFolderToCsv:
         def transform(img: Image.Image) -> torch.Tensor:
             return torch.tensor([float(img.size[0])])
 
-        def infer(tensor: torch.Tensor) -> dict[str, str]:
+        def infer(tensor: torch.Tensor, _path: Path) -> dict[str, str]:
             return {"width": str(int(tensor.squeeze(0).item()))}
 
         summary = predict_folder_to_csv(
@@ -79,7 +79,7 @@ class TestPredictFolderToCsv:
             input_dir=tmp_path,
             output_csv=out,
             transform=lambda img: torch.zeros(1),
-            infer=lambda t: {"ok": "1"},
+            infer=lambda t, p: {"ok": "1"},
             fieldnames=["filename", "ok"],
             device=torch.device("cpu"),
         )
@@ -87,3 +87,28 @@ class TestPredictFolderToCsv:
         assert summary.total_processed == 1
         assert len(summary.failed_files) == 1
         assert Path(summary.failed_files[0]).name == "broken.png"
+
+    def test_infer_receives_the_source_path(self, tmp_path: Path) -> None:
+        """Segmentation names each mask after its image, so infer needs the path."""
+        _write_image(tmp_path / "sub" / "deep.png", width=5)
+        _write_image(tmp_path / "top.png", width=5)
+        seen: list[Path] = []
+
+        def infer(tensor: torch.Tensor, path: Path) -> dict[str, str]:
+            seen.append(path)
+            return {"stem": path.stem}
+
+        predict_folder_to_csv(
+            input_dir=tmp_path,
+            output_csv=tmp_path / "preds.csv",
+            transform=lambda img: torch.zeros(1),
+            infer=infer,
+            fieldnames=["filename", "stem"],
+            device=torch.device("cpu"),
+            recursive=True,
+        )
+
+        assert sorted(seen) == [tmp_path / "sub" / "deep.png", tmp_path / "top.png"]
+        with (tmp_path / "preds.csv").open(encoding="utf-8") as f:
+            rows = {Path(r["filename"]).name: r["stem"] for r in csv.DictReader(f)}
+        assert rows == {"deep.png": "deep", "top.png": "top"}
