@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 import torch
 
 from visionforge.gui.api.schemas import ExportOnnxRequest
@@ -71,3 +72,43 @@ def test_segmentation_export_handles_dict_output(tmp_path: Path) -> None:
     assert resp.file_size_bytes > 0
     assert resp.validation is not None
     assert resp.validation["passed"] is True
+
+
+def _regression_run(tmp_path: Path) -> tuple[Path, dict]:
+    model = RegressionModelFactory.create(
+        RegressionModelConfig(name="resnet18", num_targets=1, pretrained=False)
+    )
+    config = {
+        "name": "reg",
+        "task": "regression",
+        "model": {"name": "resnet18", "num_targets": 1, "pretrained": False},
+        "data": {
+            "base_dir": str(tmp_path),
+            "target_columns": ["t"],
+            "transforms": {"image_size": 64},
+        },
+        "training": {"epochs": 1, "batch_size": 8, "learning_rate": 0.001},
+        "output": {"models_dir": str(tmp_path / "models")},
+    }
+    run_dir = tmp_path / "reg_run"
+    return run_dir, _write_run(run_dir, config, model)
+
+
+def test_export_request_provider_reaches_the_benchmark(tmp_path: Path) -> None:
+    run_dir, data = _regression_run(tmp_path)
+    req = ExportOnnxRequest(validate=False, benchmark_runs=5)
+    assert req.benchmark_provider == "CPUExecutionProvider"
+
+    resp = export_regression_run(run_dir, req, data)
+
+    assert resp.benchmark is not None
+    assert resp.benchmark["provider_requested"] == "CPUExecutionProvider"
+    assert resp.benchmark["providers_used"] == ["CPUExecutionProvider"]
+
+
+def test_export_request_with_unavailable_provider_is_refused(tmp_path: Path) -> None:
+    run_dir, data = _regression_run(tmp_path)
+    req = ExportOnnxRequest(validate=False, benchmark_provider="NopeExecutionProvider")
+
+    with pytest.raises(ValueError, match="NopeExecutionProvider"):
+        export_regression_run(run_dir, req, data)

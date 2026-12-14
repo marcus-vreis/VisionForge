@@ -516,6 +516,7 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
             "validate": req.run_validate,
             "benchmark": req.benchmark,
             "benchmark_runs": req.benchmark_runs,
+            "benchmark_provider": req.benchmark_provider,
         },
     }
     config = ExperimentConfig.model_validate(export_config_dict)
