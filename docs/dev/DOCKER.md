@@ -34,11 +34,15 @@ Behaviour:
 - Detect GPU + driver via `nvidia-smi` (parse "CUDA Version: 12.x" from its
   header). Handle "no nvidia-smi" → recommend the CPU build.
 - Map the detected driver CUDA version to the nearest supported wheel index
-  (`cu118` / `cu121` / `cu124` / `cu126` / `cpu`) — the same set already wired in
-  `pyproject.toml [tool.uv.sources]`.
-- Print the **exact** install command, e.g.
-  `pip install -e ".[cu124]"` (or the `uv pip` equivalent), and the matching
-  `--index-url`.
+  (`cu126` / `cu128` / `cu130` / `cpu`) — the same set wired in
+  `pyproject.toml [tool.uv.sources]`. Thresholds in `utils/doctor.py`: driver
+  CUDA < 12.0 or none → `cpu`; 12.0–12.7 → `cu126`; 12.8–12.9 → `cu128`;
+  13.0+ → `cu130`. The `cu118`/`cu121`/`cu124` extras were removed (ADR-209).
+- Print the **exact** install commands, in two steps (`build_install_command`
+  in `utils/doctor.py`, ADR-107): `pip uninstall -y torch torchvision`, then
+  `pip install torch torchvision --index-url https://download.pytorch.org/whl/<tag>`.
+  Installing the `[cu128]` extra does not swap a CPU torch already pulled in by
+  ultralytics/timm: pip reports "Requirement already satisfied".
 - `--fix` flag: optionally run the install (with confirmation), never silently.
 - Also report: Python version vs `requires-python`, whether torch is
   importable and CUDA-visible, and a one-line verdict.
@@ -54,7 +58,8 @@ working GPU torch, no host install beyond the NVIDIA driver + container toolkit.
 
 Design:
 - **Base**: an `nvidia/cuda:<ver>-runtime-ubuntu22.04` image matching a supported
-  wheel (pick one default CUDA, e.g. cu124; document how to rebuild for others).
+  wheel (one default CUDA, `cu128`; the rebuild path for others is a build arg,
+  see "Current behaviour" below).
 - **Python 3.13** installed in-image (the newest supported version; the floor is 3.12).
 - **Multi-stage build**: stage 1 builds the React SPA (`npm run build` →
   `gui/static`); stage 2 is the runtime with the Python package + the matching
@@ -78,10 +83,13 @@ What stays the user's job: installing the NVIDIA driver and
 3. `docker-compose.yml` (GPU) + a documented CPU override.
 4. README "Run with Docker" section; ADR-042 already records the decision.
 5. (Optional, later) publish a built image to a registry so users skip the build.
+   **Not done:** no image is published; nothing in the Dockerfile, compose files
+   or CI pushes one. The only route is building from a repository checkout.
 
 ## Open questions for the agent team
-- Which CUDA base tag is the sensible default (cu124 vs cu126)? Pick one, document
-  the rebuild path for the others — don't try to ship all in one image.
+- Which CUDA base tag is the sensible default? Pick one, document the rebuild
+  path for the others — don't try to ship all in one image. (Answered below:
+  `cu128`.)
 - Bake a default model/weights cache, or always download on first run? (Leaning:
   download on first run, keep the image lean.)
 - Does `tkinter` (native folder picker, ADR-018) work headless in the container?
@@ -104,8 +112,10 @@ README section, and the containerized folder-picker behaviour with tests.
 
 - **Which CUDA base?** None, exclusively. Shipping one image per CUDA version is
   a maintenance tax, and picking a single one strands everybody else — so
-  `CUDA_TAG` / `CUDA_IMAGE` are build args with `cu124` / `12.4.1` as the
-  default, and `VARIANT=cpu` gives the CPU build from the same file.
+  `CUDA_TAG` / `BASE_IMAGE` are build args (default `cu128` /
+  `nvidia/cuda:12.8.1-runtime-ubuntu22.04`), and `VARIANT=cpu` gives the CPU
+  build from the same file. (This first read `cu124` / `CUDA_IMAGE`; see the
+  cu128 note below.)
 - **Bake a weights cache?** No — download on first run, keep the image lean. A
   baked cache would grow the image by hundreds of MB to save a one-time
   download that most users make once per model anyway.
@@ -169,3 +179,91 @@ being actively recommended to those users.
 - Files written into a mounted `outputs/` being usable from a Linux host (uid
   1000 maps cleanly there; Docker Desktop on Windows virtualizes ownership, so
   testing it here would not prove the Linux case).
+
+---
+
+## Current behaviour (Dockerfile + docker-compose.yml on `development`)
+
+Each line is read from the file named in brackets. Doctor/ADR numbers are
+context, not a source for the Docker facts.
+
+**Build args** [`Dockerfile`]
+- `BASE_IMAGE` — whole image reference, default
+  `nvidia/cuda:12.8.1-runtime-ubuntu22.04`. Declared before the first `FROM`
+  (an `ARG` used in `FROM` must be global).
+- `CUDA_TAG` — default `cu128`; selects the PyTorch wheel index
+  `https://download.pytorch.org/whl/${CUDA_TAG}`. `cpu` is also an index name.
+- `VARIANT` — default `gpu`; only stamped as the label `com.visionforge.variant`.
+  It does not change what is installed; `CUDA_TAG` and `BASE_IMAGE` do.
+- `EXTRAS` — default `detection,timm,optuna,tensorboard,server`.
+- `VF_VERSION` — default `dev`; label `org.opencontainers.image.version`.
+
+**Accepted CUDA tags.** The Dockerfile does not validate `CUDA_TAG`: any value
+that is a PyTorch index path works. The tags the repo supports are the extras
+in `pyproject.toml` and indexes under `[tool.uv.index]`: `cpu`, `cu126`,
+`cu128`, `cu130`. `cu118`, `cu121`, `cu124` are not supported (ADR-209).
+`CUDA_TAG` and `BASE_IMAGE` must be changed together; the Dockerfile header
+documents the `cu126` and `cpu` examples. Compose pins only `cu128` and `cpu`.
+Inference: a `cu130` build needs a matching `nvidia/cuda:13.0.x-runtime` base;
+no file in the repo builds it, and it was not tested.
+
+**How torch is chosen.** Not through the `pyproject.toml` extras. The image
+creates `/opt/venv` (Python 3.13 via `uv python install 3.13`; the floor in
+`pyproject.toml` is `>=3.12`) and installs `torch>=2.3` and `torchvision>=0.18`
+with `--extra-index-url .../whl/${CUDA_TAG}` and
+`--index-strategy unsafe-first-match`, so torch stays the `+cpu`/`+cuXXX` build
+and a package whose needed version is absent from that index (setuptools) falls through to PyPI.
+The package is then installed with `.[${EXTRAS}]` plus `opentelemetry-api<1.46`.
+The `cpu`/`cuXXX` extras are not used in the image. Core `dependencies` do not
+include torch (ADR-005).
+Note: the floors `torch>=2.3`/`torchvision>=0.18` are looser than the extras
+(`>=2.13`/`>=0.28`, and `>=2.10`/`>=0.25` for `cu128`); the Dockerfile pins are
+being handled in another branch (`fix/dockerfile-pins`) and are out of scope here.
+
+**Services** [`docker-compose.yml`]
+- `visionforge` (default): `CUDA_TAG: cu128`, `BASE_IMAGE:
+  nvidia/cuda:12.8.1-runtime-ubuntu22.04`, image `visionforge:cu128`, GPU
+  reservation `driver: nvidia`, `count: all`.
+- `visionforge-cpu` (profile `cpu`): `CUDA_TAG: cpu`, `BASE_IMAGE: ubuntu:22.04`,
+  `VARIANT: cpu`, image `visionforge:cpu`, no GPU reservation.
+- Commands: `docker compose up visionforge` (GPU) and
+  `docker compose up visionforge-cpu` (CPU; naming a profiled service enables
+  its profile). Do not use `docker compose --profile cpu up`: `visionforge` has
+  no `profiles`, so Compose always enables it and both services start. The
+  comment at the top of `docker-compose.yml` recommends that form; it is
+  inaccurate (inference from Compose profile semantics; Docker was not run).
+  Both services publish `8000:8000`, so they cannot run at the same time.
+
+**Port.** Container `EXPOSE 8000`; `CMD visionforge gui --host 0.0.0.0 --port
+8000` (0.0.0.0 so the published port is reachable). Compose maps `8000:8000`.
+
+**Volumes** [`docker-compose.yml`; the `Dockerfile` creates only `/work/outputs`,
+`/work/datasets`, `/work/user_models`, `/work/user_tasks`, not the named-volume
+path below]
+- `./datasets` → `/work/datasets` read-only.
+- `./outputs` → `/work/outputs` read-write.
+- `./user_models` → `/work/user_models`, `./user_tasks` → `/work/user_tasks`
+  (read-write).
+- named volume `visionforge-config` → `/home/forge/.visionforge` (saved
+  provider API keys).
+
+**Runtime user.** uid 1000 `forge`, workdir `/work`; `VISIONFORGE_CONTAINER=1`
+is set in the image and in compose.
+
+**What does not exist**
+- No published image: nothing pushes to a registry; build from a checkout.
+- No `nvidia-driver` or `nvidia-container-toolkit` in the image; the host owns
+  both. The CUDA *runtime* base also has no `nvidia-smi` (see `doctor` note above).
+- No baked weights or datasets; weights download on first run.
+- No native folder picker inside the container (no display); type the mounted path.
+- No compose file for multi-user server mode here; that is
+  `deploy/server/docker-compose.yml` (`docker compose -f
+  deploy/server/docker-compose.yml up --build`), a separate setup not covered
+  by this document.
+- No CI job uses the root `docker-compose.yml`, and none pushes an image. The
+  root `Dockerfile` is built (CPU variant: `CUDA_TAG=cpu`,
+  `BASE_IMAGE=ubuntu:22.04`, `VARIANT=cpu`, `load: true`, no push) by the
+  `server-proxy.yml` job, which also triggers on changes to `Dockerfile` and
+  `.dockerignore`. That job builds only the CPU variant (other workflows not checked for a GPU build).
+- Docker was not run for this update; the verification tables above are from
+  the earlier build, not rerun.
