@@ -81,6 +81,8 @@ FREE_TEXT = frozenset(
         "data.target_columns",
         "batch_prediction.class_names",
         "batch_prediction.image_extensions",
+        # An onnxruntime provider name, refused unless the build lists it.
+        "export_onnx.benchmark_provider",
         "transfer_learning.unfreeze_from_layer",
     }
 )
