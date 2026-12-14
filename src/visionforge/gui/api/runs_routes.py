@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from loguru import logger
 
 from visionforge.core.dataset_fingerprint import dataset_identity
@@ -18,6 +18,11 @@ from visionforge.core.run_record_version import load_run_record
 from visionforge.gui.api.evidence_routes import EvidenceExports
 from visionforge.gui.api.execution import _LANES, _run_state
 from visionforge.gui.api.folder_opener import can_reveal
+from visionforge.gui.api.group_evidence import (
+    is_replicate_group,
+    read_group_children,
+    render_group_evidence_markdown,
+)
 from visionforge.gui.api.http_responses import (
     BAD_REQUEST,
     BAD_REQUEST_TEXT,
@@ -48,7 +53,7 @@ from visionforge.gui.api.schemas import (
     WandbStatus,
 )
 from visionforge.gui.server_mode import mode_of
-from visionforge.utils.messages import tr
+from visionforge.utils.messages import LANG_HEADER, parse_lang, tr, using_lang
 
 
 def build_runs_router(
@@ -94,6 +99,42 @@ def build_runs_router(
         # In server mode the client is the login proxy, never the person's machine.
         host = None if mode_of(request.app).enabled else client_host(request)
         return _build_run_detail(run_dir, _read_run_json(run_dir), host)
+
+    @router.get(
+        "/runs/{run_id}/evidence_md",
+        responses={
+            400: {"description": BAD_REQUEST_TEXT},
+            404: {"description": NOT_FOUND_TEXT},
+            500: {"description": SERVER_ERROR_TEXT},
+        },
+    )
+    async def export_group_evidence(
+        run_id: str,
+        profile: ProfileDep,
+        x_vf_lang: Annotated[str | None, Header(alias=LANG_HEADER)] = None,
+    ) -> Response:
+        """Render a replicate group's evidence report (markdown), like the run card.
+
+        English when the request names no language, as the card. Each seed's
+        record is read only from inside the profile's models folder.
+        """
+        run_dir = find_run_dir(run_id, profile)
+        if run_dir is None:
+            raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
+        data = _read_run_json(run_dir)
+        if not is_replicate_group(data):
+            raise HTTPException(400, tr("evidence.not_replicates", run_id=run_id))
+        children = read_group_children(
+            data, profile.models_dir, confine=not profile.is_default
+        )
+        with using_lang(parse_lang(x_vf_lang) or "en"):
+            md = render_group_evidence_markdown(run_dir, data, children)
+        filename = f"{data.get('experiment', run_dir.name)}_{run_dir.name}_evidence.md"
+        return Response(
+            content=md,
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @router.delete(
         "/runs/{run_id}",

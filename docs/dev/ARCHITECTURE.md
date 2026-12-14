@@ -245,6 +245,7 @@ Imports `blocks/`, `tasks/`, `core/`, `models/` and `utils/`. React + shadcn/ui 
 | `api/run_events.py` | The events of one run kept for its whole life so any reader, including a reloaded page, walks them from the start (ADR-159). |
 | `api/http_responses.py` | OpenAPI text of the error status codes shared by the routers (ADR-132). |
 | `api/model_card.py` | Pure localized model-card sections read from the `run.json` contract. |
+| `api/group_evidence.py` | Evidence report of a replicate group (`GET /api/runs/{run_id}/evidence_md`): mean ± 95% CI copied from the group's aggregates, seeds used, the Wilcoxon p floor for that many seeds, dataset fingerprint and environment per seed, and what was not measured. Pure over the group's and its seeds' `run.json`; only `read_group_children` reads the disk. |
 | `api/code_tour_routes.py` | `GET /api/code-tour` and `/api/code-tour/{task}`: the real code of a training for the "Código" tab (ADR-173). |
 | `api/custom_code_tour_routes.py` | `GET /api/custom/{key}/code-tour`: the code tour of a registered own task; on a server, the person's tour from their index (class `code`, ADR-173, ADR-255). |
 | `api/tracker_exports.py` | The MLflow, W&B and Comet trackers a profile turned on, the export of a finished regression, segmentation, anomaly, detection or custom-task run from its `run.json` once its job ends (ADR-197), and the record a History retry sends (ADR-200). |
