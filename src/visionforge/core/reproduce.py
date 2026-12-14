@@ -202,7 +202,7 @@ ENVIRONMENT_KEYS = ("python", "torch", "torchvision", "visionforge")
 DATASET_FIELDS = ("base_dir", "data_yaml")
 _OUTPUT_DIRS = ("models_dir", "graphics_dir", "logs_dir", "reports_dir")
 _CONFIG_MEMBERS = ("config.json", "config.yaml", "config.yml")
-_CLASSIFICATION_TASKS = ("binary", "multiclass", "multilabel")
+_CLASSIFICATION_TASKS = ("binary", "multiclass")
 _MAX_RECORD_BYTES = 16 * 1024 * 1024
 _SUCCESS = "success"
 
