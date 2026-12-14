@@ -2,7 +2,7 @@
 # `data.base_dir` at your dataset (train/val/test class subdirs), then run:
 #   visionforge run configs/baseline.yaml
 
-schema_version: 2  # config schema version (for forward migration); see DECISIONS ADR-039
+schema_version: 3  # config schema version (for forward migration); see DECISIONS ADR-039, ADR-242
 name: resnet50_baseline
 task: binary  # binary | multiclass
 
