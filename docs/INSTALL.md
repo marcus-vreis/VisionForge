@@ -149,9 +149,11 @@ visionforge gui
 > desde a 2.3, e o VisionForge precisa dela. Para conferir: menu  → *Sobre este Mac* →
 > "Chip: Apple M…".
 >
-> **O treino roda na CPU.** O VisionForge usa GPU NVIDIA (CUDA); a GPU do Mac (MPS) ainda
-> não é usada. Os datasets de exemplo treinam em segundos assim mesmo; um dataset grande
-> vai demorar.
+> **A GPU do Mac (MPS) é experimental.** O VisionForge foi pensado para GPU NVIDIA (CUDA).
+> No Mac, o config aceita `device.kind: mps` e o `cuda` padrão cai para o MPS antes da CPU,
+> mas isso nunca foi validado num Mac de verdade (as máquinas do teste de instalação não têm
+> GPU). Para forçar a CPU, use `device.kind: cpu`. Os datasets de exemplo treinam em segundos
+> de qualquer jeito; um dataset grande pode demorar.
 
 ### 1. Python
 
