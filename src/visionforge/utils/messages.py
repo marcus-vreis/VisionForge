@@ -2926,6 +2926,11 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "O relatório de rótulos suspeitos de '{run_id}' está danificado; calcule de novo.",
         "en": "The suspicious-label report of '{run_id}' is damaged; compute it again.",
     },
+    # ── robustness suite of a run (gui/api/robustness_run.py, ADR-286) ──
+    "robustness.classification_only": {
+        "pt": "A suíte de robustez só existe para runs de classificação.",
+        "en": "The robustness suite exists for classification runs only.",
+    },
     "explorer.classes_classification_only": {
         "pt": "A comparação de classes é só para datasets de classificação.",
         "en": "Comparing classes is for classification datasets only.",

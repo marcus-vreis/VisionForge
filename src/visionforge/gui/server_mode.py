@@ -257,6 +257,9 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "POST /api/runs/{run_id}/mlflow/retry": "off",
     "POST /api/runs/{run_id}/resume": "owner",
     "POST /api/runs/{run_id}/reveal": "off",
+    # The run's own test split, like label_suspects; not in READY until a
+    # server review decides its quota and action-slot treatment (ADR-286).
+    "POST /api/runs/{run_id}/robustness": "owner",
     "POST /api/runs/{run_id}/test": "confined",
     "POST /api/sample-dataset": "confined",
     "GET /api/schema": "open",

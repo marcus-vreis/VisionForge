@@ -3595,6 +3595,32 @@
       "runs"
     ]
   },
+  "POST /api/runs/{run_id}/robustness": {
+    "operationId": "robustness_run_api_runs__run_id__robustness_post",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "header:X-VF-Profile:optional",
+      "path:run_id:required"
+    ],
+    "requestBody": {
+      "application/json": "RobustnessRequest"
+    },
+    "responses": {
+      "200": {
+        "application/json": "RobustnessResponse"
+      },
+      "400": {},
+      "404": {},
+      "409": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "500": {}
+    },
+    "tags": [
+      "runs"
+    ]
+  },
   "POST /api/runs/{run_id}/test": {
     "operationId": "test_run_on_dataset_api_runs__run_id__test_post",
     "parameters": [

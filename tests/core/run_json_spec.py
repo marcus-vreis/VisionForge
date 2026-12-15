@@ -120,7 +120,8 @@ FIELDS: dict[str, Field] = {
     "tests": _f(
         list,
         RUN_LABELS,
-        f"{_TASKS}; appended by `POST /api/runs/<id>/test`",
+        f"{_TASKS}; appended by `POST /api/runs/<id>/test` and "
+        "`POST /api/runs/<id>/robustness`",
         "v0.1.0",
         group=True,
     ),
