@@ -46,3 +46,10 @@ def test_example_config_is_valid(
     raw = _load_with_base_dir(filename, tmp_path)
     cfg = cls.model_validate(raw)
     assert cfg.model_dump()["task"] == task
+
+
+def test_baseline_example_declares_current_schema_version() -> None:
+    from visionforge.utils.config import CURRENT_SCHEMA_VERSION
+
+    raw = yaml.safe_load((_CONFIGS / "baseline.yaml").read_text(encoding="utf-8"))
+    assert raw["schema_version"] == CURRENT_SCHEMA_VERSION
