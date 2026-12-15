@@ -772,6 +772,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Run '{run}' não tem checkpoint registrado em artifacts.model.",
         "en": "Run '{run}' has no checkpoint recorded in artifacts.model.",
     },
+    "export.anomaly_unfitted": {
+        "pt": (
+            "O checkpoint PatchCore da run '{run}' tem o banco de memória vazio: "
+            "sem ele não há escore para exportar. Treine a run de novo."
+        ),
+        "en": (
+            "Run '{run}' has a PatchCore checkpoint with an empty memory bank: "
+            "without it there is no score to export. Train the run again."
+        ),
+    },
     # ── Grad-CAM (gui/api/torch_gradcam.py, core/gradcam.py) ─────────────────
     "gradcam.unsupported_task": {
         "pt": (

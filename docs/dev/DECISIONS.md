@@ -10512,3 +10512,24 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 - *Grow `model_card.py`.* Both are run exports, but the group report reads several records and the disk; a separate module keeps the card pure over one `run.json`. It reuses the card's `_card_status` and `_card_value`.
 - *Recompute the statistics from the seeds' records.* Two sources for one number could disagree with the job's report and the History; the group's `aggregates` are what was published.
 - *Cover every group kind now.* Each kind has its own statistics (paired tests per variant, the corrected K-fold interval); replicates are the case a single-model claim rests on.
+
+---
+
+## ADR-283 — Anomaly runs export to ONNX as an image-to-score graph
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-038 (anomaly as a standalone path), ADR-041 (ONNX export stays per task)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `POST /api/runs/{id}/export_onnx` (`evaluation_routes._execute_onnx_export`) sent detection, regression and segmentation to their own exporters and every other task to the classification branch. An anomaly run landed there, and `ExperimentConfig` rejected `task="anomaly"` with a validation error before anything was exported. The commit that added the regression and segmentation exporters left anomaly out because PatchCore scores with a memory bank and a nearest-neighbour search, and the run page hides the button for anomaly for the same reason. We measured it instead: with the legacy TorchScript exporter (`dynamo=False`, what `core.onnx_export` uses) a fitted resnet18 PatchCore exports with the bank stored as a graph constant. ONNX Runtime CPU matched PyTorch with max_abs_diff 0.0 on the all-zeros validation input and 1.34e-5 on a random batch of 3 (scores around 18), and the dynamic batch axis held.
+
+**Decision:** `export_anomaly_run` (`gui/api/torch_onnx_export.py`) exports both anomaly models through `core.onnx_export.export_to_onnx`, so they get the same ONNX Runtime CPU validation (atol 1e-3) and benchmark as regression and segmentation. The model is built from `AnomalyModelFactory` with `pretrained=False` and the run's checkpoint. The graph takes the preprocessed image batch `(B, 3, H, W)` at `config.data.image_size` and returns the per-image anomaly score `[B]`, computed by the `score_images` the trainer and batch prediction use: the mean squared reconstruction error for the autoencoder, the max nearest-neighbour patch distance for PatchCore. The decision threshold stays in the run's metrics and is not part of the file. A PatchCore checkpoint with an empty memory bank is refused with the catalog message `export.anomaly_unfitted` (`ValueError`, HTTP 400); without the check, `PatchCore.score` raises `RuntimeError` during tracing and the route answers 500.
+
+**Consequences:** the route exports anomaly runs like the other torch tasks: the file goes next to the checkpoint as `best_model.onnx` unless the request names another path, and `run.json` gets no `artifacts.onnx` (same as regression and segmentation). The run page still hides **Exportar ONNX** for anomaly (`RunDetailPanel.tsx`, `canExportOnnx`), so today the export is reached through the HTTP route; showing the button is a separate change. The file does not carry the autoencoder's reconstruction, so a pixel heatmap needs the PyTorch checkpoint. A PatchCore file grows with its memory bank (bank size × feature dimension floats), and a bank over the 2 GB protobuf limit is not covered. Parity was measured with resnet18 at 64 px only; a larger backbone relies on the export's own validation report, which says `passed: false` past the tolerance. `tests/gui/test_torch_onnx_export.py` pins the routing, the autoencoder and PatchCore parity on random batches, and the refusal of an empty bank.
+
+**Alternatives considered:**
+
+- *Refuse PatchCore and export only the autoencoder.* The measurement above shows PatchCore traces with parity; refusing it would leave one of the two anomaly models without a path for no measured reason.
+- *Export the autoencoder's reconstruction as well as the score.* Gives the pixel heatmap, but `export_to_onnx` and its validation handle one output, and PatchCore has no reconstruction; one contract for both models keeps the threshold in the run applicable to either file.
