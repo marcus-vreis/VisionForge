@@ -3661,6 +3661,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "gpu_ids não podem se repetir, recebido {ids}",
         "en": "gpu_ids must be unique, got {ids}",
     },
+    "config.classification_infer_unsupported": {
+        "pt": (
+            "classification.mode='infer' não é suportado. Para inferência em "
+            "imagens novas, use o bloco batch_prediction com um checkpoint."
+        ),
+        "en": (
+            "classification.mode='infer' is not supported. To run inference on "
+            "new images, use the batch_prediction block with a checkpoint."
+        ),
+    },
     "config.figure_formats_empty": {
         "pt": "figure_formats precisa de pelo menos um formato (png, pdf ou svg)",
         "en": "figure_formats needs at least one format (png, pdf or svg)",

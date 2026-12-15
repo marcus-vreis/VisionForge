@@ -10455,6 +10455,24 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 
 ---
 
+## ADR-279 — `classification.mode: infer` is rejected when the config loads
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-002 (config validated before GPU time)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `ClassificationConfig.mode` is `Literal["train", "evaluate", "infer"]`. A config with `infer` passed validation, and `ClassificationBlock.run()` then raised `NotImplementedError("Infer mode is not implemented.")`, a raw English string outside the message catalog, after the job had started. No YAML under `configs/`, no doc and nothing in the frontend uses `infer`.
+
+**Decision:** `ClassificationConfig` has a `field_validator` on `mode` that raises `config.classification_infer_unsupported` (PT and EN) for `infer`. The message names `classification.mode='infer'` and points to the `batch_prediction` block with a checkpoint. The `Literal` keeps `"infer"` on purpose: a narrower `Literal` would give Pydantic's generic literal error instead of this message. The unreachable `infer` branch in `ClassificationBlock.run()` and its line in the class docstring are removed. `ModelComparison` already refused a non-train mode with the same `classification.mode='infer'` wording; the schema now stops it first.
+
+**Consequences:** a config or a saved YAML with `classification.mode: infer` fails at load with an actionable message, before any GPU time. Single-image inference is still not implemented; `batch_prediction` is the supported path. If inference is added later, the validator goes away. `tests/blocks/test_classification.py::test_infer_mode_is_rejected_at_validation` pins the message in both languages.
+
+**Alternatives considered:**
+
+- *Drop `infer` from the `Literal`.* It would also clean the JSON schema the GUI reads, but the researcher would get the generic Pydantic error with no pointer to `batch_prediction`. Left in the backlog as a separate decision.
+- *Implement single-image inference.* New feature with its own contract; `batch_prediction` already covers new images.
 ## ADR-280 — The Dockerfile takes torch from the pyproject extra and pins its base images
 
 **Date:** 2026-12-14
