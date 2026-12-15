@@ -811,6 +811,18 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Inferência em lote não é suportada para runs de '{task}' ainda.",
         "en": "Batch inference is not supported for '{task}' runs yet.",
     },
+    "testrun.batch_mask_clash": {
+        "pt": (
+            "As imagens '{first}' e '{second}' gravariam a mesma máscara "
+            "'{mask}': a máscara leva o nome da imagem sem a extensão. "
+            "Renomeie uma delas."
+        ),
+        "en": (
+            "Images '{first}' and '{second}' would write the same mask "
+            "'{mask}': a mask takes its image's name without the extension. "
+            "Rename one of them."
+        ),
+    },
     # ── third-party exporters (ADR-244) ──────────────────────────────────────
     "exporters.load_failed": {
         "pt": "Exportador '{entry}' ignorado: falha ao carregar ({error}).",
