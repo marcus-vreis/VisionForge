@@ -19,6 +19,10 @@ import torch
 from loguru import logger
 from torch import nn
 
+from visionforge.utils.messages import tr
+
+DEFAULT_PROVIDER = "CPUExecutionProvider"
+
 
 def export_to_onnx(
     model: nn.Module,
@@ -31,8 +35,18 @@ def export_to_onnx(
     benchmark: bool = True,
     benchmark_runs: int = 50,
     tolerance: float = 1e-3,
+    benchmark_provider: str = DEFAULT_PROVIDER,
 ) -> dict[str, Any]:
-    """Trace ``model`` to ONNX and return file size + optional validation/benchmark."""
+    """Trace ``model`` to ONNX and return file size + optional validation/benchmark.
+
+    Validation always runs on CPU; ``benchmark_provider`` only selects the
+    onnxruntime provider the latency benchmark asks for.
+
+    Raises:
+        ValueError: if ``benchmark_provider`` is not available on this machine.
+    """
+    if benchmark:
+        _require_provider(benchmark_provider)
     model.eval()
     output_onnx = Path(output_onnx)
     output_onnx.parent.mkdir(parents=True, exist_ok=True)
@@ -42,7 +56,7 @@ def export_to_onnx(
 
     validation = _validate(model, dummy, output_onnx, tolerance) if validate else None
     bench = (
-        _benchmark(model, image_size, output_onnx, benchmark_runs)
+        _benchmark(model, image_size, output_onnx, benchmark_runs, benchmark_provider)
         if benchmark
         else None
     )
@@ -54,6 +68,19 @@ def export_to_onnx(
         "validation": validation,
         "benchmark": bench,
     }
+
+
+def _require_provider(provider: str) -> None:
+    """Refuse a provider this machine's onnxruntime build does not offer."""
+    available = ort.get_available_providers()
+    if provider not in available:
+        raise ValueError(
+            tr(
+                "export.provider_unavailable",
+                provider=provider,
+                available=", ".join(available),
+            )
+        )
 
 
 def _export(
@@ -106,11 +133,15 @@ def _validate(
 
 
 def _benchmark(
-    model: nn.Module, image_size: int, output_onnx: Path, benchmark_runs: int
+    model: nn.Module,
+    image_size: int,
+    output_onnx: Path,
+    benchmark_runs: int,
+    provider: str = DEFAULT_PROVIDER,
 ) -> dict[str, Any]:
     """Benchmark onnxruntime vs PyTorch latency on the same dummy input."""
     dummy_np = np.zeros((1, 3, image_size, image_size), dtype=np.float32)
-    session = ort.InferenceSession(str(output_onnx), providers=["CPUExecutionProvider"])
+    session = ort.InferenceSession(str(output_onnx), providers=[provider])
     input_name = session.get_inputs()[0].name
 
     warmup = 3
@@ -132,6 +163,9 @@ def _benchmark(
         "torch_mean_ms": torch_mean_ms,
         "speedup": (torch_mean_ms / onnx_mean) if onnx_mean > 0 else 0.0,
         "runs": benchmark_runs,
+        # What was asked vs. what the session ended up with (ORT can fall back).
+        "provider_requested": provider,
+        "providers_used": list(session.get_providers()),
     }
     (output_onnx.parent / "onnx_benchmark.json").write_text(
         json.dumps(result, indent=2), encoding="utf-8"

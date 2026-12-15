@@ -569,6 +569,7 @@ class ExportOnnxRequest(BaseModel):
     run_validate: bool = Field(default=True, alias="validate")
     benchmark: bool = True
     benchmark_runs: int = 50
+    benchmark_provider: str = "CPUExecutionProvider"
 
 
 class ExportOnnxResponse(BaseModel):

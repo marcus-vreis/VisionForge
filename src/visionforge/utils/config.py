@@ -498,6 +498,7 @@ class ExportONNXConfig(BaseModel):
     validation_tolerance: float = Field(default=1e-4, gt=0.0)
     benchmark: bool = True
     benchmark_runs: int = Field(default=50, ge=5)
+    benchmark_provider: str = "CPUExecutionProvider"
 
     @field_validator("checkpoint_path")
     @classmethod

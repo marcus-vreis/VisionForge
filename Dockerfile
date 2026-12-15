@@ -31,7 +31,9 @@ ARG BASE_IMAGE=nvidia/cuda:12.8.1-runtime-ubuntu22.04
 # ── stage 1: build the SPA ────────────────────────────────────────────────────
 # Node exists only here. The runtime stage copies the built assets, so the
 # final image has no JavaScript toolchain in it.
-FROM node:20-slim AS web
+# Tag pinned to the Node major the CI builds the SPA with (ci.yml, node-version
+# 24); bump on purpose.
+FROM node:24.24.0-slim AS web
 
 WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
@@ -77,7 +79,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # uv brings its own Python 3.13 — no distro PPA needed. The image uses the
 # newest version the package supports; the floor in pyproject.toml is 3.12.
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /usr/local/bin/uv
+# uv pinned so a rebuild does not silently change the resolver; bump on purpose.
+COPY --from=ghcr.io/astral-sh/uv:0.13.15 /uv /usr/local/bin/uv
 RUN uv python install 3.13
 
 WORKDIR /app
@@ -86,6 +89,8 @@ WORKDIR /app
 # dependency set, and torch is a ~2 GB download nobody wants to repeat.
 COPY pyproject.toml README.md LICENSE ./
 COPY src/visionforge/__init__.py ./src/visionforge/__init__.py
+# torch/torchvision come from the pyproject extra named like CUDA_TAG (cpu,
+# cu126, cu128, cu130), so the floors live only in pyproject.toml (ADR-005).
 # torch comes from the PyTorch index, its dependencies may not: torch >= 2.11
 # needs setuptools >= 84.1 on Python 3.12+, and that index mirrors setuptools
 # only up to 78.1.0. With it as the only index (`--index-url`) nothing resolves.
@@ -94,7 +99,7 @@ COPY src/visionforge/__init__.py ./src/visionforge/__init__.py
 # do not fit, so torch stays the +cpu/+cuXXX build and setuptools comes from PyPI.
 RUN uv venv --python 3.13 /opt/venv \
     && VIRTUAL_ENV=/opt/venv uv pip install --no-cache \
-        "torch>=2.3" "torchvision>=0.18" \
+        ".[${CUDA_TAG}]" \
         --extra-index-url "https://download.pytorch.org/whl/${CUDA_TAG}" \
         --index-strategy unsafe-first-match
 
@@ -106,7 +111,10 @@ COPY --from=web /src/visionforge/gui/static ./src/visionforge/gui/static
 # opentelemetry-api 1.46.0 takes get_logger's arguments by keyword only, and
 # fastapi 0.165.1 passes them by position: every request answers 500. Lift the
 # cap once a fastapi release calls it the new way (uv.lock has 1.45.2).
-RUN uv pip install --no-cache ".[${EXTRAS}]" "opentelemetry-api<1.46"
+# --reinstall-package: the dependency layer installed a stub visionforge (only
+# __init__.py) at the same version; force uv to replace it with the real tree.
+RUN uv pip install --no-cache --reinstall-package visionforge \
+        ".[${EXTRAS}]" "opentelemetry-api<1.46"
 
 # Runs land in a mounted volume, so the container writes nothing that matters
 # to its own filesystem — and not as root, so files created in the mount stay
