@@ -10473,3 +10473,152 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 
 - *Drop `infer` from the `Literal`.* It would also clean the JSON schema the GUI reads, but the researcher would get the generic Pydantic error with no pointer to `batch_prediction`. Left in the backlog as a separate decision.
 - *Implement single-image inference.* New feature with its own contract; `batch_prediction` already covers new images.
+## ADR-280 — The Dockerfile takes torch from the pyproject extra and pins its base images
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-005 (PyTorch is user-managed, chosen by extra)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the dependency layer of the `Dockerfile` installed `"torch>=2.3" "torchvision>=0.18"`, floors far below the ones in `pyproject.toml` (the `cu128` extra needs `torch>=2.10`, the others `>=2.13`), so the image could resolve a torch the package does not support. It also used the unpinned `node:20-slim` and `ghcr.io/astral-sh/uv:latest`, so a rebuild could change the toolchain with no diff in the repository; the CI builds the SPA with Node 24. The final install runs over a stub `visionforge` (only `__init__.py`) that the dependency layer put in the venv at the same version, and uv may keep an installed local-directory package whose version did not change.
+
+**Decision:**
+
+1. The dependency layer installs `.[${CUDA_TAG}]`. `CUDA_TAG` names a pyproject extra (`cpu`, `cu126`, `cu128`, `cu130`), so the torch floors live only in `pyproject.toml`. The PyTorch index stays an `--extra-index-url` with `unsafe-first-match`, as before.
+2. The final install adds `--reinstall-package visionforge`, so the stub is replaced by the real tree.
+3. The uv image is pinned to `0.13.15` and the Node image to `node:24.24.0-slim`, the major the CI uses (`node-version: "24"` in `ci.yml`). The tags exist on their registries as of this ADR for Node (Docker Hub); the uv tag was not checked against ghcr.io.
+4. `tests/test_dockerfile_pins.py` pins this statically: no repeated torch floors, the default `CUDA_TAG` of the Dockerfile and the ones in `docker-compose.yml` are pyproject extras, the uv and Node images carry explicit versions, the Node major is one the CI uses, and the final install has the reinstall flag.
+
+**Consequences:** a rebuild no longer changes the resolver or the toolchain silently; bumping uv or Node is a visible diff. Torch floors change in one place. The image was not built when this was written, so that `tool.uv.sources` is honored for `.[${CUDA_TAG}]` inside the build, and the effect of `--reinstall-package`, are unconfirmed until someone runs `docker build`. The pins age: they need a periodic bump.
+
+**Alternatives considered:**
+
+- *Keep the floors in the Dockerfile and align them with `pyproject.toml`.* Two copies drift again, which is how this started.
+- *Keep `uv:latest` and `node:20-slim`.* Reproducibility lost; Node 20 reached end of life on 2026-04-30.
+- *Pin Node to the `engines` major of `frontend/package.json`.* The CI builds the SPA with 24, and the image should build it the way the CI does.
+
+---
+
+## ADR-281 — A replicate group has an evidence report, served like the run card
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-056 (replicates), ADR-061 (significance, dataset fingerprint), ADR-113 (group `run.json`), ADR-221 (how a run leaves the server)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the model card (`GET /api/runs/{run_id}/export_md`) describes one training. A paper's claim rests on a replicate group, whose `run.json` already holds per metric the mean, the t and bootstrap intervals and the std copied from `aggregate_replicates`, the seeds asked for and finished, and each seed's run folder. What a reviewer asks next was spread over several files or shown nowhere: how many seeds stand behind the number, the smallest p a paired test can reach with that many seeds (`min_achievable_p`), whether every seed saw the same data (`dataset_fingerprint`), whether they ran in the same environment, and what the interval does not cover.
+
+**Decision:** `gui/api/group_evidence.py` renders a Markdown evidence report for a group of kind `replicates`. `render_group_evidence_markdown` is pure over the group record and its seeds' records and computes no statistic of its own:
+
+- Metrics: mean, t interval, bootstrap interval and std come from the group's `aggregates`, headline metric first. `mean ± half-width` is shown only when the t interval was not clipped to the metric's domain; a clipped one shows the mean alone and the interval marked †. Seeds left out for a non-finite value (`n_non_finite`) are counted in a note.
+- Seeds: those asked for, those finished (n), and each unfinished one with its status.
+- p floor: `min_achievable_p("wilcoxon", n)` with n = `len(seeds_finished)`, plus a warning when the floor is above 0.05. The text adds that the paired t test has no such floor but is chosen only with enough pairs whose differences pass Shapiro-Wilk, so it does not promise which test a comparison would use.
+- Dataset: each finished seed's fingerprint, compared with `same_dataset` against the first seed that has a digest. Three outcomes: same; differs, naming the seeds (stated even when other seeds are unreadable); or not checkable, with the reason (record unreadable, no fingerprint, different method or encoding version).
+- Environment: each finished seed's `environment` and `device_used` side by side, naming the keys that differ. When no seed record can be read, the environment the group copied from one child is shown and labelled as such.
+- Limits: what the numbers do not cover, plus this group's own (fewer than 2 seeds, unfinished seeds, a stopped job, a `manifest` fingerprint).
+
+`read_group_children` is the only function that reads the disk. It loads each child's `run.json` only from inside the profile's models folder; under a named profile it does not follow a link out of it (ADR-114). A seed outside that folder or with an unreadable record maps to `None`, and the report is still built.
+
+The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `routes.py` sits at 603 of its 605-line cap. Like the card it returns a Markdown attachment in the language of `X-VF-Lang`, English when absent. It answers 404 for an unknown run and 400 for a run that is not a replicate group. In server mode its class is `owner` and it is in `READY`.
+
+**Consequences:** a replicate group exports as one document that states its evidence and its limits from the numbers already on disk. Replicated comparisons, K-folds and sweeps get 400 for now. The GUI has no button for it yet; the endpoint is reachable by script or browser. The texts live in `messages.py` under `evidence.*`, in pt and en. `tests/gui/test_group_evidence.py` pins the behaviour with real `run.json` files written in `tmp_path`, and the OpenAPI contract fixture gains the route.
+
+**Alternatives considered:**
+
+- *Grow `model_card.py`.* Both are run exports, but the group report reads several records and the disk; a separate module keeps the card pure over one `run.json`. It reuses the card's `_card_status` and `_card_value`.
+- *Recompute the statistics from the seeds' records.* Two sources for one number could disagree with the job's report and the History; the group's `aggregates` are what was published.
+- *Cover every group kind now.* Each kind has its own statistics (paired tests per variant, the corrected K-fold interval); replicates are the case a single-model claim rests on.
+
+---
+
+## ADR-283 — Anomaly runs export to ONNX as an image-to-score graph
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-038 (anomaly as a standalone path), ADR-041 (ONNX export stays per task)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `POST /api/runs/{id}/export_onnx` (`evaluation_routes._execute_onnx_export`) sent detection, regression and segmentation to their own exporters and every other task to the classification branch. An anomaly run landed there, and `ExperimentConfig` rejected `task="anomaly"` with a validation error before anything was exported. The commit that added the regression and segmentation exporters left anomaly out because PatchCore scores with a memory bank and a nearest-neighbour search, and the run page hides the button for anomaly for the same reason. We measured it instead: with the legacy TorchScript exporter (`dynamo=False`, what `core.onnx_export` uses) a fitted resnet18 PatchCore exports with the bank stored as a graph constant. ONNX Runtime CPU matched PyTorch with max_abs_diff 0.0 on the all-zeros validation input and 1.34e-5 on a random batch of 3 (scores around 18), and the dynamic batch axis held.
+
+**Decision:** `export_anomaly_run` (`gui/api/torch_onnx_export.py`) exports both anomaly models through `core.onnx_export.export_to_onnx`, so they get the same ONNX Runtime CPU validation (atol 1e-3) and benchmark as regression and segmentation. The model is built from `AnomalyModelFactory` with `pretrained=False` and the run's checkpoint. The graph takes the preprocessed image batch `(B, 3, H, W)` at `config.data.image_size` and returns the per-image anomaly score `[B]`, computed by the `score_images` the trainer and batch prediction use: the mean squared reconstruction error for the autoencoder, the max nearest-neighbour patch distance for PatchCore. The decision threshold stays in the run's metrics and is not part of the file. A PatchCore checkpoint with an empty memory bank is refused with the catalog message `export.anomaly_unfitted` (`ValueError`, HTTP 400); without the check, `PatchCore.score` raises `RuntimeError` during tracing and the route answers 500.
+
+**Consequences:** the route exports anomaly runs like the other torch tasks: the file goes next to the checkpoint as `best_model.onnx` unless the request names another path, and `run.json` gets no `artifacts.onnx` (same as regression and segmentation). The run page still hides **Exportar ONNX** for anomaly (`RunDetailPanel.tsx`, `canExportOnnx`), so today the export is reached through the HTTP route; showing the button is a separate change. The file does not carry the autoencoder's reconstruction, so a pixel heatmap needs the PyTorch checkpoint. A PatchCore file grows with its memory bank (bank size × feature dimension floats), and a bank over the 2 GB protobuf limit is not covered. Parity was measured with resnet18 at 64 px only; a larger backbone relies on the export's own validation report, which says `passed: false` past the tolerance. `tests/gui/test_torch_onnx_export.py` pins the routing, the autoencoder and PatchCore parity on random batches, and the refusal of an empty bank.
+
+**Alternatives considered:**
+
+- *Refuse PatchCore and export only the autoencoder.* The measurement above shows PatchCore traces with parity; refusing it would leave one of the two anomaly models without a path for no measured reason.
+- *Export the autoencoder's reconstruction as well as the score.* Gives the pixel heatmap, but `export_to_onnx` and its validation handle one output, and PatchCore has no reconstruction; one contract for both models keeps the threshold in the run applicable to either file.
+
+---
+
+## ADR-284 — The ONNX benchmark can ask for an onnxruntime provider and records the one the session used
+
+**Date:** 2026-12-14
+**Status:** Accepted
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `export_to_onnx` built both its parity-validation session and its latency-benchmark session pinned to `CPUExecutionProvider`, so the exported model's speed could not be measured on the accelerator the user would deploy on, and the report said nothing about which provider ran.
+
+**Decision:** `export_to_onnx` takes `benchmark_provider` (default `CPUExecutionProvider`), exposed as `ExportONNXConfig.benchmark_provider` and `ExportOnnxRequest.benchmark_provider`. The classification block (`ExportONNXBlock`), the classification export route (`_execute_onnx_export`) and the regression/segmentation route (`gui/api/torch_onnx_export.py`) forward it. Only the benchmark uses it; the parity validation stays on `CPUExecutionProvider` so its tolerance does not depend on the machine's accelerator. When `benchmark` is on, a provider missing from `onnxruntime.get_available_providers()` is refused with a `ValueError` (catalog key `export.provider_unavailable`, pt and en) before the model is exported, so no `.onnx` is written; with `benchmark` off the value is ignored. The benchmark result, in the returned report and in `onnx_benchmark.json`, gains `provider_requested` (what was asked) and `providers_used` (`session.get_providers()`, what the session really has). They can differ because onnxruntime appends CPU as a fallback: requesting `AzureExecutionProvider` yields `["AzureExecutionProvider", "CPUExecutionProvider"]`, and a CUDA request that falls back would show it. The choice is limited to the installed onnxruntime build; nothing installs `onnxruntime-gpu`.
+
+**Consequences:** old `onnx_benchmark.json` files lack the two keys; readers must treat them as optional. The latency of a non-CPU provider depends on drivers and libraries that the tests cannot assume. `tests/core/test_onnx_export_providers.py`, `tests/blocks/test_export_onnx.py`, `tests/gui/test_torch_onnx_export.py` and `tests/gui/test_device_and_run_detail.py` pin the default, the refusal, the forwarding through the block and the routes, and that `providers_used` comes from the session (using `AzureExecutionProvider`, which differs from the request without a GPU). CUDA and TensorRT are not exercised by any test. The GUI has no provider selector yet.
+
+**Alternatives considered:**
+
+- *Also run the parity validation on the chosen provider.* Mixes a numeric check with a hardware choice; a separate decision.
+- *Silently fall back to CPU when the provider is missing.* The latency would be reported under the wrong provider, which is what `providers_used` exists to prevent.
+- *Record only the requested provider.* Hides onnxruntime's own fallback.
+
+---
+
+## ADR-285 — Segmentation annotations convert to id masks by writing a new dataset
+
+**Date:** 2026-12-14
+**Status:** Accepted — core only; no API or page yet
+**Extends:** ADR-169 (COCO import), ADR-037 (segmentation), ADR-234 (mask analysis), ADR-166 to 168 (derived datasets), ADR-129 (fingerprint)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the segmentation trainer reads a mask as one class id per pixel (mode `L` or `P`). Two common exports of annotation tools did not reach it. An RGB/RGBA mask was refused with "RGB/palette-color masks need a colour→id map, which is not implemented". The COCO import kept only boxes, so COCO polygons could not become masks. Both are conversions into the layout the trainer already reads. As with the other derived datasets, the source must not change, because its fingerprint is what old `run.json` files remember.
+
+**Decision:**
+
+- **Never in place.** `core/dataset_rgb_masks.py` and `core/dataset_coco_masks.py` write a hidden sibling folder `.<name>.tmp-<id>` and publish it with one rename (`dataset_derived.prepare_destination`, `publish`, `link_or_copy`). The source fingerprint is checked again before writing (`ensure_unchanged` for RGB, `check_import_unchanged` of ADR-169 for COCO). Images are hardlinked, or copied when linking fails. `visionforge_dataset.json` carries `task: "segmentation"` and `kind: "rgb_mask_import"` or `"coco_mask_import"`.
+- **RGB masks need an explicit map.** `analyze_rgb_masks` pairs images and masks the way the mask analysis does (`mask_stats.list_pairs`; default splits `train`/`val`/`test` with `images`/`masks`, both configurable) and counts the pixels of each color in the RGB/RGBA masks. `build_rgb_mask_import(analysis, color_map, dest_name)`:
+  - refuses without a map (`rgbmask.no_color_map`) and with a map that lacks a color the masks use (`rgbmask.unmapped_colors`). Both messages give the number of colors and list up to 20 as `#rrggbb (N px)`, most pixels first. No color is replaced by the nearest one;
+  - map format: `{"#rrggbb" or "r,g,b": id}` as a dict or a JSON file (`load_color_map`). Ids go from 0 to 255, two colors may share an id, and a color given twice is refused;
+  - RGBA is matched on RGB: alpha is dropped;
+  - the result keeps the source's split folders and `images`/`masks` subfolder names. An RGB mask is written as an 8-bit `L` PNG named by its stem; a mask already in ids is linked unchanged. With no RGB mask at all the build is refused (`rgbmask.nothing_to_convert`);
+  - images without a mask, masks without an image and unreadable masks are left out and counted by reason (`no_mask`, `no_image`, `unreadable_mask`).
+- **COCO polygons become id masks.** `analyze_coco_import(root, masks=True)` keeps each annotation's polygons instead of converting boxes. Splits, images folder and category numbering are the ADR-169 ones, and `plan_import` is reused. `build_coco_mask_import(analysis, plan, dest_name, ignore_index=255)` writes `<split>/images` and `<split>/masks` (8-bit `L` PNGs, paired by stem):
+  - ids: background is 0, and a category with YOLO id `k` gets mask id `k + 1`. `classes.txt` lists `background` and then the category names, one per id;
+  - a pixel belongs to a polygon when its centre `(x+0.5, y+0.5)` is inside by the even-odd rule. A centre on a left or top edge is in, on a right or bottom edge is out, so a polygon with integer corners covers exactly its area. The polygons of one annotation are united;
+  - a pixel claimed by two different categories becomes `ignore_index`; the same category twice keeps its id. The result does not depend on annotation order. Images and pixels with overlaps are counted in the registry;
+  - an `iscrowd` polygon becomes `ignore_index` over any category;
+  - RLE is not decoded. An image with an RLE annotation, an annotation without a polygon, or a malformed polygon (fewer than 3 points, odd length, non-numeric or non-finite value) is left out and reported (`rle_segmentation`, `no_polygon`, `bad_polygon`), because drawing the other annotations would teach background where the missing object is. An annotation with an unknown category is skipped as in ADR-169 and the image stays;
+  - the build is refused when no image kept has a polygon (`coco.no_polygons`), and when `ignore_index` is not between `num_classes` (categories plus background) and 255 (`coco.bad_ignore_index`);
+  - each analysis goes only to its own build: a box analysis passed to the mask build, or a mask analysis passed to the YOLO build, raises `ValueError`.
+- **Trainer message.** The reader still refuses RGB masks, but its error now names `visionforge.core.dataset_rgb_masks` instead of saying the map is not implemented.
+
+**Consequences:**
+
+- The trainer, `mask_stats` and the COCO→YOLO import keep the behaviour they had.
+- Refusal codes are in `utils/messages.py` (`coco.no_polygons`, `coco.bad_ignore_index`, 12 `rgbmask.*`); the API layer will translate them with `tr`, as for `coco.*`.
+- A mask analysis keeps every polygon of the folder in memory.
+- Images with crowd RLE (common in COCO 2017) are left out until RLE is decoded.
+- With more than 254 categories the COCO mask build is always refused, since the ids and `ignore_index` must fit in 8 bits; the message does not yet say so.
+- The area of an annotation with an unknown category is drawn as background.
+- `tests/core/test_dataset_rgb_masks.py` and `tests/core/test_dataset_coco_masks.py` pin the rules on hand-counted pixels and read the result with `SegmentationDataset`.
+
+**Alternatives considered:**
+
+- *Color → id in the data module (a config field).* That converts again on every epoch and in every worker, and the mask analysis could not show the result. A conversion is written once and can be checked.
+- *Nearest color for an unmapped one.* Antialiased edges would silently become some class; listing them lets the author decide.
+- *Later annotation wins on overlap.* That makes the result depend on file order. torchvision's segmentation reference also marks overlapping pixels 255.
+- *`pycocotools`.* A new dependency to read plain JSON polygons.
+- *Pillow `ImageDraw.polygon`.* Its rule for edges and fractional vertices is a library detail that the pixel tests would pin.
+- *Skipping an RLE annotation and keeping the image.* The image would be half-converted.

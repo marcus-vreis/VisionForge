@@ -37,7 +37,10 @@ imagem abrem com um clique.
 
 **Exportar ONNX** converte o checkpoint, compara a saída numérica com a do
 PyTorch e mede a latência de inferência. O arquivo fica ao lado do
-checkpoint, como `best_model.onnx`.
+checkpoint, como `best_model.onnx`. Na anomalia, autoencoder e PatchCore, o
+ONNX recebe a imagem já pré-processada e devolve o score de anomalia de cada
+imagem; o limiar que separa normal de anômalo fica nas métricas da execução,
+não no arquivo.
 
 **Inferência em lote** roda o checkpoint sobre uma pasta de imagens e grava
 um CSV com uma linha por imagem: classe e probabilidades na classificação,
