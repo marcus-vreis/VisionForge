@@ -207,18 +207,18 @@ documents the `cu126` and `cpu` examples. Compose pins only `cu128` and `cpu`.
 Inference: a `cu130` build needs a matching `nvidia/cuda:13.0.x-runtime` base;
 no file in the repo builds it, and it was not tested.
 
-**How torch is chosen.** Not through the `pyproject.toml` extras. The image
-creates `/opt/venv` (Python 3.13 via `uv python install 3.13`; the floor in
-`pyproject.toml` is `>=3.12`) and installs `torch>=2.3` and `torchvision>=0.18`
+**How torch is chosen.** Through the `pyproject.toml` extra that `CUDA_TAG`
+names. The image creates `/opt/venv` (Python 3.13 via `uv python install 3.13`;
+the floor in `pyproject.toml` is `>=3.12`) and installs `.[${CUDA_TAG}]`
 with `--extra-index-url .../whl/${CUDA_TAG}` and
 `--index-strategy unsafe-first-match`, so torch stays the `+cpu`/`+cuXXX` build
 and a package whose needed version is absent from that index (setuptools) falls through to PyPI.
-The package is then installed with `.[${EXTRAS}]` plus `opentelemetry-api<1.46`.
-The `cpu`/`cuXXX` extras are not used in the image. Core `dependencies` do not
-include torch (ADR-005).
-Note: the floors `torch>=2.3`/`torchvision>=0.18` are looser than the extras
-(`>=2.13`/`>=0.28`, and `>=2.10`/`>=0.25` for `cu128`); the Dockerfile pins are
-being handled in another branch (`fix/dockerfile-pins`) and are out of scope here.
+The torch/torchvision floors live only in the extras (`>=2.13`/`>=0.28`, and
+`>=2.10`/`>=0.25` for `cu128`). The package is then installed with
+`--reinstall-package visionforge ".[${EXTRAS}]"` plus `opentelemetry-api<1.46`,
+replacing the stub `visionforge` of the dependency layer. Core `dependencies`
+do not include torch (ADR-005). The uv (`0.13.15`) and Node (`24.24.0-slim`,
+the CI's major) images are pinned (ADR-280).
 
 **Services** [`docker-compose.yml`]
 - `visionforge` (default): `CUDA_TAG: cu128`, `BASE_IMAGE:
