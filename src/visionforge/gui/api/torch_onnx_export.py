@@ -56,6 +56,7 @@ def _build_response(
         validate=req.run_validate,
         benchmark=req.benchmark,
         benchmark_runs=req.benchmark_runs,
+        benchmark_provider=req.benchmark_provider,
     )
     return ExportOnnxResponse(
         output_onnx=output_onnx,

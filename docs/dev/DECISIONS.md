@@ -10533,3 +10533,24 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 
 - *Refuse PatchCore and export only the autoencoder.* The measurement above shows PatchCore traces with parity; refusing it would leave one of the two anomaly models without a path for no measured reason.
 - *Export the autoencoder's reconstruction as well as the score.* Gives the pixel heatmap, but `export_to_onnx` and its validation handle one output, and PatchCore has no reconstruction; one contract for both models keeps the threshold in the run applicable to either file.
+
+---
+
+## ADR-284 — The ONNX benchmark can ask for an onnxruntime provider and records the one the session used
+
+**Date:** 2026-12-14
+**Status:** Accepted
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `export_to_onnx` built both its parity-validation session and its latency-benchmark session pinned to `CPUExecutionProvider`, so the exported model's speed could not be measured on the accelerator the user would deploy on, and the report said nothing about which provider ran.
+
+**Decision:** `export_to_onnx` takes `benchmark_provider` (default `CPUExecutionProvider`), exposed as `ExportONNXConfig.benchmark_provider` and `ExportOnnxRequest.benchmark_provider`. The classification block (`ExportONNXBlock`), the classification export route (`_execute_onnx_export`) and the regression/segmentation route (`gui/api/torch_onnx_export.py`) forward it. Only the benchmark uses it; the parity validation stays on `CPUExecutionProvider` so its tolerance does not depend on the machine's accelerator. When `benchmark` is on, a provider missing from `onnxruntime.get_available_providers()` is refused with a `ValueError` (catalog key `export.provider_unavailable`, pt and en) before the model is exported, so no `.onnx` is written; with `benchmark` off the value is ignored. The benchmark result, in the returned report and in `onnx_benchmark.json`, gains `provider_requested` (what was asked) and `providers_used` (`session.get_providers()`, what the session really has). They can differ because onnxruntime appends CPU as a fallback: requesting `AzureExecutionProvider` yields `["AzureExecutionProvider", "CPUExecutionProvider"]`, and a CUDA request that falls back would show it. The choice is limited to the installed onnxruntime build; nothing installs `onnxruntime-gpu`.
+
+**Consequences:** old `onnx_benchmark.json` files lack the two keys; readers must treat them as optional. The latency of a non-CPU provider depends on drivers and libraries that the tests cannot assume. `tests/core/test_onnx_export_providers.py`, `tests/blocks/test_export_onnx.py`, `tests/gui/test_torch_onnx_export.py` and `tests/gui/test_device_and_run_detail.py` pin the default, the refusal, the forwarding through the block and the routes, and that `providers_used` comes from the session (using `AzureExecutionProvider`, which differs from the request without a GPU). CUDA and TensorRT are not exercised by any test. The GUI has no provider selector yet.
+
+**Alternatives considered:**
+
+- *Also run the parity validation on the chosen provider.* Mixes a numeric check with a hardware choice; a separate decision.
+- *Silently fall back to CPU when the provider is missing.* The latency would be reported under the wrong provider, which is what `providers_used` exists to prevent.
+- *Record only the requested provider.* Hides onnxruntime's own fallback.

@@ -772,6 +772,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Run '{run}' não tem checkpoint registrado em artifacts.model.",
         "en": "Run '{run}' has no checkpoint recorded in artifacts.model.",
     },
+    "export.provider_unavailable": {
+        "pt": (
+            "O provider '{provider}' não está disponível nesta máquina "
+            "(disponíveis: {available})."
+        ),
+        "en": (
+            "Provider '{provider}' is not available on this machine "
+            "(available: {available})."
+        ),
+    },
     "export.anomaly_unfitted": {
         "pt": (
             "O checkpoint PatchCore da run '{run}' tem o banco de memória vazio: "

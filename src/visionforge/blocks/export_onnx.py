@@ -53,6 +53,7 @@ class ExportONNXBlock(ExperimentBlock):
             benchmark=cfg.benchmark,
             benchmark_runs=cfg.benchmark_runs,
             tolerance=cfg.validation_tolerance,
+            benchmark_provider=cfg.benchmark_provider,
         )
 
     def report(self) -> dict[str, Any]:
