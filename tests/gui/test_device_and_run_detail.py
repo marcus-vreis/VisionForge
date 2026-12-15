@@ -462,6 +462,7 @@ class TestExportRunToOnnx:
             captured["opset"] = config.export_onnx.opset_version  # type: ignore[attr-defined]
             captured["validate"] = config.export_onnx.run_validate  # type: ignore[attr-defined]
             captured["checkpoint"] = str(config.export_onnx.checkpoint_path)  # type: ignore[attr-defined]
+            captured["provider"] = config.export_onnx.benchmark_provider  # type: ignore[attr-defined]
             # Pretend the export wrote a 100-byte file at the configured path.
             cfg = config.export_onnx  # type: ignore[attr-defined]
             cfg.output_onnx.parent.mkdir(parents=True, exist_ok=True)
@@ -495,6 +496,7 @@ class TestExportRunToOnnx:
                         "validate": True,
                         "benchmark": True,
                         "benchmark_runs": 50,
+                        "benchmark_provider": "AzureExecutionProvider",
                     },
                 )
             assert resp.status_code == 200, resp.text
@@ -506,6 +508,7 @@ class TestExportRunToOnnx:
             assert captured.get("opset") == 18
             assert captured.get("validate") is True
             assert captured.get("checkpoint") == str(checkpoint)
+            assert captured.get("provider") == "AzureExecutionProvider"
         finally:
             ExportONNXBlock.setup = original_setup  # type: ignore[method-assign]
             ExportONNXBlock.run = original_run  # type: ignore[method-assign]

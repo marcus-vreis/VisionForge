@@ -484,13 +484,15 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
     """
     from visionforge.blocks.export_onnx import ExportONNXBlock
     from visionforge.gui.api.torch_onnx_export import (
+        export_anomaly_run,
         export_regression_run,
         export_segmentation_run,
     )
 
     data = load_run_record(run_dir / RUN_FILENAME)
-    # Detection exports via Ultralytics; regression/segmentation via the shared
-    # core helper (their own factory builds the model); classification below.
+    # Detection exports via Ultralytics; regression/segmentation/anomaly via the
+    # shared core helper (their own factory builds the model); classification
+    # below.
     task = data.get("config", {}).get("task")
     if task == "detection":
         return export_detection_run(run_dir, req, data)
@@ -498,6 +500,8 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
         return export_regression_run(run_dir, req, data)
     if task == "segmentation":
         return export_segmentation_run(run_dir, req, data)
+    if task == "anomaly":
+        return export_anomaly_run(run_dir, req, data)
     base_config_dict: dict[str, Any] = data["config"]
 
     checkpoint_path = data.get("artifacts", {}).get("model")
@@ -519,6 +523,7 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
             "validate": req.run_validate,
             "benchmark": req.benchmark,
             "benchmark_runs": req.benchmark_runs,
+            "benchmark_provider": req.benchmark_provider,
         },
     }
     config = ExperimentConfig.model_validate(export_config_dict)

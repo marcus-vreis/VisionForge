@@ -14,8 +14,10 @@ Three steps:
   name, or chosen by the user, or skipped) and numbers the classes.
 * :func:`build_coco_import` writes the result.
 
-Only the boxes are imported. COCO segmentation polygons are ignored, and the preview
-says so.
+The YOLO import keeps only the boxes; COCO segmentation polygons are ignored, and the
+preview says so. ``analyze_coco_import(root, masks=True)`` keeps each annotation's
+polygons instead, for the segmentation import of
+:mod:`visionforge.core.dataset_coco_masks` (ADR-285).
 """
 
 from __future__ import annotations
@@ -71,6 +73,10 @@ DEGENERATE_BOX = "degenerate_box"
 UNKNOWN_IMAGE_ID = "unknown_image_id"
 UNKNOWN_CATEGORY = "unknown_category"
 BAD_CATEGORY = "bad_category"
+# Only in the mask import (``masks=True``), where they leave the whole image out.
+RLE_SEGMENTATION = "rle_segmentation"
+NO_POLYGON = "no_polygon"
+BAD_POLYGON = "bad_polygon"
 # Not left out, only changed: the image stays and the box stays.
 SIZE_MISMATCH = "size_mismatch"
 CLIPPED_BOX = "clipped_box"
@@ -91,6 +97,10 @@ _CANONICAL_SPLIT = {
 
 # A converted box: COCO category id, then YOLO centre x, centre y, width, height.
 ImportBox = tuple[int, float, float, float, float]
+# One polygon as COCO writes it: x0, y0, x1, y1, ... in pixels.
+Polygon = tuple[float, ...]
+# An annotation of the mask import: COCO category id, crowd flag, its polygons.
+ImportRegion = tuple[int, bool, tuple[Polygon, ...]]
 
 
 # ── split detection ───────────────────────────────────────────────────────────
@@ -117,11 +127,14 @@ def detect_split(json_name: str) -> tuple[str | None, str | None]:
 
 @dataclass(frozen=True)
 class ImportImage:
-    """One image the import keeps, with its boxes already converted."""
+    """One image the import keeps, with its boxes (or polygons) already read."""
 
     src_rel: str
     file_name: str
     boxes: tuple[ImportBox, ...]
+    # The real width and height, read from the file.
+    size: tuple[int, int] = (0, 0)
+    regions: tuple[ImportRegion, ...] = ()
 
 
 class _Report:
@@ -188,6 +201,8 @@ class ImportAnalysis:
     sources: list[CocoSource]
     # JSON files that are not COCO annotation files: ``{"name", "reason"}``.
     ignored: list[dict[str, str]] = field(default_factory=list)
+    # Read for the mask import: polygons kept, boxes not converted.
+    masks: bool = False
 
     def summary(self) -> dict[str, Any]:
         return {
@@ -336,6 +351,56 @@ def _one_box(
     return (cid, *box)
 
 
+def _polygon(value: object) -> Polygon | None:
+    """A flat list of at least three finite (x, y) points, else ``None``."""
+    if not isinstance(value, list) or len(value) < 6 or len(value) % 2:
+        return None
+    if not all(isinstance(v, int | float) and not isinstance(v, bool) for v in value):
+        return None
+    numbers = tuple(float(v) for v in value)
+    return numbers if all(math.isfinite(n) for n in numbers) else None
+
+
+def _one_region(ann: dict[str, Any], cid: int) -> ImportRegion | str:
+    """The region of one annotation, or the reason its image is left out."""
+    segmentation = ann.get("segmentation")
+    if isinstance(segmentation, dict):
+        return RLE_SEGMENTATION
+    if not isinstance(segmentation, list) or not segmentation:
+        return NO_POLYGON
+    polygons = [_polygon(p) for p in segmentation]
+    if any(p is None for p in polygons):
+        return BAD_POLYGON
+    return (cid, bool(ann.get("iscrowd")), tuple(p for p in polygons if p is not None))
+
+
+def _regions(
+    annotations: list[dict[str, Any]],
+    categories: Mapping[int, str],
+    report: _Report,
+    file_name: str,
+) -> tuple[ImportRegion, ...] | None:
+    """The polygons of one image; ``None`` (and reported) if one cannot be drawn.
+
+    A mask missing one object would teach background where the object is, so an
+    annotation in RLE, without a polygon or with a malformed one leaves the whole
+    image out. An unknown category is skipped, as in the box import.
+    """
+    regions: list[ImportRegion] = []
+    for ann in annotations:
+        label = f"annotation {ann.get('id')}"
+        cid = _int_id(ann.get("category_id"))
+        if cid is None or cid not in categories:
+            report.skip(UNKNOWN_CATEGORY, label)
+            continue
+        region = _one_region(ann, cid)
+        if isinstance(region, str):
+            report.skip(region, f"{file_name} ({label})")
+            return None
+        regions.append(region)
+    return tuple(regions)
+
+
 @dataclass
 class _Entry:
     """An ``images`` row that passed the checks that need no disk."""
@@ -402,6 +467,7 @@ def _convert_image(
     annotations: list[dict[str, Any]],
     categories: Mapping[int, str],
     report: _Report,
+    masks: bool,
 ) -> ImportImage | None:
     if not _safe_relative(entry.file_name):
         report.skip(UNSAFE_PATH, entry.file_name)
@@ -420,12 +486,17 @@ def _convert_image(
         return None
     if entry.declared != (None, None) and entry.declared != size:
         report.adjust(SIZE_MISMATCH, entry.file_name)
+    if masks:
+        regions = _regions(annotations, categories, report, entry.file_name)
+        if regions is None:
+            return None
+        return ImportImage(rel, entry.file_name, (), size, regions)
     boxes = [
         box
         for ann in annotations
         if (box := _one_box(ann, size[0], size[1], categories, report)) is not None
     ]
-    return ImportImage(rel, entry.file_name, tuple(boxes))
+    return ImportImage(rel, entry.file_name, tuple(boxes), size)
 
 
 @dataclass
@@ -463,6 +534,7 @@ def _convert_source(
     item: _Loaded,
     token: CancellationToken | None,
     progress: ProgressCounter,
+    masks: bool,
 ) -> CocoSource | None:
     split, word = detect_split(item.name)
     categories = _categories(item.data["categories"], item.report)
@@ -485,6 +557,7 @@ def _convert_source(
             by_image.get(entry.image_id, []),
             categories,
             item.report,
+            masks,
         )
         if image is not None:
             images.append(image)
@@ -506,8 +579,12 @@ def analyze_coco_import(
     *,
     token: CancellationToken | None = None,
     on_progress: Callable[[int, int], None] | None = None,
+    masks: bool = False,
 ) -> ImportAnalysis | None:
     """Read and convert the COCO annotation files of a folder. ``None`` if cancelled.
+
+    ``masks`` keeps each annotation's polygons instead of its box, for
+    :func:`visionforge.core.dataset_coco_masks.build_coco_mask_import`.
 
     Raises:
         CocoError: if the folder is missing or holds no COCO annotation file.
@@ -525,11 +602,11 @@ def analyze_coco_import(
     progress = ProgressCounter(sum(len(item.entries) for item in loaded), on_progress)
     sources: list[CocoSource] = []
     for item in loaded:
-        source = _convert_source(root, item, token, progress)
+        source = _convert_source(root, item, token, progress, masks)
         if source is None:
             return None
         sources.append(source)
-    return ImportAnalysis(root, fingerprint, sources, ignored)
+    return ImportAnalysis(root, fingerprint, sources, ignored, masks)
 
 
 def check_import_unchanged(analysis: ImportAnalysis) -> None:
@@ -749,6 +826,9 @@ def build_coco_import(
         CocoError: the plan is not ready; bad or existing destination name; the
             folder changed since the analysis.
     """
+    if analysis.masks:
+        # A mask analysis converted no box: every label would come out empty.
+        raise ValueError("A masks=True analysis is for build_coco_mask_import.")
     plan.require_ready()
     root = analysis.root
     parent = parent if parent is not None else root.parent
@@ -934,11 +1014,14 @@ __all__ = [
     "BAD_BBOX",
     "BAD_CATEGORY",
     "BAD_IMAGE_ENTRY",
+    "BAD_POLYGON",
     "CLIPPED_BOX",
     "CROWD",
     "DEGENERATE_BOX",
     "DUPLICATE_IMAGE",
     "MISSING_IMAGE",
+    "NO_POLYGON",
+    "RLE_SEGMENTATION",
     "SIZE_MISMATCH",
     "SKIP",
     "UNKNOWN_CATEGORY",
@@ -949,6 +1032,8 @@ __all__ = [
     "ImportAnalysis",
     "ImportImage",
     "ImportPlan",
+    "ImportRegion",
+    "Polygon",
     "SourcePlan",
     "analyze_coco_import",
     "build_coco_import",
