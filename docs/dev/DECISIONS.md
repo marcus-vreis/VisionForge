@@ -10473,3 +10473,60 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 
 - *Refuse PatchCore and export only the autoencoder.* The measurement above shows PatchCore traces with parity; refusing it would leave one of the two anomaly models without a path for no measured reason.
 - *Export the autoencoder's reconstruction as well as the score.* Gives the pixel heatmap, but `export_to_onnx` and its validation handle one output, and PatchCore has no reconstruction; one contract for both models keeps the threshold in the run applicable to either file.
+## ADR-280 — The Dockerfile takes torch from the pyproject extra and pins its base images
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-005 (PyTorch is user-managed, chosen by extra)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the dependency layer of the `Dockerfile` installed `"torch>=2.3" "torchvision>=0.18"`, floors far below the ones in `pyproject.toml` (the `cu128` extra needs `torch>=2.10`, the others `>=2.13`), so the image could resolve a torch the package does not support. It also used the unpinned `node:20-slim` and `ghcr.io/astral-sh/uv:latest`, so a rebuild could change the toolchain with no diff in the repository; the CI builds the SPA with Node 24. The final install runs over a stub `visionforge` (only `__init__.py`) that the dependency layer put in the venv at the same version, and uv may keep an installed local-directory package whose version did not change.
+
+**Decision:**
+
+1. The dependency layer installs `.[${CUDA_TAG}]`. `CUDA_TAG` names a pyproject extra (`cpu`, `cu126`, `cu128`, `cu130`), so the torch floors live only in `pyproject.toml`. The PyTorch index stays an `--extra-index-url` with `unsafe-first-match`, as before.
+2. The final install adds `--reinstall-package visionforge`, so the stub is replaced by the real tree.
+3. The uv image is pinned to `0.13.15` and the Node image to `node:24.24.0-slim`, the major the CI uses (`node-version: "24"` in `ci.yml`). The tags exist on their registries as of this ADR for Node (Docker Hub); the uv tag was not checked against ghcr.io.
+4. `tests/test_dockerfile_pins.py` pins this statically: no repeated torch floors, the default `CUDA_TAG` of the Dockerfile and the ones in `docker-compose.yml` are pyproject extras, the uv and Node images carry explicit versions, the Node major is one the CI uses, and the final install has the reinstall flag.
+
+**Consequences:** a rebuild no longer changes the resolver or the toolchain silently; bumping uv or Node is a visible diff. Torch floors change in one place. The image was not built when this was written, so that `tool.uv.sources` is honored for `.[${CUDA_TAG}]` inside the build, and the effect of `--reinstall-package`, are unconfirmed until someone runs `docker build`. The pins age: they need a periodic bump.
+
+**Alternatives considered:**
+
+- *Keep the floors in the Dockerfile and align them with `pyproject.toml`.* Two copies drift again, which is how this started.
+- *Keep `uv:latest` and `node:20-slim`.* Reproducibility lost; Node 20 reached end of life on 2026-04-30.
+- *Pin Node to the `engines` major of `frontend/package.json`.* The CI builds the SPA with 24, and the image should build it the way the CI does.
+
+---
+
+## ADR-281 — A replicate group has an evidence report, served like the run card
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-056 (replicates), ADR-061 (significance, dataset fingerprint), ADR-113 (group `run.json`), ADR-221 (how a run leaves the server)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the model card (`GET /api/runs/{run_id}/export_md`) describes one training. A paper's claim rests on a replicate group, whose `run.json` already holds per metric the mean, the t and bootstrap intervals and the std copied from `aggregate_replicates`, the seeds asked for and finished, and each seed's run folder. What a reviewer asks next was spread over several files or shown nowhere: how many seeds stand behind the number, the smallest p a paired test can reach with that many seeds (`min_achievable_p`), whether every seed saw the same data (`dataset_fingerprint`), whether they ran in the same environment, and what the interval does not cover.
+
+**Decision:** `gui/api/group_evidence.py` renders a Markdown evidence report for a group of kind `replicates`. `render_group_evidence_markdown` is pure over the group record and its seeds' records and computes no statistic of its own:
+
+- Metrics: mean, t interval, bootstrap interval and std come from the group's `aggregates`, headline metric first. `mean ± half-width` is shown only when the t interval was not clipped to the metric's domain; a clipped one shows the mean alone and the interval marked †. Seeds left out for a non-finite value (`n_non_finite`) are counted in a note.
+- Seeds: those asked for, those finished (n), and each unfinished one with its status.
+- p floor: `min_achievable_p("wilcoxon", n)` with n = `len(seeds_finished)`, plus a warning when the floor is above 0.05. The text adds that the paired t test has no such floor but is chosen only with enough pairs whose differences pass Shapiro-Wilk, so it does not promise which test a comparison would use.
+- Dataset: each finished seed's fingerprint, compared with `same_dataset` against the first seed that has a digest. Three outcomes: same; differs, naming the seeds (stated even when other seeds are unreadable); or not checkable, with the reason (record unreadable, no fingerprint, different method or encoding version).
+- Environment: each finished seed's `environment` and `device_used` side by side, naming the keys that differ. When no seed record can be read, the environment the group copied from one child is shown and labelled as such.
+- Limits: what the numbers do not cover, plus this group's own (fewer than 2 seeds, unfinished seeds, a stopped job, a `manifest` fingerprint).
+
+`read_group_children` is the only function that reads the disk. It loads each child's `run.json` only from inside the profile's models folder; under a named profile it does not follow a link out of it (ADR-114). A seed outside that folder or with an unreadable record maps to `None`, and the report is still built.
+
+The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `routes.py` sits at 603 of its 605-line cap. Like the card it returns a Markdown attachment in the language of `X-VF-Lang`, English when absent. It answers 404 for an unknown run and 400 for a run that is not a replicate group. In server mode its class is `owner` and it is in `READY`.
+
+**Consequences:** a replicate group exports as one document that states its evidence and its limits from the numbers already on disk. Replicated comparisons, K-folds and sweeps get 400 for now. The GUI has no button for it yet; the endpoint is reachable by script or browser. The texts live in `messages.py` under `evidence.*`, in pt and en. `tests/gui/test_group_evidence.py` pins the behaviour with real `run.json` files written in `tmp_path`, and the OpenAPI contract fixture gains the route.
+
+**Alternatives considered:**
+
+- *Grow `model_card.py`.* Both are run exports, but the group report reads several records and the disk; a separate module keeps the card pure over one `run.json`. It reuses the card's `_card_status` and `_card_value`.
+- *Recompute the statistics from the seeds' records.* Two sources for one number could disagree with the job's report and the History; the group's `aggregates` are what was published.
+- *Cover every group kind now.* Each kind has its own statistics (paired tests per variant, the corrected K-fold interval); replicates are the case a single-model claim rests on.
