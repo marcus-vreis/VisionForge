@@ -418,16 +418,18 @@ def _execute_batch_predict(
     """Dispatch folder batch-prediction to the run's task path.
 
     Classification runs go through ``BatchPredictionBlock`` (softmax/sigmoid CSV);
-    regression and anomaly runs reuse the shared ``core.batch_predict`` helper
-    (continuous targets / anomaly score + decision → CSV, ADR-041 slice 3).
-    Detection/segmentation are not yet supported and are rejected. The request
-    supplies ``input_dir``, ``output_csv`` (default: timestamped under
+    regression, anomaly and segmentation runs reuse the shared
+    ``core.batch_predict`` helper (continuous targets / anomaly score + decision
+    / index masks beside the CSV + per-class pixel fractions, ADR-041 slice 3).
+    Detection is not yet supported and is rejected. The request supplies
+    ``input_dir``, ``output_csv`` (default: timestamped under
     ``run_dir/predictions/``) and the recursive flag.
     """
     from visionforge.blocks.batch_prediction import BatchPredictionBlock
     from visionforge.gui.api.torch_batch_predict import (
         batch_predict_anomaly_run,
         batch_predict_regression_run,
+        batch_predict_segmentation_run,
     )
 
     data = load_run_record(run_dir / RUN_FILENAME)
@@ -446,12 +448,13 @@ def _execute_batch_predict(
         ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         output_csv = run_dir / "predictions" / f"predictions_{ts}.csv"
 
-    if task in ("regression", "anomaly"):
-        runner = (
-            batch_predict_regression_run
-            if task == "regression"
-            else batch_predict_anomaly_run
-        )
+    runners = {
+        "regression": batch_predict_regression_run,
+        "anomaly": batch_predict_anomaly_run,
+        "segmentation": batch_predict_segmentation_run,
+    }
+    runner = runners.get(task)
+    if runner is not None:
         summary = runner(
             run_name=run_dir.name,
             data=data,
@@ -466,7 +469,7 @@ def _execute_batch_predict(
             failed_files=summary.failed_files,
         )
 
-    if task in ("detection", "segmentation"):
+    if task == "detection":
         raise ValueError(tr("testrun.batch_unsupported", task=task))
 
     base_config_dict: dict[str, Any] = data["config"]
@@ -513,13 +516,15 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
     """
     from visionforge.blocks.export_onnx import ExportONNXBlock
     from visionforge.gui.api.torch_onnx_export import (
+        export_anomaly_run,
         export_regression_run,
         export_segmentation_run,
     )
 
     data = load_run_record(run_dir / RUN_FILENAME)
-    # Detection exports via Ultralytics; regression/segmentation via the shared
-    # core helper (their own factory builds the model); classification below.
+    # Detection exports via Ultralytics; regression/segmentation/anomaly via the
+    # shared core helper (their own factory builds the model); classification
+    # below.
     task = data.get("config", {}).get("task")
     if task == "detection":
         return export_detection_run(run_dir, req, data)
@@ -527,6 +532,8 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
         return export_regression_run(run_dir, req, data)
     if task == "segmentation":
         return export_segmentation_run(run_dir, req, data)
+    if task == "anomaly":
+        return export_anomaly_run(run_dir, req, data)
     base_config_dict: dict[str, Any] = data["config"]
 
     checkpoint_path = data.get("artifacts", {}).get("model")
@@ -548,6 +555,7 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
             "validate": req.run_validate,
             "benchmark": req.benchmark,
             "benchmark_runs": req.benchmark_runs,
+            "benchmark_provider": req.benchmark_provider,
         },
     }
     config = ExperimentConfig.model_validate(export_config_dict)

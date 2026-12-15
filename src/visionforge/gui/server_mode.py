@@ -251,6 +251,7 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "GET /api/runs/{run_id}/label_suspects": "owner",
     "GET /api/runs/{run_id}/bundle": "owner",
     "GET /api/runs/{run_id}/export_md": "owner",
+    "GET /api/runs/{run_id}/evidence_md": "owner",
     "POST /api/runs/{run_id}/export_onnx": "owner",
     "POST /api/runs/{run_id}/gradcam": "confined",
     "POST /api/runs/{run_id}/mlflow/retry": "off",
@@ -443,6 +444,7 @@ READY: frozenset[str] = frozenset(
         # inside that run's folder and uses its owner's own token (ADR-221).
         "GET /api/runs/{run_id}/bundle",
         "GET /api/runs/{run_id}/export_md",
+        "GET /api/runs/{run_id}/evidence_md",
         "POST /api/github/export",
         "GET /api/github/preview",
         "POST /api/hub/export",

@@ -1094,6 +1094,29 @@
       "runs"
     ]
   },
+  "GET /api/runs/{run_id}/evidence_md": {
+    "operationId": "export_group_evidence_api_runs__run_id__evidence_md_get",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "header:X-VF-Profile:optional",
+      "path:run_id:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": null
+      },
+      "400": {},
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "500": {}
+    },
+    "tags": [
+      "runs"
+    ]
+  },
   "GET /api/runs/{run_id}/export_md": {
     "operationId": "export_run_markdown_api_runs__run_id__export_md_get",
     "parameters": [

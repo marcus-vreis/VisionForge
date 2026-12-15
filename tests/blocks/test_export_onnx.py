@@ -171,6 +171,7 @@ class TestExportONNXConfig:
         assert cfg.validation_tolerance == pytest.approx(1e-4)
         assert cfg.benchmark is True
         assert cfg.benchmark_runs == 50
+        assert cfg.benchmark_provider == "CPUExecutionProvider"
 
 
 # ── ExperimentConfig literal extension ────────────────────────────────────────
@@ -320,6 +321,49 @@ class TestExportONNXBlockHappyPath:
         # speedup = torch_mean_ms / onnx_mean_ms; must be a positive float.
         assert isinstance(bench["speedup"], float)
         assert bench["speedup"] > 0.0
+
+    @patch(
+        "visionforge.blocks.export_onnx.ModelFactory.create",
+        return_value=TinyModel(),
+    )
+    def test_benchmark_provider_reaches_the_report(
+        self,
+        _mock: Any,
+        base_config: dict[str, Any],
+        checkpoint: Path,
+        tmp_path: Path,
+    ) -> None:
+        """The default provider is forwarded and recorded in the benchmark."""
+        cfg = _make_config(base_config, checkpoint, tmp_path / "m.onnx")
+        block = ExportONNXBlock()
+        block.setup(cfg)
+        block.run()
+
+        bench = block.report()["benchmark"]
+        assert bench["provider_requested"] == "CPUExecutionProvider"
+        assert bench["providers_used"] == ["CPUExecutionProvider"]
+
+    @patch(
+        "visionforge.blocks.export_onnx.ModelFactory.create",
+        return_value=TinyModel(),
+    )
+    def test_unavailable_benchmark_provider_is_refused(
+        self,
+        _mock: Any,
+        base_config: dict[str, Any],
+        checkpoint: Path,
+        tmp_path: Path,
+    ) -> None:
+        """A provider missing from this machine's onnxruntime is refused."""
+        out = tmp_path / "m.onnx"
+        cfg = _make_config(
+            base_config, checkpoint, out, benchmark_provider="NopeExecutionProvider"
+        )
+        block = ExportONNXBlock()
+        block.setup(cfg)
+        with pytest.raises(ValueError, match="NopeExecutionProvider"):
+            block.run()
+        assert not out.exists()
 
     @patch(
         "visionforge.blocks.export_onnx.ModelFactory.create",

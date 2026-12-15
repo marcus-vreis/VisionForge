@@ -363,6 +363,13 @@ class ClassificationConfig(BaseModel):
     mode: Literal["train", "evaluate", "infer"] = "train"
     checkpoint_path: Path | None = None
 
+    @field_validator("mode")
+    @classmethod
+    def infer_mode_not_supported(cls, v: str) -> str:
+        if v == "infer":
+            raise ValueError(tr("config.classification_infer_unsupported"))
+        return v
+
 
 class DeviceConfig(BaseModel):
     """Compute device selection for training and evaluation.
@@ -498,6 +505,7 @@ class ExportONNXConfig(BaseModel):
     validation_tolerance: float = Field(default=1e-4, gt=0.0)
     benchmark: bool = True
     benchmark_runs: int = Field(default=50, ge=5)
+    benchmark_provider: str = "CPUExecutionProvider"
 
     @field_validator("checkpoint_path")
     @classmethod

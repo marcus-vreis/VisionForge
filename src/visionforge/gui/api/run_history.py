@@ -32,7 +32,7 @@ def run_task(data: dict[str, Any]) -> str:
 
     Custom runs carry ``custom:<key>`` at the top level; the built-ins record
     their own name in ``config.task``, except classification which records the
-    *problem* type (binary/multiclass/multilabel) there.
+    *problem* type (binary/multiclass) there.
     """
     top = data.get("task")
     if isinstance(top, str) and top.startswith(CUSTOM_TASK_PREFIX):

@@ -99,7 +99,9 @@ class TestBatchPredictUnsupportedTasks:
         (run_dir / "run.json").write_text(json.dumps(run_json), encoding="utf-8")
         return run_dir
 
-    @pytest.mark.parametrize("task", ["segmentation", "detection"])
+    # Segmentation writes masks + fractions (test_routes_batch_predict_segmentation);
+    # detection has no per-image output yet and is still refused.
+    @pytest.mark.parametrize("task", ["detection"])
     def test_unsupported_task_is_rejected(self, tmp_path: Path, task: str) -> None:
         from visionforge.gui.api.evaluation_routes import _execute_batch_predict
         from visionforge.gui.api.schemas import BatchPredictRequest
