@@ -10554,3 +10554,53 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 - *Also run the parity validation on the chosen provider.* Mixes a numeric check with a hardware choice; a separate decision.
 - *Silently fall back to CPU when the provider is missing.* The latency would be reported under the wrong provider, which is what `providers_used` exists to prevent.
 - *Record only the requested provider.* Hides onnxruntime's own fallback.
+
+---
+
+## ADR-285 — Segmentation annotations convert to id masks by writing a new dataset
+
+**Date:** 2026-12-14
+**Status:** Accepted — core only; no API or page yet
+**Extends:** ADR-169 (COCO import), ADR-037 (segmentation), ADR-234 (mask analysis), ADR-166 to 168 (derived datasets), ADR-129 (fingerprint)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the segmentation trainer reads a mask as one class id per pixel (mode `L` or `P`). Two common exports of annotation tools did not reach it. An RGB/RGBA mask was refused with "RGB/palette-color masks need a colour→id map, which is not implemented". The COCO import kept only boxes, so COCO polygons could not become masks. Both are conversions into the layout the trainer already reads. As with the other derived datasets, the source must not change, because its fingerprint is what old `run.json` files remember.
+
+**Decision:**
+
+- **Never in place.** `core/dataset_rgb_masks.py` and `core/dataset_coco_masks.py` write a hidden sibling folder `.<name>.tmp-<id>` and publish it with one rename (`dataset_derived.prepare_destination`, `publish`, `link_or_copy`). The source fingerprint is checked again before writing (`ensure_unchanged` for RGB, `check_import_unchanged` of ADR-169 for COCO). Images are hardlinked, or copied when linking fails. `visionforge_dataset.json` carries `task: "segmentation"` and `kind: "rgb_mask_import"` or `"coco_mask_import"`.
+- **RGB masks need an explicit map.** `analyze_rgb_masks` pairs images and masks the way the mask analysis does (`mask_stats.list_pairs`; default splits `train`/`val`/`test` with `images`/`masks`, both configurable) and counts the pixels of each color in the RGB/RGBA masks. `build_rgb_mask_import(analysis, color_map, dest_name)`:
+  - refuses without a map (`rgbmask.no_color_map`) and with a map that lacks a color the masks use (`rgbmask.unmapped_colors`). Both messages give the number of colors and list up to 20 as `#rrggbb (N px)`, most pixels first. No color is replaced by the nearest one;
+  - map format: `{"#rrggbb" or "r,g,b": id}` as a dict or a JSON file (`load_color_map`). Ids go from 0 to 255, two colors may share an id, and a color given twice is refused;
+  - RGBA is matched on RGB: alpha is dropped;
+  - the result keeps the source's split folders and `images`/`masks` subfolder names. An RGB mask is written as an 8-bit `L` PNG named by its stem; a mask already in ids is linked unchanged. With no RGB mask at all the build is refused (`rgbmask.nothing_to_convert`);
+  - images without a mask, masks without an image and unreadable masks are left out and counted by reason (`no_mask`, `no_image`, `unreadable_mask`).
+- **COCO polygons become id masks.** `analyze_coco_import(root, masks=True)` keeps each annotation's polygons instead of converting boxes. Splits, images folder and category numbering are the ADR-169 ones, and `plan_import` is reused. `build_coco_mask_import(analysis, plan, dest_name, ignore_index=255)` writes `<split>/images` and `<split>/masks` (8-bit `L` PNGs, paired by stem):
+  - ids: background is 0, and a category with YOLO id `k` gets mask id `k + 1`. `classes.txt` lists `background` and then the category names, one per id;
+  - a pixel belongs to a polygon when its centre `(x+0.5, y+0.5)` is inside by the even-odd rule. A centre on a left or top edge is in, on a right or bottom edge is out, so a polygon with integer corners covers exactly its area. The polygons of one annotation are united;
+  - a pixel claimed by two different categories becomes `ignore_index`; the same category twice keeps its id. The result does not depend on annotation order. Images and pixels with overlaps are counted in the registry;
+  - an `iscrowd` polygon becomes `ignore_index` over any category;
+  - RLE is not decoded. An image with an RLE annotation, an annotation without a polygon, or a malformed polygon (fewer than 3 points, odd length, non-numeric or non-finite value) is left out and reported (`rle_segmentation`, `no_polygon`, `bad_polygon`), because drawing the other annotations would teach background where the missing object is. An annotation with an unknown category is skipped as in ADR-169 and the image stays;
+  - the build is refused when no image kept has a polygon (`coco.no_polygons`), and when `ignore_index` is not between `num_classes` (categories plus background) and 255 (`coco.bad_ignore_index`);
+  - each analysis goes only to its own build: a box analysis passed to the mask build, or a mask analysis passed to the YOLO build, raises `ValueError`.
+- **Trainer message.** The reader still refuses RGB masks, but its error now names `visionforge.core.dataset_rgb_masks` instead of saying the map is not implemented.
+
+**Consequences:**
+
+- The trainer, `mask_stats` and the COCO→YOLO import keep the behaviour they had.
+- Refusal codes are in `utils/messages.py` (`coco.no_polygons`, `coco.bad_ignore_index`, 12 `rgbmask.*`); the API layer will translate them with `tr`, as for `coco.*`.
+- A mask analysis keeps every polygon of the folder in memory.
+- Images with crowd RLE (common in COCO 2017) are left out until RLE is decoded.
+- With more than 254 categories the COCO mask build is always refused, since the ids and `ignore_index` must fit in 8 bits; the message does not yet say so.
+- The area of an annotation with an unknown category is drawn as background.
+- `tests/core/test_dataset_rgb_masks.py` and `tests/core/test_dataset_coco_masks.py` pin the rules on hand-counted pixels and read the result with `SegmentationDataset`.
+
+**Alternatives considered:**
+
+- *Color → id in the data module (a config field).* That converts again on every epoch and in every worker, and the mask analysis could not show the result. A conversion is written once and can be checked.
+- *Nearest color for an unmapped one.* Antialiased edges would silently become some class; listing them lets the author decide.
+- *Later annotation wins on overlap.* That makes the result depend on file order. torchvision's segmentation reference also marks overlapping pixels 255.
+- *`pycocotools`.* A new dependency to read plain JSON polygons.
+- *Pillow `ImageDraw.polygon`.* Its rule for edges and fractional vertices is a library detail that the pixel tests would pin.
+- *Skipping an RLE annotation and keeping the image.* The image would be half-converted.
