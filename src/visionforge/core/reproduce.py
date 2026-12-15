@@ -25,8 +25,11 @@ gets its own name (``<name>_repro``) and lands in the outputs folder.
 A researcher-defined task is planned under its recorded ``custom:<key>``; the
 dispatcher finds its code in this machine's ``user_tasks/``, since a bundle
 carries no code (ADR-259). A config naming ``model.custom_model`` likewise
-builds that model from this machine's ``user_models/``. Neither is checked
-against the code that trained the record: the run.json records no hash of it.
+builds that model from this machine's ``user_models/``. The run.json records
+a hash of each such file (``user_code``, ADR-266); the report says whether the
+local files hash alike, and a difference is information only: it changes
+neither the verdict nor the exit code. A record from before ADR-266 has no
+hash, and the report says so.
 
 A paired comparison (``replicated_comparison``, ADR-061) is reproduced by
 re-training every variant on one seed they all finished, and its verdict is on
@@ -39,6 +42,33 @@ one new difference with a Bonferroni split over the ``m = V(V-1)/2`` pairs. It
 answers "does the paired difference repeat on one seed?"; it does not say that
 the comparison's significance or conclusion would repeat. Each variant is also
 judged against its own aggregates as a replicate seed is, for information.
+
+A sweep (or a single-seed model comparison, which History records as a sweep)
+is reproduced by re-training its winner: the recorded config with the winning
+trial's ``overrides``, on the winner's own seed. The report gives the delta of
+each metric the trial was ranked by and no verdict (ADR-267): a sweep records
+one value per configuration and no spread between seeds, so there is nothing
+to judge the delta against, and the winner's value is the best of several
+noisy ones, which overstates it. A classification search (blocks
+``grid_search``, ``random_search`` and ``model_comparison``) follows the same
+rule (ADR-273): its winner trains as the plain classification run the search
+trained it as, and a grid or random search, ranked by ``best_val_loss``, is
+compared on that and on the test accuracy and F1 it also recorded.
+
+A K-fold is reproduced by re-running the whole K-fold on the recorded folds
+(the same ``n_folds``, ``shuffle`` and ``fold_seed``) with the same epoch rule
+(``select_on``) and the recorded training seed, through the strategy
+``visionforge run`` uses (ADR-268). The verdict is on the K-fold's mean: the
+new mean of each metric must fall inside
+``mean ± t(0.975, n-1) · std · sqrt(2 · (1/n + n_te/n_tr))``, the
+Nadeau-Bengio corrected variance of a K-fold mean doubled for the difference
+of two such means, with ``n_te/n_tr ≈ 1/(K-1)``. The doubling is this
+project's inference, not a published form, so the verdict is reported as
+provisional. A record written before ADR-268 does not say how its folds were
+drawn and is refused. A classification K-fold (block ``cross_validation``)
+follows the same rule; its stratification and group manifest come from the
+recorded config's ``cross_validation`` section, which must agree with the
+group (ADR-271).
 """
 
 from __future__ import annotations
@@ -49,10 +79,10 @@ import json
 import math
 import statistics
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, TypeGuard
 
 import yaml
 from loguru import logger
@@ -70,14 +100,83 @@ from visionforge.core.replicates import (
     metric_domain,
 )
 from visionforge.core.run_groups import _writes_bare_names
+from visionforge.core.run_record_version import (
+    UnsupportedRecordVersionError,
+    record_version,
+)
 from visionforge.core.significance import infer_direction
+from visionforge.core.trial_name import trial_name
+from visionforge.core.user_code import USER_CODE_KEY, compare_user_code, log_user_code
 from visionforge.utils.environment import capture_environment
 
 if TYPE_CHECKING:
     from visionforge.core.task_runner import RunResult, TaskRunner
 
-Kind = Literal["single", "replicates", "replicated_comparison"]
+Kind = Literal["single", "replicates", "replicated_comparison", "sweep", "kfold"]
 COMPARISON: Kind = "replicated_comparison"
+SWEEP: Kind = "sweep"
+KFOLD: Kind = "kfold"
+# What a K-fold group must record for its folds to be re-run (ADR-268).
+KFOLD_FIELDS = ("select_on", "shuffle", "fold_seed")
+_SELECT_ON = ("best", "last")
+# The classification block that runs a K-fold; its config's
+# ``cross_validation`` section also says how the folds were drawn (ADR-271).
+CLASSIFICATION_KFOLD_BLOCK = "cross_validation"
+# What a K-fold's verdict answers, what it does not, and why it is provisional;
+# printed in its report (ADR-268).
+KFOLD_QUESTION = (
+    "Does the K-fold's mean repeat when the whole K-fold is re-trained on its "
+    "recorded folds?"
+)
+KFOLD_LIMIT = (
+    "It does not say that each fold's value repeats, nor that the K-fold's "
+    "estimate is right: no unbiased estimator of a K-fold's variance exists, "
+    "so any interval on its mean rests on an approximation."
+)
+KFOLD_PROVISIONAL = (
+    "Provisional: the interval doubles the Nadeau-Bengio corrected variance of "
+    "a K-fold mean, (1/n + n_te/n_tr) * std^2, to cover the difference of two "
+    "K-fold means. That doubling is this project's inference, not a published "
+    "form, and it was checked only on a toy simulation, not on a real K-fold. "
+    "It was derived for a new partition and a new training seed; on the "
+    "recorded folds it is expected to be more tolerant than that."
+)
+# The sweep mode a single-seed model comparison is recorded under (ADR-262):
+# its trials are ranked by the final (test) metrics, not the validation ones.
+MODELS_MODE = "models"
+# The classification blocks that record a sweep group, and the ``mode`` each
+# writes in it (``blocks._search_utils.write_sweep_group``, ADR-273).
+CLASSIFICATION_SWEEP_BLOCKS = {
+    "grid_search": "grid",
+    "random_search": "random",
+    "model_comparison": MODELS_MODE,
+}
+# A grid trial's row records the factor of the suggested rate (ADR-158) beside
+# the rate it trained at; the factor is not a config path.
+_LR_MULTIPLIER = "lr_multiplier"
+_LEARNING_RATE = "training.learning_rate"
+# A classification grid or random search records each trial's test scores
+# under these names, taken from the run's final metrics (``run_trial``).
+_CLASSIFICATION_TRIAL_TEST = {"test_accuracy": "accuracy", "test_f1": "f1"}
+# ... and the best validation loss it ranks them by, which the run's run.json
+# writes under the same name in ``metrics``.
+_BEST_VAL_LOSS = "best_val_loss"
+# What a sweep's reproduction answers, why it has no verdict, and what it
+# does not say; printed in its report (ADR-267).
+SWEEP_QUESTION = (
+    "Does the winning configuration's recorded value repeat when it is "
+    "re-trained on its recorded seed?"
+)
+SWEEP_NO_VERDICT = (
+    "No verdict: a sweep records one value per configuration and no spread "
+    "between seeds, so there is no interval to judge the delta by; and the "
+    "winner's value is the best of several noisy ones, which overstates it "
+    "(selection bias). The delta is reported as it is."
+)
+SWEEP_LIMIT = (
+    "It does not say that the ranking or the choice of the winner would "
+    "repeat; a replicated comparison of the finalists is the check for that."
+)
 # What the paired verdict answers and what it does not; printed in its report.
 PAIRED_QUESTION = (
     "Does the paired difference between two variants repeat when both are "
@@ -103,7 +202,7 @@ ENVIRONMENT_KEYS = ("python", "torch", "torchvision", "visionforge")
 DATASET_FIELDS = ("base_dir", "data_yaml")
 _OUTPUT_DIRS = ("models_dir", "graphics_dir", "logs_dir", "reports_dir")
 _CONFIG_MEMBERS = ("config.json", "config.yaml", "config.yml")
-_CLASSIFICATION_TASKS = ("binary", "multiclass", "multilabel")
+_CLASSIFICATION_TASKS = ("binary", "multiclass")
 _MAX_RECORD_BYTES = 16 * 1024 * 1024
 _SUCCESS = "success"
 
@@ -141,10 +240,12 @@ class ReproductionPlan:
     seed: int
     task: str
     record: dict[str, Any]
-    # The seed's own entry in a replicate group (None for a single run).
+    # The seed's own entry in a replicate group, the winning trial's in a
+    # sweep (None for a single run).
     child: dict[str, Any] | None
-    # The config the new run trains: recorded one, new seed, name, data, outputs.
-    # For a paired comparison, the base config; the variants train their own.
+    # The config the new run trains: recorded one (a sweep's with the winner's
+    # overrides), new seed, name, data, outputs. For a paired comparison, the
+    # base config; the variants train their own.
     config: dict[str, Any]
     # False when the bundle's recorded scores belong to another seed (a single
     # run re-trained with --seed) or to a replicate that did not finish: then
@@ -152,6 +253,9 @@ class ReproductionPlan:
     recorded_is_this_seed: bool = True
     # A paired comparison's variants, in the group's order (empty otherwise).
     variants: tuple[VariantPlan, ...] = ()
+    # A K-fold's recorded n_folds, shuffle, fold_seed and select_on: what the
+    # new K-fold runs with (None otherwise).
+    fold_split: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -167,6 +271,28 @@ class PairedInterval:
     t_quantile: float
     low: float
     high: float
+
+
+@dataclass(frozen=True)
+class KFoldInterval:
+    """The corrected interval of a re-run K-fold's mean, and what built it."""
+
+    n: int
+    n_folds: int
+    mean: float
+    std: float
+    t_quantile: float
+    # n_te/n_tr, approximated by 1/(K-1).
+    test_train_ratio: float
+    # The half-width over the recorded std: t · sqrt(2 · (1/n + n_te/n_tr)).
+    half_width_factor: float
+    low: float
+    high: float
+
+
+# What re-runs a K-fold: (task, config, recorded split) -> the report
+# ``run_groups.finish_kfold`` writes (``cli_strategies.reproduce_kfold``).
+KFoldRunner = Callable[[str, dict[str, Any], Mapping[str, Any]], Mapping[str, Any]]
 
 
 def _read_member(bundle: zipfile.ZipFile, name: str) -> bytes:
@@ -205,6 +331,11 @@ def read_bundle_record(bundle_path: Path | str) -> BundleRecord:
             raise ReproduceError("run.json in the bundle does not parse") from exc
         if not isinstance(record, dict):
             raise ReproduceError("run.json in the bundle is not a run record")
+        try:
+            # A newer contract is refused before anything is judged by it (ADR-275).
+            record_version(record)
+        except UnsupportedRecordVersionError as exc:
+            raise ReproduceError(str(exc)) from exc
         config = record.get("config")
         if not isinstance(config, dict):
             name = next((n for n in _CONFIG_MEMBERS if n in members), None)
@@ -216,10 +347,10 @@ def read_bundle_record(bundle_path: Path | str) -> BundleRecord:
 
 
 def bundle_kind(record: Mapping[str, Any]) -> Kind:
-    """``single``, ``replicates`` or ``replicated_comparison``, from the record.
+    """``single``, ``replicates``, ``replicated_comparison``, ``sweep`` or ``kfold``.
 
     Raises:
-        ReproduceError: for any other group kind (K-fold, sweep).
+        ReproduceError: for any other group kind.
     """
     block = record.get("block")
     group = record.get("group")
@@ -233,9 +364,13 @@ def bundle_kind(record: Mapping[str, Any]) -> Kind:
         return "replicates"
     if kind == COMPARISON and isinstance(group, dict):
         return COMPARISON
+    if kind == SWEEP and isinstance(group, dict):
+        return SWEEP
+    if kind == KFOLD and isinstance(group, dict):
+        return KFOLD
     raise ReproduceError(
-        f"reproducing a '{kind}' bundle is not supported yet; "
-        "supported: a single run, a replicates group and a paired comparison"
+        f"reproducing a '{kind}' bundle is not supported yet; supported: a "
+        "single run, a replicates group, a paired comparison, a sweep and a K-fold"
     )
 
 
@@ -256,10 +391,18 @@ def task_of(record: Mapping[str, Any], config: Mapping[str, Any]) -> str:
 
     A researcher-defined task is ``custom:<key>``, as its run.json stamps it.
 
+    A classification K-fold (block ``cross_validation``) is accepted only as
+    the K-fold group it records (ADR-271): one fold's own run.json carries the
+    same block, and re-training it as a plain run would not train that fold.
+    Likewise a classification search (``grid_search``, ``random_search``,
+    ``model_comparison``) only as its sweep group (ADR-273): a grid or random
+    trial's own run.json carries the search's block too.
+
     Raises:
         ReproduceError: for a record that does not say its task, a
             ``custom:`` without a key, or a classification config whose
-            block is not a plain training.
+            block is neither a plain training nor the K-fold or search of
+            its group.
     """
     top = record.get("task")
     if isinstance(top, str) and top.startswith(CUSTOM_PREFIX):
@@ -276,6 +419,12 @@ def task_of(record: Mapping[str, Any], config: Mapping[str, Any]) -> str:
         )
     task = str(config.get("task", "multiclass"))
     block = config.get("block", "classification")
+    group = record.get("group")
+    group_kind = group.get("kind") if isinstance(group, Mapping) else None
+    if block == CLASSIFICATION_KFOLD_BLOCK and group_kind == KFOLD:
+        return task
+    if block in CLASSIFICATION_SWEEP_BLOCKS and group_kind == SWEEP:
+        return task
     if task in _CLASSIFICATION_TASKS and block != "classification":
         raise ReproduceError(
             f"reproducing a classification '{block}' run is not supported yet"
@@ -295,16 +444,25 @@ def pick_seed(
     replicate group trains ``requested`` when it is one of the group's seeds,
     else the first seed that finished (the first child when none did). A
     paired comparison trains a seed every variant finished: ``requested``, or
-    the first such seed of the group; it has no single entry to return.
+    the first such seed of the group; it has no single entry to return. A
+    sweep trains its winner on ``requested`` or the winner's own seed (the
+    recorded ``training.seed``, or the trial's override of it) and returns the
+    winner's entry. A K-fold trains every fold on ``requested`` or its recorded
+    ``training.seed``, as a single run.
 
     Raises:
         ReproduceError: the seed is not one of the group's, a comparison's
-            variants did not all finish it, or none is recorded.
+            variants did not all finish it, none is recorded, or a sweep
+            has no winner to train.
     """
-    if kind == "single":
+    if kind in ("single", KFOLD):
         return _single_seed(config, requested)
     if kind == COMPARISON:
         return _comparison_seed(record["group"], requested), None
+    if kind == SWEEP:
+        winner = sweep_winner(record["group"])
+        seed, _ = _single_seed(sweep_trial_config(config, winner), requested)
+        return seed, winner
     return _group_seed(record["group"], requested)
 
 
@@ -345,7 +503,8 @@ def _group_seed(
     raise ReproduceError("the replicate group records no seed")
 
 
-def _is_seed(value: Any) -> bool:
+def _is_seed(value: Any) -> TypeGuard[int]:
+    """An int that is not a bool: a seed or a count."""
     return isinstance(value, int) and not isinstance(value, bool)
 
 
@@ -401,6 +560,232 @@ def _comparison_seed(group: Mapping[str, Any], requested: int | None) -> int:
             "nothing to reproduce"
         )
     return usable[0]
+
+
+def sweep_winner(group: Mapping[str, Any]) -> dict[str, Any]:
+    """The recorded winner of a sweep: its entry among the group's children.
+
+    The group names the winner by ``best_index``, a ``trial_index``; a record
+    without one falls back to the first finished child, since the children
+    are stored in ranking order, best first (``run_groups``).
+
+    Raises:
+        ReproduceError: no trial finished, or ``best_index`` names no
+            finished trial of the group.
+    """
+    finished = [
+        c
+        for c in group.get("children") or []
+        if isinstance(c, dict) and c.get("status") == _SUCCESS
+    ]
+    if not finished:
+        raise ReproduceError(
+            "the sweep records no finished trial; nothing to reproduce"
+        )
+    best = group.get("best_index")
+    if best is None:
+        return finished[0]
+    winner = next((c for c in finished if c.get("trial_index") == best), None)
+    if winner is None:
+        raise ReproduceError(
+            f"the bundle is inconsistent: the sweep's best_index {best} names "
+            "no finished trial"
+        )
+    return winner
+
+
+def check_classification_sweep(
+    config: Mapping[str, Any], group: Mapping[str, Any]
+) -> None:
+    """Check that a classification search's record says what it ran (ADR-273).
+
+    The config's block must be the one that writes the group's ``mode`` and
+    carry its section. A grid or random search lists its trials in the order
+    they ran, not best first, so a finished trial with no ``best_index`` leaves
+    the winner unknown; a model comparison lists them best first, as every
+    other sweep does.
+
+    Raises:
+        ReproduceError: the block and the mode disagree, the block's section
+            is missing, or a grid or random search names no winner.
+    """
+    block = str(config.get("block"))
+    mode = CLASSIFICATION_SWEEP_BLOCKS[block]
+    if group.get("mode") != mode:
+        raise ReproduceError(
+            f"the bundle is inconsistent: its config's block '{block}' records "
+            f"a '{mode}' sweep, but the group records mode {group.get('mode')!r}"
+        )
+    if not isinstance(config.get(block), Mapping):
+        raise ReproduceError(
+            f"the bundle is inconsistent: its config's block is '{block}', "
+            f"but it records no '{block}' section"
+        )
+    finished = any(
+        isinstance(c, Mapping) and c.get("status") == _SUCCESS
+        for c in group.get("children") or []
+    )
+    if mode != MODELS_MODE and finished and group.get("best_index") is None:
+        raise ReproduceError(
+            f"the bundle is inconsistent: the {block} lists its trials in the "
+            "order they ran and records no best_index, so its winner is not known"
+        )
+
+
+def sweep_trial_overrides(
+    config: Mapping[str, Any], trial: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The config paths a trial set: its ``overrides``, less a grid's ``lr_multiplier``.
+
+    A classification grid in ``suggested_multiplier`` mode records the factor
+    beside the rate it resolved to; the trial trained at that rate, and the
+    factor is not a config path (ADR-273).
+
+    Raises:
+        ReproduceError: the overrides are not a mapping.
+    """
+    overrides = trial.get("overrides") or {}
+    if not isinstance(overrides, Mapping):
+        index = trial.get("trial_index")
+        raise ReproduceError(f"trial {index} records overrides that are not a mapping")
+    paths = {str(path): value for path, value in overrides.items()}
+    if config.get("block") == "grid_search":
+        paths.pop(_LR_MULTIPLIER, None)
+    return paths
+
+
+def _check_classification_trial(
+    config: Mapping[str, Any], block: str, overrides: Mapping[str, Any], index: Any
+) -> None:
+    """Refuse a classification trial whose overrides miss what set it apart.
+
+    Raises:
+        ReproduceError: a model comparison's trial names no ``model.name``, or
+            a trial whose rate the search chose (``lr_policy: suggested``,
+            ``lr_mode: suggested_multiplier``) records no rate.
+    """
+    section = _section(config, block)
+    if block == "model_comparison" and "model.name" not in overrides:
+        raise ReproduceError(
+            f"the bundle is inconsistent: trial {index} of the model comparison "
+            "records no model.name"
+        )
+    chosen_rate = (
+        block == "grid_search" and section.get("lr_mode") == "suggested_multiplier"
+    ) or (block == "model_comparison" and section.get("lr_policy") == "suggested")
+    if chosen_rate and _LEARNING_RATE not in overrides:
+        raise ReproduceError(
+            f"the bundle is inconsistent: trial {index} records no "
+            f"{_LEARNING_RATE}, the rate the {block} chose for it"
+        )
+
+
+def sweep_trial_config(
+    config: Mapping[str, Any], trial: Mapping[str, Any]
+) -> dict[str, Any]:
+    """The recorded config with one trial's ``overrides`` applied, as the sweep did.
+
+    A classification search's trial trained as a plain classification run
+    (``ClassificationBlock``), so its config becomes one: block
+    ``classification`` and no search section, as the model comparison already
+    builds each trial's (ADR-273).
+
+    Raises:
+        ReproduceError: the overrides are not a mapping, name a path the
+            recorded config does not have, or miss what set a classification
+            trial apart.
+    """
+    overrides = sweep_trial_overrides(config, trial)
+    index = trial.get("trial_index")
+    block = config.get("block")
+    if block in CLASSIFICATION_SWEEP_BLOCKS:
+        _check_classification_trial(config, str(block), overrides, index)
+    trial_config = copy.deepcopy(dict(config))
+    for path, value in overrides.items():
+        try:
+            _set_nested(trial_config, path, value)
+        except ValueError as exc:
+            raise ReproduceError(f"trial {index}: {exc}") from exc
+    if block in CLASSIFICATION_SWEEP_BLOCKS:
+        trial_config["block"] = "classification"
+        trial_config[str(block)] = None
+    return trial_config
+
+
+def kfold_split(group: Mapping[str, Any]) -> dict[str, Any]:
+    """How the recorded K-fold drew and scored its folds: what re-running it needs.
+
+    Raises:
+        ReproduceError: ``select_on``, ``shuffle`` or ``fold_seed`` is not
+            recorded (a record from before ADR-268), or a value is not one a
+            K-fold can take.
+    """
+    missing = [name for name in KFOLD_FIELDS if group.get(name) is None]
+    if missing:
+        raise ReproduceError(
+            "this K-fold bundle does not record how its folds were drawn and "
+            f"scored ({', '.join(missing)}): it was written before ADR-268, and "
+            "a re-run on other folds or with another epoch rule would not be "
+            "the same experiment. Run the K-fold again with this version of "
+            "VisionForge to get a bundle that can be reproduced"
+        )
+    split = {
+        "n_folds": group.get("n_folds"),
+        "shuffle": group["shuffle"],
+        "fold_seed": group["fold_seed"],
+        "select_on": group["select_on"],
+    }
+    n_folds = split["n_folds"]
+    if (
+        not _is_seed(n_folds)
+        or n_folds < 2
+        or not isinstance(split["shuffle"], bool)
+        or not _is_seed(split["fold_seed"])
+        or split["select_on"] not in _SELECT_ON
+    ):
+        listed = ", ".join(f"{key}={value!r}" for key, value in split.items())
+        raise ReproduceError(f"the bundle is inconsistent: its K-fold records {listed}")
+    return split
+
+
+def check_classification_kfold(
+    config: Mapping[str, Any], split: Mapping[str, Any], data: Mapping[str, Any]
+) -> None:
+    """Check that a classification K-fold's config draws the recorded folds (ADR-271).
+
+    Besides the group's ``n_folds``, ``shuffle`` and ``fold_seed``, the
+    classification block draws its folds by ``stratified`` and, when set,
+    ``group_manifest``, which only its config's ``cross_validation`` section
+    records. That section must say ``stratified`` and agree with the group, and
+    a group manifest must be in the dataset the new K-fold reads (``data``),
+    since it is resolved against ``data.base_dir``.
+
+    Raises:
+        ReproduceError: the section is missing, does not say ``stratified``,
+            disagrees with the group, or names a manifest not found here.
+    """
+    cv = config.get("cross_validation")
+    if not isinstance(cv, Mapping) or not isinstance(cv.get("stratified"), bool):
+        raise ReproduceError(
+            "the bundle is inconsistent: its classification K-fold config does "
+            "not record cross_validation.stratified"
+        )
+    differing = [key for key in split if cv.get(key) != split[key]]
+    if differing:
+        listed = ", ".join(
+            f"{key}={split[key]!r} in the group, {cv.get(key)!r} in the config"
+            for key in differing
+        )
+        raise ReproduceError(f"the bundle is inconsistent: {listed}")
+    manifest = cv.get("group_manifest")
+    if manifest:
+        found = Path(str(data.get("base_dir") or "")) / str(manifest)
+        if not found.is_file():
+            raise ReproduceError(
+                f"the K-fold's group manifest '{manifest}' is not in the dataset "
+                f"at '{data.get('base_dir')}'; the folds cannot be drawn again "
+                "without it"
+            )
 
 
 def dataset_section(
@@ -489,14 +874,30 @@ def plan_reproduction(
     bundle = read_bundle_record(bundle_path)
     kind = bundle_kind(bundle.record)
     task = task_of(bundle.record, bundle.config)
+    # Before the seed and the dataset: a K-fold that cannot be re-run on its
+    # own folds is refused whatever else is asked.
+    fold_split = kfold_split(bundle.record["group"]) if kind == KFOLD else None
+    if kind == SWEEP and bundle.config.get("block") in CLASSIFICATION_SWEEP_BLOCKS:
+        check_classification_sweep(bundle.config, bundle.record["group"])
     chosen, child = pick_seed(kind, bundle.record, bundle.config, seed)
     base = str(bundle.config.get("name") or bundle.record.get("experiment") or "run")
-    name = base if kind == "single" else f"{base}_s{chosen}"
+    trained = bundle.config
+    if kind == SWEEP:
+        assert child is not None  # pick_seed returns the winner or raises
+        trained = sweep_trial_config(bundle.config, child)
+        # The name the sweep gave the trial (``core.trial_name``), plus the suffix.
+        name = trial_name(base, sweep_trial_overrides(bundle.config, child))
+    else:
+        # A K-fold's folds are named ``<name>_repro_fold<i>`` by its runner.
+        name = base if kind in ("single", KFOLD) else f"{base}_s{chosen}"
+    data_section = dataset_section(trained, task, data)
+    if fold_split is not None and trained.get("block") == CLASSIFICATION_KFOLD_BLOCK:
+        check_classification_kfold(trained, fold_split, data_section)
     config = reproduction_config(
-        bundle.config,
+        trained,
         name=f"{name}{REPRO_SUFFIX}",
         seed=chosen,
-        data=dataset_section(bundle.config, task, data),
+        data=data_section,
         output=output,
     )
     variants: tuple[VariantPlan, ...] = ()
@@ -513,10 +914,9 @@ def plan_reproduction(
         record=bundle.record,
         child=child,
         config=config,
-        recorded_is_this_seed=_recorded_is_this_seed(
-            kind, bundle.config, chosen, child
-        ),
+        recorded_is_this_seed=_recorded_is_this_seed(kind, trained, chosen, child),
         variants=variants,
+        fold_split=fold_split,
     )
 
 
@@ -573,8 +973,12 @@ def _variant_plans(
 def _recorded_is_this_seed(
     kind: Kind, config: Mapping[str, Any], seed: int, child: Mapping[str, Any] | None
 ) -> bool:
-    """Whether the bundle's recorded scores come from ``seed``'s finished run."""
-    if kind == "single":
+    """Whether the bundle's recorded scores come from ``seed``'s finished run.
+
+    ``config`` is the config that trained the record: a sweep's is the winning
+    trial's, whose own seed may be an override.
+    """
+    if kind in ("single", SWEEP, KFOLD):
         return _section(config, "training").get("seed") == seed
     if kind == COMPARISON:
         return True  # the seed was picked among those every variant finished
@@ -591,15 +995,16 @@ def _finite(value: Any) -> float | None:
 def recorded_value(plan: ReproductionPlan, name: str, split: Split) -> float | None:
     """What the bundle recorded for metric ``name`` of the reproduced seed.
 
-    A replicate group's children carry the runner's own metric names. A single
-    run's run.json writes the test score as ``test_<name>`` (the bare name for
-    detection and custom tasks, ``core.run_groups``) and a validation score as
-    ``val_<name>``, or the bare name in older records. None when the recorded
-    scores belong to another seed or to an unfinished replicate.
+    A replicate group's and a sweep's children carry the runner's own metric
+    names. A single run's run.json writes the test score as ``test_<name>``
+    (the bare name for detection and custom tasks, ``core.run_groups``) and a
+    validation score as ``val_<name>``, or the bare name in older records. None
+    when the recorded scores belong to another seed or to an unfinished
+    replicate.
     """
     if not plan.recorded_is_this_seed:
         return None
-    if plan.kind == "replicates":
+    if plan.kind in ("replicates", SWEEP):
         child = plan.child or {}
         if child.get("status") != _SUCCESS:
             return None
@@ -921,6 +1326,91 @@ def compare_pairs(
     return rows
 
 
+def kfold_mean_interval(
+    name: str, aggregate: Mapping[str, Any], n_folds: int
+) -> KFoldInterval | None:
+    """The interval a re-run K-fold's mean of ``name`` is judged by (ADR-268).
+
+    ``mean ± t(0.975, n-1) · std · sqrt(2 · (1/n + n_te/n_tr))`` from the
+    recorded aggregate (``n`` folds with a finite value, their ``mean`` and
+    sample ``std``), with ``n_te/n_tr = 1/(K-1)`` for ``K = n_folds``, the
+    ratio of a ``KFold`` partition whose folds differ by one sample at most.
+    The bracket is the Nadeau-Bengio corrected variance of a K-fold mean; the
+    factor 2 covers the difference of two such means and is this project's
+    inference. With K = 5 the half-width is 2.63 std, with K = 10 1.47 std.
+    Clipped to the metric's domain as ADR-210's interval is, when the mean
+    lies inside it. None below two folds or without a finite mean and std.
+    """
+    n = aggregate.get("n")
+    mean, std = _finite(aggregate.get("mean")), _finite(aggregate.get("std"))
+    if not _is_seed(n) or n < 2 or n_folds < 2 or mean is None or std is None:
+        return None
+    quantile = _t_critical_95(n - 1)
+    ratio = 1 / (n_folds - 1)
+    factor = quantile * math.sqrt(2 * (1 / n + ratio))
+    low, high = mean - factor * std, mean + factor * std
+    domain = metric_domain(name)
+    if _in_domain(mean, domain):
+        low, high, _ = _clip_to_domain(low, high, domain)
+    return KFoldInterval(
+        n=n,
+        n_folds=n_folds,
+        mean=mean,
+        std=std,
+        t_quantile=quantile,
+        test_train_ratio=ratio,
+        half_width_factor=factor,
+        low=min(low, high),
+        high=max(low, high),
+    )
+
+
+def compare_kfold_means(
+    names: list[str],
+    recorded: Mapping[str, Any],
+    reproduced: Mapping[str, Any],
+    n_folds: int,
+) -> list[dict[str, Any]]:
+    """One row per metric: the recorded and the re-run K-fold's means, and the check.
+
+    ``recorded`` and ``reproduced`` are two K-folds' aggregates (metric ->
+    ``mean``, ``std``, ``n``), the first from the record's group and the
+    second from the new K-fold's report, computed by the same code. A metric
+    the new K-fold reported with no finite fold (``mean`` None), where there is
+    an interval, is outside; one it did not report at all is not judged.
+    """
+    rows: list[dict[str, Any]] = []
+    for name in names:
+        old_agg = recorded.get(name)
+        old_agg = old_agg if isinstance(old_agg, Mapping) else {}
+        new_agg = reproduced.get(name)
+        reported = isinstance(new_agg, Mapping)
+        new_stats: Mapping[str, Any] = new_agg if isinstance(new_agg, Mapping) else {}
+        old, new = _finite(old_agg.get("mean")), _finite(new_stats.get("mean"))
+        interval = kfold_mean_interval(name, old_agg, n_folds)
+        inside: bool | None = None
+        if interval is not None and reported:
+            inside = new is not None and interval.low <= new <= interval.high
+        rows.append(
+            {
+                "name": name,
+                "recorded": old,
+                "reproduced": new,
+                "delta": None if old is None or new is None else new - old,
+                "std": _finite(old_agg.get("std")),
+                "n": old_agg.get("n"),
+                "reproduced_std": _finite(new_stats.get("std")),
+                "reproduced_n": new_stats.get("n"),
+                "pi95": [interval.low, interval.high] if interval else None,
+                "t_quantile": interval.t_quantile if interval else None,
+                "test_train_ratio": interval.test_train_ratio if interval else None,
+                "half_width_factor": interval.half_width_factor if interval else None,
+                "inside": inside,
+            }
+        )
+    return rows
+
+
 def environment_diff(
     recorded: Mapping[str, Any], current: Mapping[str, Any]
 ) -> dict[str, dict[str, Any]]:
@@ -958,21 +1448,36 @@ def _warn_own_model(config: Mapping[str, Any]) -> None:
     if isinstance(name, str) and name:
         logger.warning(
             "The config names the custom model '{}': it is built from "
-            "user_models/ on this machine. The bundle does not carry that code, "
-            "and whether it is the code that trained the record is not checked.",
+            "user_models/ on this machine. The bundle does not carry that code; "
+            "its hash is compared with the record's when the training ends.",
             name,
         )
 
 
+def user_code_report(
+    record: Mapping[str, Any], current: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """The record's ``user_code`` against the new runs', logged; information only."""
+    report = compare_user_code(
+        record.get(USER_CODE_KEY), [run.get(USER_CODE_KEY) for run in current]
+    )
+    log_user_code(report)
+    return report
+
+
 def run_reproduction(
-    plan: ReproductionPlan, runner_for: Callable[[str], TaskRunner]
+    plan: ReproductionPlan,
+    runner_for: Callable[[str], TaskRunner],
+    kfold_for: KFoldRunner | None = None,
 ) -> dict[str, Any]:
     """Train the planned seed and return the comparison report.
 
     The compared metrics are the runner's final ones (test split), or its
     validation ones when the task has no test split, plus every metric the
     group's aggregates name. ``runner_for`` is the dispatcher of ``visionforge
-    run`` plus the researcher's tasks (``cli_strategies.reproduce_runner_for``).
+    run`` plus the researcher's tasks (``cli_strategies.reproduce_runner_for``);
+    ``kfold_for`` re-runs a K-fold (``cli_strategies.reproduce_kfold``) and is
+    needed only for one.
 
     Raises:
         ValueError: the config does not validate for its task (nothing trained),
@@ -982,6 +1487,12 @@ def run_reproduction(
     """
     if plan.kind == COMPARISON:
         return _run_comparison(plan, runner_for)
+    if plan.kind == SWEEP:
+        return _run_sweep_winner(plan, runner_for)
+    if plan.kind == KFOLD:
+        if kfold_for is None:
+            raise ReproduceError("reproducing a K-fold needs a K-fold runner")
+        return _run_kfold(plan, kfold_for)
     runner = runner_for(plan.task)
     cfg = runner.config_type.model_validate(plan.config)
     _warn_own_model(plan.config)
@@ -1011,14 +1522,14 @@ def run_reproduction(
     rows = compare_metrics(
         names, recorded, reproduced, intervals, prediction_intervals(plan.record)
     )
+    current = _current_record(result.run_dir)
     return {
         "bundle": str(plan.bundle),
         "kind": plan.kind,
         "seed": plan.seed,
         "run_dir": str(result.run_dir) if result.run_dir is not None else None,
-        "environment_diff": environment_diff(
-            plan.record, _current_record(result.run_dir)
-        ),
+        "environment_diff": environment_diff(plan.record, current),
+        "user_code": user_code_report(plan.record, [current]),
         "metrics": rows,
         "verdict": overall_verdict(rows),
     }
@@ -1053,7 +1564,7 @@ def _run_comparison(
     group: Mapping[str, Any] = plan.record["group"]
     reproduced: dict[str, dict[str, float | None]] = {}
     variants: dict[str, dict[str, Any]] = {}
-    first_run: Path | None = None
+    run_dirs: list[Path | None] = []
     for variant, cfg in zip(plan.variants, configs, strict=True):
         _warn_own_model(variant.config)
         logger.info("Reproduction: variant '{}', seed {}", variant.label, plan.seed)
@@ -1069,8 +1580,7 @@ def _run_comparison(
                 )
             metrics = {k: _finite(v) for k, v in result.selection_metrics.items()}
         reproduced[variant.label] = metrics
-        if first_run is None:
-            first_run = result.run_dir
+        run_dirs.append(result.run_dir)
         names = list(dict.fromkeys([*metrics, *map(str, aggregates)]))
         recorded_metrics = variant.child.get("metrics") or {}
         rows = compare_metrics(
@@ -1093,16 +1603,198 @@ def _run_comparison(
             n for n in map(str, entry.get("aggregates") or {}) if n not in names
         )
     pairs = compare_pairs(group, plan.seed, names, reproduced)
+    current = [_current_record(run_dir) for run_dir in run_dirs]
     return {
         "bundle": str(plan.bundle),
         "kind": plan.kind,
         "seed": plan.seed,
-        "environment_diff": environment_diff(plan.record, _current_record(first_run)),
+        "environment_diff": environment_diff(plan.record, current[0]),
+        "user_code": user_code_report(plan.record, current),
         "question": PAIRED_QUESTION,
         "not_guaranteed": PAIRED_LIMIT,
         "pairs": pairs,
         "variants": variants,
         "verdict": overall_verdict(pairs),
+    }
+
+
+def _run_sweep_winner(
+    plan: ReproductionPlan, runner_for: Callable[[str], TaskRunner]
+) -> dict[str, Any]:
+    """Train a sweep's winner and report each ranked metric's delta, with no verdict.
+
+    A sweep's trials were ranked by their validation metrics (ADR-131), so the
+    new run's validation metrics are compared; a single-seed model comparison
+    (``mode: models``, ADR-262) ranked by the final ones, so those are. The
+    new run's final metrics are reported beside the rows either way: the
+    group keeps no test value of a sweep's trials to compare them with.
+
+    A classification grid or random search ranked by ``best_val_loss`` and
+    recorded each trial's test accuracy and F1 too, so its rows are those
+    three numbers of the new run, under the names the search recorded them
+    (ADR-273).
+
+    Raises:
+        ValueError: the config does not validate for its task (nothing
+            trained), or a model comparison's run had no test split while the
+            record holds test scores (``ReproduceError``).
+        RuntimeError: the training failed.
+    """
+    runner = runner_for(plan.task)
+    cfg = runner.config_type.model_validate(plan.config)
+    _warn_own_model(plan.config)
+    result = _train(runner, cfg)
+    group: Mapping[str, Any] = plan.record["group"]
+    winner = plan.child or {}
+    recorded_metrics: Mapping[str, Any] = winner.get("metrics") or {}
+    evaluation = {k: _finite(v) for k, v in runner.metrics(result).items()}
+    current = _current_record(result.run_dir)
+    split: Split = "validation"
+    reproduced = {k: _finite(v) for k, v in result.selection_metrics.items()}
+    if group.get("mode") == MODELS_MODE:
+        split = "test"
+        reproduced = evaluation
+        if not reproduced and recorded_metrics:
+            raise ReproduceError(
+                "the reproduced run has no test split, but the model comparison "
+                "ranked its trials by test scores; pass --data with the "
+                "dataset's test split"
+            )
+    elif plan.task in _CLASSIFICATION_TASKS:
+        reproduced = _classification_trial_metrics(evaluation, current)
+    if not plan.recorded_is_this_seed:
+        logger.warning(
+            "Seed {} is not the winner's recorded seed: no recorded value or "
+            "delta is reported",
+            plan.seed,
+        )
+    names = list(dict.fromkeys([*reproduced, *map(str, recorded_metrics)]))
+    recorded = {name: recorded_value(plan, name, split) for name in names}
+    rows = compare_metrics(names, recorded, reproduced, {}, {})
+    return {
+        "bundle": str(plan.bundle),
+        "kind": plan.kind,
+        "seed": plan.seed,
+        "run_dir": str(result.run_dir) if result.run_dir is not None else None,
+        "environment_diff": environment_diff(plan.record, current),
+        "user_code": user_code_report(plan.record, [current]),
+        "mode": group.get("mode"),
+        "ranked_by": group.get("metric"),
+        "metric_direction": group.get("metric_direction"),
+        "trial_index": winner.get("trial_index"),
+        "overrides": winner.get("overrides") or {},
+        "split": split,
+        "metrics": rows,
+        "evaluation_metrics": evaluation,
+        "question": SWEEP_QUESTION,
+        "no_verdict": SWEEP_NO_VERDICT,
+        "not_guaranteed": SWEEP_LIMIT,
+        # Never judged: the delta is reported as it is (ADR-267).
+        "verdict": "no_interval",
+    }
+
+
+def _classification_trial_metrics(
+    final: Mapping[str, float | None], record: Mapping[str, Any]
+) -> dict[str, float | None]:
+    """A new run's numbers under the names a classification search records a trial's.
+
+    ``best_val_loss`` comes from the run's run.json, the test scores from its
+    final metrics, as ``blocks._search_utils.run_trial`` takes them from the
+    block's report.
+    """
+    metrics = record.get("metrics")
+    loss = metrics.get(_BEST_VAL_LOSS) if isinstance(metrics, Mapping) else None
+    reproduced: dict[str, float | None] = {_BEST_VAL_LOSS: _finite(loss)}
+    for name, source in _CLASSIFICATION_TRIAL_TEST.items():
+        if source in final:
+            reproduced[name] = final[source]
+    return reproduced
+
+
+def _fold_rows(
+    plan: ReproductionPlan, folds: Sequence[Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Each new fold against the same fold of the record, for information.
+
+    The recorded value is the fold's own only when the K-fold re-ran its
+    recorded seed and that fold finished in the record; else it is None.
+    """
+    children = (plan.record.get("group") or {}).get("children") or []
+    by_fold = {c.get("fold"): c for c in children if isinstance(c, Mapping)}
+    rows: list[dict[str, Any]] = []
+    for fold in folds:
+        child = by_fold.get(fold.get("fold")) or {}
+        recorded_metrics: Mapping[str, Any] = child.get("metrics") or {}
+        same = plan.recorded_is_this_seed and child.get("status") == _SUCCESS
+        new = {k: _finite(v) for k, v in (fold.get("metrics") or {}).items()}
+        names = list(dict.fromkeys([*new, *map(str, recorded_metrics)]))
+        old = {n: _finite(recorded_metrics.get(n)) if same else None for n in names}
+        rows.append(
+            {
+                "fold": fold.get("fold"),
+                "status": fold.get("status"),
+                "run_dir": fold.get("run_dir"),
+                "metrics": compare_metrics(names, old, new, {}, {}),
+            }
+        )
+    return rows
+
+
+def _run_kfold(plan: ReproductionPlan, kfold_for: KFoldRunner) -> dict[str, Any]:
+    """Re-run the whole K-fold on its recorded folds and judge each metric's mean.
+
+    The command's verdict is the means' (ADR-268), marked provisional; each
+    fold's own delta is reported beside it and judges nothing.
+
+    Raises:
+        ValueError: the task has no K-fold here, or the recorded options or
+            config do not validate (nothing trained).
+        RuntimeError: every fold failed.
+    """
+    split = dict(plan.fold_split or {})
+    group: Mapping[str, Any] = plan.record["group"]
+    n_folds = int(split["n_folds"])
+    finished = group.get("n_finished")
+    if _is_seed(finished) and finished < n_folds:
+        logger.warning(
+            "The record's means are over {} of its {} folds; the new ones are "
+            "over the folds this K-fold finishes",
+            finished,
+            n_folds,
+        )
+    if not plan.recorded_is_this_seed:
+        logger.warning(
+            "Seed {} is not the K-fold's recorded seed: each fold's recorded "
+            "value and delta are not reported; the means are still judged",
+            plan.seed,
+        )
+    _warn_own_model(plan.config)
+    report = kfold_for(plan.task, plan.config, split)
+    recorded: Mapping[str, Any] = group.get("aggregates") or {}
+    reproduced: Mapping[str, Any] = report.get("aggregate") or {}
+    names = list(dict.fromkeys([*map(str, recorded), *map(str, reproduced)]))
+    rows = compare_kfold_means(names, recorded, reproduced, n_folds)
+    folds: list[Mapping[str, Any]] = [
+        f for f in report.get("fold_results") or [] if isinstance(f, Mapping)
+    ]
+    run_dirs = [Path(str(f["run_dir"])) for f in folds if f.get("run_dir")]
+    current = [_current_record(d) for d in run_dirs] or [_current_record(None)]
+    return {
+        "bundle": str(plan.bundle),
+        "kind": plan.kind,
+        "seed": plan.seed,
+        **split,
+        "report_dir": report.get("report_dir"),
+        "environment_diff": environment_diff(plan.record, current[0]),
+        "user_code": user_code_report(plan.record, current),
+        "metrics": rows,
+        "folds": _fold_rows(plan, folds),
+        "question": KFOLD_QUESTION,
+        "not_guaranteed": KFOLD_LIMIT,
+        "provisional": True,
+        "provisional_reason": KFOLD_PROVISIONAL,
+        "verdict": overall_verdict(rows),
     }
 
 
@@ -1112,21 +1804,40 @@ def exit_code(verdict: str) -> int:
 
 
 __all__ = [
+    "CLASSIFICATION_KFOLD_BLOCK",
+    "CLASSIFICATION_SWEEP_BLOCKS",
     "COMPARISON",
+    "KFOLD",
+    "KFOLD_FIELDS",
+    "KFOLD_LIMIT",
+    "KFOLD_PROVISIONAL",
+    "KFOLD_QUESTION",
+    "MODELS_MODE",
     "PAIRED_LIMIT",
     "PAIRED_QUESTION",
+    "SWEEP",
+    "SWEEP_LIMIT",
+    "SWEEP_NO_VERDICT",
+    "SWEEP_QUESTION",
     "BundleRecord",
+    "KFoldInterval",
+    "KFoldRunner",
     "PairedInterval",
     "ReproduceError",
     "ReproductionPlan",
     "VariantPlan",
     "bundle_kind",
+    "check_classification_kfold",
+    "check_classification_sweep",
     "check_recorded_differences",
+    "compare_kfold_means",
     "compare_metrics",
     "compare_pairs",
     "dataset_section",
     "environment_diff",
     "exit_code",
+    "kfold_mean_interval",
+    "kfold_split",
     "overall_verdict",
     "paired_differences",
     "paired_prediction_interval",
@@ -1138,6 +1849,9 @@ __all__ = [
     "recorded_value",
     "reproduction_config",
     "run_reproduction",
+    "sweep_trial_config",
+    "sweep_trial_overrides",
+    "sweep_winner",
     "task_of",
     "variant_children",
 ]

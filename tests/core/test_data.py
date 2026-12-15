@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 from PIL import Image
+from torchvision.datasets import ImageFolder
 
 from visionforge.core.data import (
     DataModule,
@@ -271,6 +272,7 @@ class TestLabelVocabulary:
         assert dm.class_names == list(train_classes)
         for loader in (dm.val_loader(), dm.test_loader()):
             dataset = loader.dataset
+            assert isinstance(dataset, ImageFolder)
             assert dataset.classes == list(train_classes)
             assert dataset.class_to_idx == dict(
                 zip(

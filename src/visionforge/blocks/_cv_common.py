@@ -42,6 +42,9 @@ class FoldResult:
     val_size: int
     metrics: dict[str, float] = field(default_factory=dict)
     error: str = ""
+    # The class name of the exception that failed the fold ("" otherwise), so a
+    # K-fold none of whose folds finished can say what went wrong.
+    error_type: str = ""
     # The fold's own run folder; None when it failed before training.
     run_dir: str | None = None
     # The rule that picked the fold's epoch (ADR-242) and the epoch it picked;
@@ -61,6 +64,10 @@ class CrossValidationReport:
     aggregate: dict[str, dict[str, float | int | None]]
     # The rule that picked each fold's epoch (ADR-242).
     select_on: str = "best"
+    # How the folds were drawn, so ``visionforge reproduce`` can draw the same
+    # ones again (ADR-268); None from a runner that does not say.
+    shuffle: bool | None = None
+    fold_seed: int | None = None
 
 
 def fold_drop_last(n_train: int, batch_size: int) -> bool:
@@ -172,6 +179,15 @@ class FoldTask:
     create_model: Callable[[Any], nn.Module]
     create_trainer: Callable[[Any], FoldTrainer]
     metrics: FoldMetrics
+
+
+def fold_splitter(split: FoldSplit) -> KFold:
+    """The sklearn ``KFold`` every task K-fold partitions its samples with."""
+    return KFold(
+        n_splits=split.n_folds,
+        shuffle=split.shuffle,
+        random_state=split.seed if split.shuffle else None,
+    )
 
 
 def _emit_fold_start(
@@ -338,6 +354,7 @@ def _run_fold(
         )
     except Exception as exc:  # noqa: BLE001
         record.error = str(exc)
+        record.error_type = type(exc).__name__
         # An evaluation failure remains a failure even inside the stop window.
         cut = False
         logger.warning("Fold {}/{} failed: {}", record.fold + 1, n_folds, exc)
@@ -358,11 +375,7 @@ def run_folds(context: FoldContext, task: FoldTask) -> CrossValidationReport:
     n_folds = context.split.n_folds
     progress_callback = context.progress_callback
     cancel_token = context.cancel_token
-    splitter = KFold(
-        n_splits=n_folds,
-        shuffle=context.split.shuffle,
-        random_state=context.split.seed if context.split.shuffle else None,
-    )
+    splitter = fold_splitter(context.split)
     folds: list[FoldResult] = []
     for fold_idx, (train_idx, val_idx) in enumerate(
         splitter.split(range(len(context.train_ds)))
@@ -393,6 +406,8 @@ def run_folds(context: FoldContext, task: FoldTask) -> CrossValidationReport:
         folds=folds,
         aggregate=aggregate_folds(folds, task.metrics.aggregate_names),
         select_on=context.select_on,
+        shuffle=context.split.shuffle,
+        fold_seed=context.split.seed,
     )
 
 

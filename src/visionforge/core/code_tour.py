@@ -150,10 +150,12 @@ CLASSIFICATION: tuple[Section, ...] = (
             Note(
                 "if is_train and config.augment:",
                 "code.data.augment",
-                end="T.ToTensor(),",
+                end="steps.append(T.ToTensor())",
                 when=(("augment", "on"),),
             ),
-            Note("T.ToTensor(),", "code.data.tensor", end="return T.Compose"),
+            Note(
+                "steps.append(T.ToTensor())", "code.data.tensor", end="return T.Compose"
+            ),
         ),
         step="data",
         summary="code.summary.classification.data",

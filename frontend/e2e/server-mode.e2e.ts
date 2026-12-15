@@ -110,6 +110,9 @@ test("a person trains on a dataset of their own folder and the run is theirs alo
       .find((value) => value.includes("exemplo-classificacao")),
   );
   expect(datasetPath).toContain(session.profile);
+  // No training yet: the list of her own checkpoints is empty.
+  await openStep(page, "Modelo");
+  await expect(page.getByText(pt.paramPanel.weights.own.empty, { exact: true })).toBeVisible();
   await openStep(page, "Revisão");
 
   const sheet = await train(page);
@@ -127,6 +130,15 @@ test("a person trains on a dataset of their own folder and the run is theirs alo
   const mine: { run_id: string; experiment_name: string }[] = await (await request.get("/api/runs")).json();
   const run = mine.find((r) => r.experiment_name === RUN_NAME);
   expect(run).toBeDefined();
+
+  // The checkpoint the run just saved is offered on the same page, with no
+  // reload (aceite 2026-12-05, achado 2).
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("history-overlay")).toHaveCount(0);
+  await openStep(page, "Modelo");
+  const chooser = page.getByRole("combobox", { name: pt.paramPanel.weights.own.label });
+  await expect(chooser).toContainText("best_model.pth");
+  await expect(page.getByText(pt.paramPanel.weights.own.empty, { exact: true })).toHaveCount(0);
 
   // Bia shares the server and sees none of it.
   const context = await signedInAs(browser, BIA);

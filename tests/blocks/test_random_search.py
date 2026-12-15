@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import random
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -32,7 +32,7 @@ class _TinyBinaryModel(nn.Module):
         self.fc = nn.Linear(3 * 32 * 32, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 @pytest.fixture
@@ -254,6 +254,27 @@ class TestRandomSearchBlockRun:
         base_seed = base_config.training.seed
         expected = [base_seed] * base_config.random_search.n_trials  # type: ignore[union-attr]
         assert seeds_seen == expected
+
+    def test_an_entry_that_could_not_be_written_reaches_the_report(
+        self, base_config: ExperimentConfig
+    ) -> None:
+        """Same contract as the grid (ADR-278): the report says why."""
+        blocker = base_config.output.models_dir / f"{base_config.name}_sweep"
+        blocker.parent.mkdir(parents=True)
+        blocker.write_text("not a folder", encoding="utf-8")
+
+        mock_block = _make_mock_block()
+        mock_block._train_result = None  # no run folder, as a trial that saved none
+        with patch(
+            "visionforge.blocks._search_utils.ClassificationBlock",
+            return_value=mock_block,
+        ):
+            block = RandomSearchBlock()
+            block.setup(base_config)
+            block.run()
+
+        reason = block.report()["history_error"]
+        assert reason.split(":", 1)[0] in {"FileExistsError", "NotADirectoryError"}
 
     def test_empty_search_space_runs_n_trials(
         self, base_config: ExperimentConfig

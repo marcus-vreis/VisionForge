@@ -315,6 +315,29 @@ class TestArtifacts:
         keys = list(grid_2x2_config.grid_search.hyperparameters)  # type: ignore[union-attr]
         assert set(group["children"][0]["overrides"]) == set(keys)
 
+    def test_an_entry_that_could_not_be_written_reaches_the_report(
+        self, grid_2x2_config: ExperimentConfig
+    ) -> None:
+        """The sweep stays completed; its report says the History entry is missing.
+
+        A file where the group's folder goes fails the write as a Windows path
+        past 260 characters does (ADR-278).
+        """
+        blocker = grid_2x2_config.output.models_dir / f"{grid_2x2_config.name}_sweep"
+        blocker.parent.mkdir(parents=True)
+        blocker.write_text("not a folder", encoding="utf-8")
+
+        report = self._run_block(grid_2x2_config).report()
+
+        assert report["successful_trials"] == 4
+        reason = report["history_error"]
+        assert reason.split(":", 1)[0] in {"FileExistsError", "NotADirectoryError"}
+
+    def test_a_written_entry_adds_nothing_to_the_report(
+        self, grid_2x2_config: ExperimentConfig
+    ) -> None:
+        assert "history_error" not in self._run_block(grid_2x2_config).report()
+
     def test_report_returns_best_trial(self, grid_2x2_config: ExperimentConfig) -> None:
         """report() must return dict with best_trial, total_trials, successful_trials."""
         block = self._run_block(grid_2x2_config)

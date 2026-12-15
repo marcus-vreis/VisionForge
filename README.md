@@ -19,8 +19,11 @@ package already carries the built interface.
 
 A step-by-step guide per system (Windows, Linux, macOS), with getting Python
 itself and the usual errors, is in [`docs/INSTALL.md`](https://github.com/marcus-vreis/VisionForge/blob/main/docs/INSTALL.md) (Portuguese).
-On a Mac: Apple Silicon only (PyTorch has no Intel-Mac builds since 2.3),
-training runs on the CPU, and `doctor --fix` is not needed.
+On a Mac: Apple Silicon only (PyTorch has no Intel-Mac builds since 2.3) and
+`doctor --fix` is not needed. The Apple GPU (MPS) is **experimental**: the
+config accepts `device.kind: mps`, and the default `cuda` falls back to it
+before the CPU, but it was never validated on a real Mac. Set
+`device.kind: cpu` to force the CPU.
 
 ```bash
 mkdir my-research && cd my-research
@@ -99,15 +102,17 @@ saved, and they add about 83 MB against the gigabytes PyTorch already pulls.
 The YOLO / RT-DETR backend, Ultralytics, is licensed AGPL-3.0 (see
 *Third-party licenses* below).
 
-Choose the PyTorch build for your hardware. The optional tracking and
-export integrations below are on `development` (**next release**): for local
+Choose the PyTorch build for your hardware. The tracking and export
+integrations below are optional extras: for local
 MLflow tracking, install `visionforge-studio[mlflow]` and enable MLflow in the
 profile picker. From the directory where the GUI started, run
 `mlflow ui --backend-store-uri sqlite:///outputs/mlflow/mlflow.db` to inspect
 training runs of every task, epoch metrics and the final `run.json`; if an export
 fails, open the run in History to retry it. To follow them on
 Weights & Biases, install `visionforge-studio[wandb]`, turn W&B on in the
-profile picker and save an API key there; runs go to a private project. To push
+profile picker and save an API key there; runs go to a private project.
+Comet works the same way (`visionforge-studio[comet]`, a private project in
+your account). To push
 a run's checkpoint, model card and metrics to a private Hugging Face Hub
 repository, install `visionforge-studio[hub]`, save a write token in the
 profile and review the local preview in History before sending
@@ -156,22 +161,29 @@ Every task is configured in the same six steps — Data, Strategy, Model,
 Training, Image and augmentation, and Review. *Train* unlocks on the Review
 step, and the experiment name is suggested from the configuration.
 
-In the **Datasets** panel, the **Explore** tab (**next release**, on
-`development`) inspects classification (`ImageFolder`) and detection (YOLO)
-datasets before training: class and split counts, a paginated thumbnail gallery
-(with bounding boxes drawn for detection), and a background integrity scan for
-unreadable files and exact SHA-256 duplicates across splits. From the same tab,
-you can incorporate new images, merge two datasets, resplit with the test set
-locked by default, or convert between YOLO and COCO — always writing a new
-sibling folder with `visionforge_dataset.json` and leaving the original dataset
-untouched.
+In the **Datasets** panel, the **Explore** tab inspects classification
+(`ImageFolder`) and detection (YOLO) datasets before training: class and split
+counts (with a check on whether the splits share the same class mix), a
+paginated thumbnail gallery (with bounding boxes drawn for detection), and a
+background integrity scan for unreadable files, exact SHA-256 duplicates and,
+on request, near-duplicates across splits. The scan also measures brightness,
+contrast and sharpness, and for detection reports box counts, COCO size groups
+and a centre heat map; for classification, a separate pass lists classes whose
+images look alike. From the same tab, you can incorporate new images, merge two
+datasets, resplit with the test set locked by default, or convert between YOLO
+and COCO — always writing a new sibling folder with `visionforge_dataset.json`
+and leaving the original dataset untouched. The other tasks have an analysis in
+their Data step: targets for regression (distributions, outliers, split shift,
+correlation), masks for segmentation (pixel share per class, coverage,
+mismatched masks) and the dataset itself for anomaly detection (images per
+group, defect types, look-alikes between train and test); the image audit is
+also available in detection, segmentation, regression and anomaly.
 
 While a job runs, the **Results** tab plots loss and task metric curves epoch by
 epoch, shows the learning rate and the best epoch so far, renders the validation
 confusion matrix and optional live Grad-CAM (`training.live_gradcam_every`, with
 `training.live_gradcam_per_class` images of each class) for classification, and lists completed runs during sweeps, comparisons,
-cross-validation and replicates. Beside it, the **Code** tab (**next release**,
-on `development`) reads the real training, validation and evaluation functions
+cross-validation and replicates. Beside it, the **Code** tab reads the real training, validation and evaluation functions
 from the installed package via `inspect` — for classification, regression,
 segmentation, anomaly detection and `torchvision` detection — and highlights the
 branch your configuration takes
@@ -182,7 +194,7 @@ header: each profile logs in with its Google account via `google-colab-cli`
 (installed into an isolated venv under `~/.visionforge/colab-cli`) and can
 queue classification runs on a Colab GPU (`T4`, `L4`, `A100`, `H100`, `G4`) in
 parallel with local training. The VM fetches the dataset from a public URL,
-`torchvision`, Hugging Face, or — in the **next release** — a folder inside
+`torchvision`, Hugging Face, or a folder inside
 Google Drive for desktop; epoch events stream live to the interface, the
 finished run returns as a verified experiment bundle into History, and the VM
 is released when the job ends, fails or is stopped
@@ -195,10 +207,10 @@ intervals, re-running from YAML — is in
 For automation, export the configuration as YAML from the Review step (or copy
 one of the templates in
 [`configs/`](https://github.com/marcus-vreis/VisionForge/tree/main/configs) and
-point `data.base_dir` at your dataset) and run it from the CLI (in the **next
-release**, a `strategy:` + `config:` YAML also runs `replicates`,
-`replicated_comparison`, `sweep`, `cv` and `model_comparison` from the command
-line):
+point `data.base_dir` at your dataset) and run it from the CLI (a `strategy:` +
+`config:` YAML also runs `replicates`, `replicated_comparison`, `sweep` and
+`cv` from the command line; in the **next release**, `strategy.kind:
+model_comparison` also runs a one-seed model comparison):
 
 ```bash
 visionforge run experiment.yaml
@@ -246,7 +258,7 @@ without touching the package.
   dataset fingerprint, so "same data" is a checkable claim.
 - **Paper-ready output** — every report is also written as a `booktabs` LaTeX
   table, with notes stating what each interval covers.
-  In the **next release**, figures are written as PNG at 300 dpi by default; set
+  Figures are written as PNG at 300 dpi by default; set
   `output.figure_formats: [png, pdf, svg]` for vector files, and replicate sets
   also leave a `replicates_strip` figure beside the table.
 - **Data audits and verifiable bundles** — audit splits for unreadable images,
@@ -266,14 +278,16 @@ visionforge reproduce evidence.zip --data datasets/my_dataset
   verified bundle and prints one JSON comparing it with the record: for a
   replicate set, whether the new seed falls inside the 95% prediction interval
   of one seed computed from the set's mean and std (exit code 1 when a metric
-  falls outside it), and the library/device differences. A task of your own
+  falls outside it), and the library/device differences. In the **next
+  release**, a task of your own
   is reproduced with its file from `user_tasks/` in the folder the command
-  runs in: the bundle carries no code. A paired comparison re-trains every
+  runs in: the bundle carries no code. Also in the **next release**, a paired
+  comparison re-trains every
   variant on one seed and is judged on each pair's difference, against the
   prediction interval of one paired difference: it checks that the difference
   repeats, not that its significance does.
 
-  `visionforge export` sends a run to a third-party exporter that an installed
+  In the **next release**, `visionforge export` sends a run to a third-party exporter that an installed
   package declares under the `visionforge.exporters` entry-point group
   (`visionforge export --list`, then `visionforge export outputs/models/my_run
   --to NAME --option key=value`). Guide:
@@ -366,8 +380,9 @@ Worth knowing before you start:
   Roboflow delivers detection (YOLO layout) and classification, and Kaggle
   downloads any archive as published; regression, segmentation and anomaly need
   a dataset already in their layout.
-- **No K-fold for detection or anomaly**, by design: Ultralytics owns its
-  training loop, and an unsupervised fold without anomalies measures nothing.
+- **No K-fold for anomaly**, by design: training sees normal images only, so
+  a fold without anomalies measures nothing (ADR-269). Detection K-fold is in
+  the **next release** (ADR-270).
 
 Found something?
 [Open an issue](https://github.com/marcus-vreis/VisionForge/issues/new/choose).
@@ -408,7 +423,7 @@ VisionForge has no telemetry of its own. It goes online only for:
 | The GUI opens: update check | `pypi.org` (short timeout, cached, silent offline) | `VISIONFORGE_NO_UPDATE_CHECK=1` |
 | A model with pretrained weights, first use | `download.pytorch.org`, `huggingface.co` (timm), GitHub releases (Ultralytics) | turn `pretrained` off |
 | You download a dataset | Roboflow, Kaggle, Hugging Face | don't use the download |
-| You export a run | MLflow server you set, Weights & Biases, DVC remote, Hugging Face Hub, GitHub, Zenodo | don't export |
+| You export a run | MLflow server you set, Weights & Biases, Comet, DVC remote, Hugging Face Hub, GitHub, Zenodo | don't export |
 | You connect Google Colab | PyPI (`google-colab-cli`), Google | don't connect |
 | `visionforge doctor --fix` | `download.pytorch.org` | run `doctor` without `--fix` |
 | `VISIONFORGE_DOCS=1` (API docs pages) | `cdn.jsdelivr.net`, Google Fonts | leave it unset |
@@ -433,8 +448,11 @@ pacote publicado já vem com a interface pronta.
 
 Um passo a passo por sistema (Windows, Linux, macOS), incluindo como instalar o
 próprio Python e os erros mais comuns, está em [`docs/INSTALL.md`](https://github.com/marcus-vreis/VisionForge/blob/main/docs/INSTALL.md).
-No Mac: só Apple Silicon (o PyTorch não tem versões para Mac Intel desde a 2.3),
-o treino roda na CPU e o `doctor --fix` não é necessário.
+No Mac: só Apple Silicon (o PyTorch não tem versões para Mac Intel desde a 2.3) e
+o `doctor --fix` não é necessário. A GPU da Apple (MPS) é **experimental**: o
+config aceita `device.kind: mps`, e o `cuda` padrão cai para ela antes da CPU,
+mas ela nunca foi validada num Mac de verdade. Use `device.kind: cpu` para
+forçar a CPU.
 
 ```bash
 mkdir minha-pesquisa && cd minha-pesquisa
@@ -514,8 +532,7 @@ O backend YOLO / RT-DETR, o Ultralytics, tem licença AGPL-3.0 (veja
 *Licenças de terceiros* abaixo).
 
 Escolha a versão do PyTorch compatível com o seu hardware. As integrações
-opcionais de acompanhamento e exportação abaixo estão na branch `development`
-(**próxima release**): para acompanhar
+de acompanhamento e exportação abaixo são extras opcionais: para acompanhar
 treinos de qualquer tarefa localmente, instale `visionforge-studio[mlflow]` e ative
 MLflow no seletor de perfis. Na pasta em que abriu a GUI, execute
 `mlflow ui --backend-store-uri sqlite:///outputs/mlflow/mlflow.db` para ver
@@ -523,7 +540,8 @@ os parâmetros, as métricas por época e o `run.json` final. Se a exportação
 falhar, abra a execução no Histórico para tentar novamente. Para acompanhar
 no Weights & Biases, instale `visionforge-studio[wandb]`, ligue o W&B no
 seletor de perfis e salve lá uma chave de API; os treinos vão para um projeto
-privado. Para enviar o checkpoint, o model card e as métricas de um treino a um
+privado. O Comet funciona do mesmo jeito (`visionforge-studio[comet]`, projeto
+privado na sua conta). Para enviar o checkpoint, o model card e as métricas de um treino a um
 repositório privado do Hugging Face Hub, instale `visionforge-studio[hub]`,
 salve um token de escrita no perfil e confira a prévia local no Histórico antes
 de enviar
@@ -573,15 +591,24 @@ Toda tarefa é configurada nas mesmas seis etapas — Dados, Estratégia, Modelo
 Treinamento, Imagem e aumento, e Revisão. O botão *Treinar* destrava na Revisão
 e o nome do experimento vem sugerido a partir da configuração.
 
-No painel **Datasets**, a aba **Explorar** (**próxima release**, em
-`development`) inspeciona datasets de classificação (`ImageFolder`) e detecção
-(YOLO) antes do treino: contagem por classe e divisão, galeria paginada de
-miniaturas (com caixas desenhadas na detecção) e varredura de integridade em
-segundo plano para arquivos ilegíveis e cópias exatas por SHA-256 entre
-divisões. Na mesma aba dá para incorporar novas imagens, juntar dois datasets,
-refazer a divisão mantendo o conjunto de teste travado por padrão ou converter
-entre YOLO e COCO — sempre gravando uma pasta irmã nova com
-`visionforge_dataset.json`, sem alterar o dataset original.
+No painel **Datasets**, a aba **Explorar** inspeciona datasets de classificação
+(`ImageFolder`) e detecção (YOLO) antes do treino: contagem por classe e
+divisão (com a checagem de que as divisões têm a mesma mistura de classes),
+galeria paginada de miniaturas (com caixas desenhadas na detecção) e varredura
+de integridade em segundo plano para arquivos ilegíveis, cópias exatas por
+SHA-256 e, sob pedido, quase-duplicatas entre divisões. A varredura mede também
+brilho, contraste e nitidez e, na detecção, traz contagem de caixas, grupos de
+tamanho do COCO e um mapa de calor dos centros; na classificação, uma passada à
+parte lista as classes cujas imagens se parecem. Na mesma aba dá para
+incorporar novas imagens, juntar dois datasets, refazer a divisão mantendo o
+conjunto de teste travado por padrão ou converter entre YOLO e COCO — sempre
+gravando uma pasta irmã nova com `visionforge_dataset.json`, sem alterar o
+dataset original. As outras tarefas têm uma análise na etapa Dados: alvos na
+regressão (distribuições, outliers, deslocamento entre divisões, correlação),
+máscaras na segmentação (fração de pixels por classe, cobertura, máscaras
+incompatíveis) e o próprio dataset na detecção de anomalias (imagens por grupo,
+tipos de defeito, parecidas entre treino e teste); a auditoria de imagens
+também existe na detecção, na segmentação, na regressão e na anomalia.
 
 Enquanto o treino roda, a aba **Resultados** desenha as curvas de loss e da
 métrica da tarefa época a época, mostra o learning rate e a melhor época até ali,
@@ -589,7 +616,7 @@ exibe a matriz de confusão da validação e o Grad-CAM ao vivo opcional
 (`training.live_gradcam_every`, com `training.live_gradcam_per_class` imagens de
 cada classe) na classificação, e lista as execuções já
 concluídas em buscas, comparações, validação cruzada e réplicas. Ao lado dela, a
-aba **Código** (**próxima release**, em `development`) lê do pacote instalado,
+aba **Código** lê do pacote instalado,
 com `inspect`, as funções reais de treino, validação e avaliação — em
 classificação, regressão, segmentação, detecção de anomalias e detecção
 `torchvision` — e marca o caminho que a sua configuração segue
@@ -600,7 +627,7 @@ cabeçalho: cada perfil entra com a sua conta Google pela `google-colab-cli`
 (instalada num ambiente isolado em `~/.visionforge/colab-cli`) e enfileira
 treinos de classificação numa GPU do Colab (`T4`, `L4`, `A100`, `H100`, `G4`)
 em paralelo com a fila local. A máquina virtual busca o dataset de uma URL
-pública, do `torchvision`, do Hugging Face ou — na **próxima release** — de uma
+pública, do `torchvision`, do Hugging Face ou de uma
 pasta dentro do Google Drive para desktop; os eventos de cada época chegam ao
 vivo na interface, a execução concluída volta como bundle verificado para o
 Histórico e a máquina é liberada quando o trabalho termina, falha ou é parado
@@ -613,10 +640,11 @@ confiança, repetir a partir do YAML — está em
 Para automação, exporte a configuração como YAML na etapa de Revisão (ou copie
 um dos modelos em
 [`configs/`](https://github.com/marcus-vreis/VisionForge/tree/main/configs) e
-aponte `data.base_dir` para o seu dataset) e rode pelo CLI (na **próxima
-release**, um YAML com `strategy:` + `config:` também executa `replicates`,
-`replicated_comparison`, `sweep`, `cv` e `model_comparison` pela linha de
-comando):
+aponte `data.base_dir` para o seu dataset) e rode pelo CLI (um YAML com
+`strategy:` + `config:` também executa `replicates`, `replicated_comparison`,
+`sweep` e `cv` pela linha de comando; na **próxima release**,
+`strategy.kind: model_comparison` também executa uma comparação de modelos de
+uma seed):
 
 ```bash
 visionforge run experiment.yaml
@@ -663,8 +691,8 @@ sem tocar no pacote.
   uma impressão digital do dataset, para que "mesmos dados" seja uma afirmação
   verificável.
 - **Saída pronta para artigo** — todo relatório sai também como tabela LaTeX
-  `booktabs`, com notas dizendo o que cada intervalo cobre. Na **próxima
-  release**, as figuras saem em PNG a 300 dpi por padrão; defina
+  `booktabs`, com notas dizendo o que cada intervalo cobre. As figuras
+  saem em PNG a 300 dpi por padrão; defina
   `output.figure_formats: [png, pdf, svg]` para arquivos vetoriais, e conjuntos
   de réplicas também deixam uma figura `replicates_strip` ao lado da tabela.
 - **Auditoria de dados e pacotes verificáveis** — audite as divisões atrás de
@@ -685,14 +713,15 @@ visionforge reproduce evidencia.zip --data datasets/meu_dataset
   o registro: num conjunto de réplicas, se a semente nova cai no intervalo de
   predição de 95% de uma semente, calculado da média e do desvio do conjunto
   (código de saída 1 quando uma métrica fica fora dele), e as diferenças de
-  bibliotecas e dispositivo. Uma tarefa própria é reproduzida com o arquivo
+  bibliotecas e dispositivo. Na **próxima release**, uma tarefa própria é
+  reproduzida com o arquivo
   dela em `user_tasks/` da pasta onde o comando roda: o pacote não carrega
-  código. Uma comparação pareada retreina cada variante numa semente e é
+  código. Também na **próxima release**, uma comparação pareada retreina cada variante numa semente e é
   julgada pela diferença de cada par, contra o intervalo de predição de uma
   diferença pareada: confere que a diferença se repete, não que a
   significância se repete.
 
-  `visionforge export` envia um run para um exportador de terceiros que um
+  Na **próxima release**, `visionforge export` envia um run para um exportador de terceiros que um
   pacote instalado declara no grupo de entry-points `visionforge.exporters`
   (`visionforge export --list`, depois `visionforge export outputs/models/meu_run
   --to NOME --option chave=valor`). Guia:
@@ -785,8 +814,9 @@ Vale saber antes de começar:
   detecção (layout YOLO) e classificação, e o Kaggle baixa o arquivo como o
   autor publicou; regressão, segmentação e anomalia precisam de um dataset já
   no formato delas.
-- **Sem K-fold em detecção e anomalia**, de propósito: o Ultralytics é dono do
-  próprio laço de treino, e um fold de validação sem anomalias não mede nada.
+- **Sem K-fold em anomalia**, de propósito: o treino vê só imagens normais, e
+  um fold sem anomalias não mede nada (ADR-269). O K-fold de detecção chega na
+  **próxima release** (ADR-270).
 
 Achou algum problema?
 [Abra uma issue](https://github.com/marcus-vreis/VisionForge/issues/new/choose).
@@ -828,7 +858,7 @@ O VisionForge não tem telemetria própria. Ele só acessa a internet em:
 | A interface abre: checagem de atualização | `pypi.org` (timeout curto, cache, silenciosa offline) | `VISIONFORGE_NO_UPDATE_CHECK=1` |
 | Modelo com pesos pré-treinados, primeiro uso | `download.pytorch.org`, `huggingface.co` (timm), releases do GitHub (Ultralytics) | desligue `pretrained` |
 | Você baixa um dataset | Roboflow, Kaggle, Hugging Face | não use o download |
-| Você exporta um run | servidor MLflow que você configurou, Weights & Biases, remoto do DVC, Hugging Face Hub, GitHub, Zenodo | não exporte |
+| Você exporta um run | servidor MLflow que você configurou, Weights & Biases, Comet, remoto do DVC, Hugging Face Hub, GitHub, Zenodo | não exporte |
 | Você conecta o Google Colab | PyPI (`google-colab-cli`), Google | não conecte |
 | `visionforge doctor --fix` | `download.pytorch.org` | rode o `doctor` sem `--fix` |
 | `VISIONFORGE_DOCS=1` (páginas da documentação da API) | `cdn.jsdelivr.net`, Google Fonts | deixe sem definir |

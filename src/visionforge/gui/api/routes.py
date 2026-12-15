@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
+from visionforge.core.run_record_version import load_run_record
 from visionforge.core.run_trackers import TrackerFactory
 from visionforge.gui.api import execution, submission, training_routes
 from visionforge.gui.api.coco_routes import router as coco_router
@@ -396,9 +397,7 @@ async def resume_run(run_id: str, profile: ProfileDep) -> RunResponse:
         raise HTTPException(409, tr("evidence.export_busy"))
     _reject_unresumable(run_dir, profile)
     try:
-        data: dict[str, Any] = json.loads(
-            (run_dir / RUN_FILENAME).read_text(encoding="utf-8")
-        )
+        data = load_run_record(run_dir / RUN_FILENAME)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, tr(RUN_BAD_JSON_KEY, error=exc)) from exc
 
@@ -466,9 +465,8 @@ async def export_run_markdown(
     run_dir = _find_run_dir(run_id, profile)
     if run_dir is None:
         raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
-    run_json_path = run_dir / RUN_FILENAME
     try:
-        data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
+        data = load_run_record(run_dir / RUN_FILENAME)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, tr(RUN_BAD_JSON_KEY, error=exc)) from exc
 

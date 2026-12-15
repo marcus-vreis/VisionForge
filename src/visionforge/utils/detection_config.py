@@ -316,7 +316,27 @@ def load_detection_config(path: Path | str) -> DetectionConfig:
     return DetectionConfig.model_validate(migrate_config_dict(raw))
 
 
+def check_detection_kfold(config: DetectionConfig, select_on: str) -> None:
+    """Refuse a detection K-fold whose folds could not be built as asked (ADR-270).
+
+    The folds divide the images of ``data.base_dir``'s train split, so a config
+    that reads its splits from ``data.data_yaml`` is refused. ``select_on:
+    last`` follows ADR-242: Ultralytics' early stopping (``training.patience``)
+    would let the fold's validation decide the last epoch; the torchvision loop
+    has no early stopping.
+
+    Raises:
+        ValueError: naming what to change in the config.
+    """
+    if config.data.data_yaml is not None:
+        raise ValueError(tr("cv.detection_needs_base_dir"))
+    patience = config.training.patience
+    if select_on == "last" and config.model.backend == "ultralytics" and patience:
+        raise ValueError(tr("cv.detection_last_patience", patience=patience))
+
+
 __all__ = [
+    "check_detection_kfold",
     "DetectionConfig",
     "DetectionModelConfig",
     "DetectionDataConfig",

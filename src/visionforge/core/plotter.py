@@ -4,6 +4,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
+import numpy.typing as npt
 import seaborn as sns
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
@@ -140,8 +141,8 @@ class MetricsPlotter:
 
     @staticmethod
     def regression_scatter(
-        y_true: list[float] | np.ndarray,
-        y_pred: list[float] | np.ndarray,
+        y_true: npt.ArrayLike,
+        y_pred: npt.ArrayLike,
         save_path: Path,
         *,
         formats: Sequence[str] = DEFAULT_FORMATS,

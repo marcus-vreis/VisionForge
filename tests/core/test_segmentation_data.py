@@ -155,8 +155,10 @@ class TestSegmentationDataset:
             preprocessing_cfg=d.preprocessing,
             is_train=False,
         )
-        with pytest.raises(ValueError, match="single-channel"):
+        with pytest.raises(ValueError, match="single-channel") as caught:
             _ = ds[0]
+        # It names the conversion instead of calling the map "not implemented".
+        assert "dataset_rgb_masks" in str(caught.value)
 
     def test_dataset_is_picklable(self, tmp_path: Path) -> None:
         _make_split(tmp_path, "train", 2)

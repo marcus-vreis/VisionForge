@@ -1,6 +1,6 @@
 import json
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
@@ -10,6 +10,7 @@ import torch.nn as nn
 
 from visionforge.blocks.classification import ClassificationBlock
 from visionforge.utils.config import ExperimentConfig
+from visionforge.utils.messages import Lang, using_lang
 
 
 class TinyBinaryModel(nn.Module):
@@ -20,7 +21,7 @@ class TinyBinaryModel(nn.Module):
         self.fc = nn.Linear(3 * 32 * 32, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 @pytest.fixture
@@ -152,20 +153,24 @@ class TestClassificationBlock:
         assert "eval" in report
         assert "accuracy" in report["eval"]
 
-    def test_infer_mode_raises_not_implemented(
-        self, train_config: ExperimentConfig
+    @pytest.mark.parametrize(
+        ("lang", "expected"),
+        [("en", "batch_prediction"), ("pt", "batch_prediction")],
+    )
+    def test_infer_mode_is_rejected_at_validation(
+        self, train_config: ExperimentConfig, lang: Lang, expected: str
     ) -> None:
-        """run() with mode='infer' must raise NotImplementedError."""
-        config = ExperimentConfig.model_validate(
-            {
-                **train_config.model_dump(mode="json"),
-                "classification": {"mode": "infer"},
-            }
-        )
-        block = ClassificationBlock()
-        block.setup(config)
-        with pytest.raises(NotImplementedError):
-            block.run()
+        """mode='infer' fails at config load (ADR-002), pointing to batch prediction."""
+        raw = {
+            **train_config.model_dump(mode="json"),
+            "classification": {"mode": "infer"},
+        }
+        with using_lang(lang), pytest.raises(ValueError) as exc:
+            ExperimentConfig.model_validate(raw)
+        message = str(exc.value)
+        assert "classification.mode" in message
+        assert expected in message
+        assert "NotImplementedError" not in message
 
     def test_evaluate_mode_requires_checkpoint(
         self, train_config: ExperimentConfig

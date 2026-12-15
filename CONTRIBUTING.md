@@ -196,6 +196,11 @@ would never run.
 trainings behind a live server, ADR-060) are deselected by `addopts`. It runs on
 push, not on commit, so a commit takes seconds (ADR-186). To run it by hand:
 `pre-commit run pytest --hook-stage pre-push --all-files`.
+
+The hook runs `python -m pytest` with the project's virtualenv, found in this
+checkout or, for a `git worktree`, in the main one; set `VISIONFORGE_PYTHON` to
+a Python executable to use another. It never calls `uv run` or `uv sync`, and
+fails with a message when it finds no virtualenv (ADR-272).
 The coverage gate is `--cov-fail-under=93` in the `tests` job of
 `.github/workflows/ci.yml`, the only place it is set (measured 95% on the full
 fast suite). It lives there and not in `.coveragerc` on purpose: `pytest` always

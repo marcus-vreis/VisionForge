@@ -32,7 +32,6 @@ from __future__ import annotations
 
 import contextlib
 import csv
-import json
 import os
 from collections.abc import Iterable
 from dataclasses import asdict
@@ -44,7 +43,13 @@ from loguru import logger
 
 from visionforge.core.cancellation import STOPPED, CancellationToken, job_was_stopped
 from visionforge.core.latex_export import report_to_latex
+from visionforge.core.run_record_version import (
+    UnsupportedRecordVersionError,
+    load_run_record,
+    version_header,
+)
 from visionforge.core.strict_json import dumps_strict, json_safe
+from visionforge.core.user_code import USER_CODE_KEY, merge_user_code
 from visionforge.utils.messages import tr
 from visionforge.utils.paths import validate_path_component
 
@@ -57,6 +62,10 @@ if TYPE_CHECKING:
     from visionforge.core.task_runner import TaskRunner
 
 GroupKind = Literal["replicates", "replicated_comparison", "kfold", "sweep"]
+
+# The key a group job's report gains when its History entry could not be
+# written: the exception's type and text (ADR-278). Absent when it was written.
+HISTORY_ERROR_KEY = "history_error"
 
 # The folder under the models directory holds one sub-folder per group, named
 # by the group id, so running the same set twice leaves both in History rather
@@ -195,7 +204,7 @@ def _copy_sweep_group(group: dict[str, Any], report: dict[str, Any]) -> None:
 
 
 def _copy_kfold_group(group: dict[str, Any], report: dict[str, Any]) -> None:
-    """Copy fold children and their reported aggregates."""
+    """Copy fold children, their reported aggregates and how the folds were made."""
     children = [_fold_child(row) for row in report.get("fold_results") or []]
     group.update(
         {
@@ -204,6 +213,12 @@ def _copy_kfold_group(group: dict[str, Any], report: dict[str, Any]) -> None:
             "n_finished": _count(children),
             "children": children,
             "aggregates": report.get("aggregate") or {},
+            # The epoch rule and the partition: what `visionforge reproduce`
+            # needs to re-run the same folds (ADR-268). None when the report
+            # does not say; a reproduction refuses such a record.
+            "select_on": report.get("select_on"),
+            "shuffle": report.get("shuffle"),
+            "fold_seed": report.get("fold_seed"),
         }
     )
 
@@ -264,10 +279,14 @@ def _copy_comparison_group(group: dict[str, Any], report: dict[str, Any]) -> Non
 
 def _read_json(path: Path) -> dict[str, Any] | None:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
+        return load_run_record(path)
+    except UnsupportedRecordVersionError as exc:
+        # A child of a newer contract is not rewritten by a build that cannot
+        # read it: it stays a loose run, and the log says why.
+        logger.warning("{}: {}", path, exc)
+        return None
     except (OSError, ValueError):
         return None
-    return data if isinstance(data, dict) else None
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
@@ -348,7 +367,7 @@ def write_run_group(
         if child["run_dir"]
     ]
 
-    total_epochs, donor = _tag_group_children(child_paths, group_id)
+    total_epochs, donor, user_code = _tag_group_children(child_paths, group_id)
 
     # Task identity and provenance come from a child: a researcher-defined task
     # stamps ``task: custom:<key>`` at the top level, which the group's own
@@ -366,6 +385,10 @@ def write_run_group(
         )
         if donor is not None and key in donor
     }
+    # Every child's files, not the donor's alone: a comparison's variants can
+    # name different custom models (ADR-266).
+    if user_code is not None:
+        inherited[USER_CODE_KEY] = user_code
 
     metrics: dict[str, Any] = {"total_epochs": total_epochs}
     _copy_group_metrics(group, config, donor, metrics)
@@ -373,6 +396,7 @@ def write_run_group(
     metrics.update(extra_metrics or {})
     run_dir.mkdir(parents=True, exist_ok=True)
     run_json: dict[str, Any] = {
+        **version_header(),
         "id": group_id,
         "experiment": name,
         **inherited,
@@ -397,16 +421,18 @@ def write_run_group(
 
 def _tag_group_children(
     child_paths: list[Path], group_id: str
-) -> tuple[int, dict[str, Any] | None]:
-    """Tag readable children and retain their epoch total and first donor."""
+) -> tuple[int, dict[str, Any] | None, dict[str, Any] | None]:
+    """Tag readable children; keep their epoch total, first donor and code files."""
     total_epochs = 0
     donor: dict[str, Any] | None = None
+    code_blocks: list[Any] = []
     for path in child_paths:
         data = _read_json(path)
         if data is None:
             logger.warning("Replicate group {}: no readable {}", group_id, path)
             continue
         donor = donor or data
+        code_blocks.append(data.get(USER_CODE_KEY))
         total_epochs += int((data.get("metrics") or {}).get("total_epochs") or 0)
         data["group_id"] = group_id
         try:
@@ -422,7 +448,7 @@ def _tag_group_children(
                 exc,
             )
 
-    return total_epochs, donor
+    return total_epochs, donor, merge_user_code(code_blocks)
 
 
 def _copy_group_metrics(
@@ -665,9 +691,10 @@ def record_run_group(
     just written; this writes the ``run.json`` that ties them together, copied
     from that report, under the config's ``output.models_dir`` (``models_dir``
     when the config names none). It is the last step of a job whose training
-    and report are already done, so a failure here is logged rather than
-    turned into a failed job: the researcher keeps a report and loses only the
-    grouped entry.
+    and report are already done, so a failure here does not fail the job: the
+    researcher keeps a report and loses only the grouped entry, and the report
+    says why in ``history_error`` so the result does not read as complete
+    (ADR-278).
     """
     target = Path((config.get("output") or {}).get("models_dir") or models_dir)
     try:
@@ -681,8 +708,9 @@ def record_run_group(
             models_dir=target,
         )
     # the report is on disk; do not fail the job
-    except Exception:  # noqa: BLE001
+    except Exception as exc:  # noqa: BLE001
         logger.exception("Could not write the History entry of group {}", run_id)
+        report[HISTORY_ERROR_KEY] = f"{type(exc).__name__}: {exc}"
 
 
 def record_sweep_group(
@@ -718,6 +746,8 @@ def record_sweep_group(
     record_run_group(
         "sweep", run_id, config, group_report, report_name, models_dir=models_dir
     )
+    if HISTORY_ERROR_KEY in group_report:
+        report[HISTORY_ERROR_KEY] = group_report[HISTORY_ERROR_KEY]
 
 
 def finish_replicates(
@@ -899,6 +929,31 @@ def finish_model_comparison(
     return report
 
 
+# What of a fold's exception the K-fold's own error repeats: enough to name the
+# cause, short enough for the line the GUI shows.
+_CAUSE_CHARS = 500
+
+
+def _all_folds_failed(folds: list[Any]) -> str:
+    """The error of a K-fold none of whose folds finished, with the first cause.
+
+    Each fold's exception is caught and logged, so without this the job only
+    said that every fold failed and the reason stayed in the server's log.
+    """
+    for fold in folds:
+        if fold.status != "failed":
+            continue
+        kind = getattr(fold, "error_type", "")
+        text = " ".join(str(fold.error).split())
+        if not (kind or text):
+            continue
+        cause = f"{kind}: {text}" if kind and text else kind or text
+        if len(cause) > _CAUSE_CHARS:
+            cause = cause[: _CAUSE_CHARS - 1] + "…"
+        return tr("group.all_folds_failed", fold=fold.fold + 1, cause=cause)
+    return tr("group.all_folds_failed_no_cause")
+
+
 def finish_kfold(
     cv: Any,
     *,
@@ -921,13 +976,21 @@ def finish_kfold(
     """
     stopped = job_was_stopped([f.status for f in cv.folds], n_folds, token)
     if not any(f.status == _SUCCESS for f in cv.folds) and not stopped:
-        raise RuntimeError("All folds failed — no aggregate available.")
+        raise RuntimeError(_all_folds_failed(cv.folds))
     report: dict[str, Any] = {
         "n_folds": cv.n_folds,
         "metric": cv.metric,
         # The rule that picked each fold's epoch (ADR-242).
         "select_on": cv.select_on,
-        "fold_results": [asdict(f) for f in cv.folds],
+        # How the folds were drawn (ADR-268); a CV runner that does not say
+        # leaves them None.
+        "shuffle": getattr(cv, "shuffle", None),
+        "fold_seed": getattr(cv, "fold_seed", None),
+        # ``error_type`` only words the error above; the report and its
+        # ranking CSV keep the columns they had.
+        "fold_results": [
+            {k: v for k, v in asdict(f).items() if k != "error_type"} for f in cv.folds
+        ],
         "aggregate": cv.aggregate,
         "successful_folds": sum(1 for f in cv.folds if f.status == _SUCCESS),
         "stopped": stopped,
@@ -941,6 +1004,7 @@ def finish_kfold(
 
 
 __all__ = [
+    "HISTORY_ERROR_KEY",
     "GroupKind",
     "build_group",
     "comparison_report",

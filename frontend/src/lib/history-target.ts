@@ -51,6 +51,16 @@ function unitFolders(rows: unknown): string[] {
   return names;
 }
 
+/** Why a finished strategies job has no History entry, or null when it has one.
+ *
+ * The server keeps the job completed when only its group `run.json` failed to
+ * be written, and says why in the report's `history_error` (ADR-278).
+ */
+export function historyErrorOf(report: unknown): string | null {
+  const reason = asDict(report)?.["history_error"];
+  return typeof reason === "string" && reason !== "" ? reason : null;
+}
+
 /** Where `result` is in History, or null when no entry can be named. */
 export function historyTargetForResult(
   result: Pick<RunResult, "run_id" | "report">,

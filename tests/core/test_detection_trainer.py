@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
@@ -905,7 +905,7 @@ _BN_BUILDERS = ["ssdlite320_mobilenet_v3_large", "fasterrcnn_resnet50_fpn"]
 
 def _bn_state(model: nn.Module) -> dict[str, torch.Tensor]:
     return {
-        f"{name}.{key}": buf.clone()
+        f"{name}.{key}": cast(torch.Tensor, buf).clone()
         for name, module in model.named_modules()
         if isinstance(module, nn.modules.batchnorm._BatchNorm)
         for key, buf in (
@@ -969,7 +969,7 @@ def test_val_loss_restores_each_modules_previous_mode(tmp_path: Path) -> None:
 
         def forward(self, images: Any, targets: Any = None) -> Any:
             self.seen = [m.training for m in self.body]
-            return {"loss": self.body[0].weight.sum()}
+            return {"loss": cast(nn.BatchNorm2d, self.body[0]).weight.sum()}
 
     det = _Det()
     det.train()

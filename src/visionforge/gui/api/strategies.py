@@ -81,6 +81,9 @@ from visionforge.gui.api.submission import _task_label_from_config
 
 # The K-fold fronts, looked up here when a job starts so a test can replace them.
 from visionforge.gui.api.task_kfold import (
+    run_detection_cross_validation as run_detection_cross_validation,
+)
+from visionforge.gui.api.task_kfold import (
     run_regression_cross_validation as run_regression_cross_validation,
 )
 from visionforge.gui.api.task_kfold import (
@@ -282,13 +285,17 @@ def _start_task_cv(
     cv_fn: Callable[..., Any],
     task_label: str,
     profile: Profile,
+    check: Callable[[Any, str], None] | None = None,
 ) -> RunResponse:
     """Validate the config and queue a K-fold run for one task.
 
-    ``cv_fn`` is the task's CV runner (regression/segmentation) — same keyword
-    signature, same report shape.
+    ``cv_fn`` is the task's CV runner (regression, segmentation, detection) —
+    same keyword signature, same report shape. ``check`` is the task's own
+    refusal of a config and ``select_on`` its folds cannot run, called before
+    the job is queued.
 
     Raises:
+        HTTPException: 422 with the message ``check`` raised.
         RequestValidationError: 422 if the base task config is invalid.
     """
     # Both the config the folds train from and the dict the report is written
@@ -296,6 +303,11 @@ def _start_task_cv(
     req = req.model_copy(update={"config": profile.scope_dict(req.config)})
     config = _validated(config_type, req.config)
     confine_config(config, profile)
+    if check is not None:
+        try:
+            check(config, req.select_on)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     run_id = _new_run_id(f"{config.name}_cv")
     return _submit_group(

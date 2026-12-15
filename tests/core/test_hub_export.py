@@ -474,3 +474,19 @@ def test_short_private_words_count_only_as_whole_parts(
     stem: str, private: bool
 ) -> None:
     assert _is_private(stem) is private
+
+
+@pytest.mark.parametrize(
+    ("task", "expected"),
+    [
+        ("binary", "classification"),
+        ("multiclass", "classification"),
+        ("multilabel", "unknown"),  # not a schema task: no dead branch for it
+    ],
+)
+def test_public_task_merges_only_schema_classification_modes(
+    task: str, expected: str
+) -> None:
+    from visionforge.core.hub_export import _public_task
+
+    assert _public_task({}, {"task": task}) == expected

@@ -106,6 +106,8 @@ class _Report(_Checked):
     metric: _Name
     stopped: bool
     report_dir: Annotated[str, Field(max_length=4096)]
+    # Why the job's History entry was not written, when it was not (ADR-278).
+    history_error: _Text | None = None
 
     def rows(self) -> list[_Row]:
         """Every unit the report names a run folder for."""

@@ -51,6 +51,7 @@ def test_which_routes_write_new_data() -> None:
         "POST /api/detection/run",
         "POST /api/segmentation/sweep",
         "POST /api/regression/cv",
+        "POST /api/detection/cv",
         "POST /api/anomaly/compare",
         "POST /api/classification/replicates",
         "POST /api/detection/replicated-comparison",
@@ -73,7 +74,7 @@ def test_which_routes_write_new_data() -> None:
         assert key in growing
     # A new route that answers on a server changes this number: decide whether
     # it writes new data before changing it.
-    assert len(growing) == 38
+    assert len(growing) == 39
     # Reading, planning, cancelling, sending elsewhere and deleting never count.
     for key in (
         "GET /api/runs",
@@ -157,7 +158,10 @@ def unlimited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestC
 
 
 def _profile(tmp_path: Path, headers: dict[str, str]) -> Path:
-    return tmp_path / "profiles" / user_slug(headers["X-Forwarded-User"])
+    # Typed here: the pre-commit mypy, without the app's dependencies, reads
+    # user_slug as Any and refuses to return it as a Path.
+    slug: str = user_slug(headers["X-Forwarded-User"])
+    return tmp_path / "profiles" / slug
 
 
 def _heavy_run(client: TestClient, tmp_path: Path, headers: dict[str, str]) -> Path:

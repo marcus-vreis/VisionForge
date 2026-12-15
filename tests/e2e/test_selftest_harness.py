@@ -93,7 +93,8 @@ class TestCaseTable:
     def test_cv_only_where_the_endpoint_exists(self, tmp_path: Path) -> None:
         cases = build_cases(tmp_path, TASKS, ("cv",))
         cv_tasks = {c.task for c in cases}
-        assert cv_tasks == {"classification", "regression", "segmentation"}
+        # Detection has K-fold since ADR-270; anomaly has none (ADR-269).
+        assert cv_tasks == {"classification", "regression", "segmentation", "detection"}
 
     def test_no_sweep_where_there_is_no_validation_split(self, tmp_path: Path) -> None:
         """Anomaly has nothing labelled to select on; its sweep is refused (ADR-131)."""

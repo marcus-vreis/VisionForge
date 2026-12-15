@@ -4,6 +4,7 @@ import {
   buildDetectionDataPayload,
   buildDetectionPayload,
   detectionFormFromPayload,
+  detectionKfoldNeedsFolder,
   buildDetectionTrainingPayload,
   defaultModelForBackend,
   isValidModelForBackend,
@@ -12,6 +13,13 @@ import {
 } from "./detection-models";
 
 describe("detection-models", () => {
+  it("says the K-fold needs a folder only for a data.yaml source (ADR-270)", () => {
+    const form = makeDefaultDetectionForm();
+    expect(detectionKfoldNeedsFolder(form)).toBe(false);
+    form.data.source = "yaml";
+    expect(detectionKfoldNeedsFolder(form)).toBe(true);
+  });
+
   it("defaults to the first model of each backend", () => {
     expect(defaultModelForBackend("ultralytics")).toBe("yolo11n");
     expect(defaultModelForBackend("torchvision")).toBe("fasterrcnn_resnet50_fpn");

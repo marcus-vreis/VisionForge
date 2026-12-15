@@ -86,11 +86,15 @@ derruba a CLI. Um nome duplicado é ignorado do mesmo modo.
   ambiente no plugin; nunca em `--option`, que fica no histórico do shell.
 - **Stability.** `RunExporter`, `ExportResult` and the group name are the
   public surface while the version is below 1.0: they change only in a minor
-  release, with a note in the CHANGELOG. The shape of `run.json` is not part of
-  it: read the keys you need and tolerate the rest. · `RunExporter`,
+  release, with a note in the CHANGELOG. `run.json` follows its own policy,
+  [`docs/STABILITY.md`](../STABILITY.md): read the keys you need, tolerate the
+  rest, and a record whose `record_version` is newer than the running
+  VisionForge never reaches your plugin (ADR-275). · `RunExporter`,
   `ExportResult` e o nome do grupo são a superfície pública enquanto a versão
   está abaixo de 1.0: mudam só numa versão menor, com nota no CHANGELOG. O
-  formato do `run.json` não faz parte dela: leia as chaves de que precisa e
-  tolere o resto.
+  `run.json` segue a política própria, [`docs/STABILITY.md`](../STABILITY.md):
+  leia as chaves de que precisa, tolere o resto, e um registro cujo
+  `record_version` é mais novo que o VisionForge em uso nunca chega ao plugin
+  (ADR-275).
 - **Scope.** The command is CLI-only; the GUI does not list plugins. · O
   comando existe só na CLI; a interface não lista plugins.
