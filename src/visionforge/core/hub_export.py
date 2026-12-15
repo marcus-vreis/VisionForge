@@ -240,7 +240,7 @@ def _copy_checkpoint(root: Path, model: str, checkpoint: Path, target: Path) -> 
 def _public_task(data: dict[str, Any], config: Any) -> str:
     """The run's task family, or ``unknown``; classification modes are merged."""
     task = config.get("task") if isinstance(config, dict) else data.get("task")
-    if isinstance(task, str) and task in {"binary", "multiclass", "multilabel"}:
+    if isinstance(task, str) and task in {"binary", "multiclass"}:
         task = "classification"
     return task if isinstance(task, str) and task in _TASKS else "unknown"
 
