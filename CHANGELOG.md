@@ -56,6 +56,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ### Changed
 
+- Dependências do `uv.lock`: `filelock` 4.2.10 → 4.3.0 e `semver` 3.1.1 → 3.1.3 (31 alertas do Dependabot; o único alto é o ReDoS do `semver` com uma versão maliciosa). As outras versões do lock, inclusive o torch, não mudam.
 - `README.md`, `docs/INSTALL.md` e `docs/ROADMAP.md` alinhados à 0.23.0: saem os rótulos "próxima release" do que já foi lançado (YAML `strategy:` com réplicas, comparação replicada, sweep e K-fold, na 0.22.0); o Comet entra na tabela de rede e privacidade; entra a nota de Mac/MPS experimental. Seguem marcados só `strategy.kind: model_comparison` no YAML, `visionforge export` por plugin e o `reproduce` de tarefa própria e de comparação pareada.
 - Detecção de anomalia não tem K-fold, por decisão e não por pendência: o treino vê só imagens normais e só o teste tem anomalias rotuladas, então uma parte do treino separada para validar não tem como medir AUROC nem F1. `visionforge run` com `strategy.kind: cv` numa config de anomalia sai com status 2 e uma mensagem que diz isso e aponta `kind: replicates`, no lugar do "não disponível" genérico (ADR-269).
 - Modo servidor: declarado experimental, para um grupo conhecido (laboratório, turma) e fora dos critérios da `1.0.0`; `docs/gui/servidor.md` e o `SECURITY.md` dizem o que cada peça garante e o que o modo não faz (sem limite de GPU, memória ou tempo por job, sem retenção por tempo, sem papéis, sem log de auditoria, sem provedor de login real testado), e o ADR-212 passa a "Amended by ADR-274" (ADR-274).
