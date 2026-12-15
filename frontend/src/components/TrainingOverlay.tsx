@@ -1,6 +1,7 @@
 import { lazy, useEffect, useRef, useState } from "react";
 import { ApiError, cancelQueuedRun, fetchQueue } from "../api/client";
 import { driveConsentPrompt } from "../lib/drive-consent";
+import { historyErrorOf } from "../lib/history-target";
 import { findQueuedJob, isColabLane, laneAccount } from "../lib/queue-lanes";
 import type { Dict } from "../i18n/pt";
 import { useT } from "../i18n/useT";
@@ -354,6 +355,7 @@ export function TrainingOverlay({
     completed: isCompleted,
     report,
   });
+  const historyError = isCompleted ? historyErrorOf(report) : null;
 
   // Handle terminal states — subscribe to status.status changes as an external signal.
   useEffect(() => {
@@ -823,6 +825,13 @@ export function TrainingOverlay({
               </div>
             );
           })}
+          {/* The job finished, but its History entry was not written (ADR-278):
+              derived from the report, so it stays last however late it comes. */}
+          {historyError !== null && (
+            <div style={{ color: "var(--vf-text)" }}>
+              {t.trainingOverlay.historyNotWritten(historyError)}
+            </div>
+          )}
         </div>
 
         {/* Stop: asks first, because one mis-click ends a long training. The

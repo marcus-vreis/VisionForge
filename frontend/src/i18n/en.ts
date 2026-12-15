@@ -2051,6 +2051,8 @@ export const en: Dict = {
       numClassesHint: "filled in from the dataset below; editable",
       yamlNote:
         "The data.yaml defines the splits and class names. Check that `nc` matches the number of classes above.",
+      kfoldNeedsFolder:
+        "K-Fold is unavailable with a data.yaml: the folds are drawn from the training images of a YOLO folder, and a data.yaml may point its splits elsewhere. In the Data step, choose YOLO folder.",
       preprocessingNote:
         "Filters are applied once and saved to a temporary copy of the dataset, used only during training and deleted afterwards. Labels are carried over unchanged.",
     },
@@ -2997,6 +2999,7 @@ export const en: Dict = {
     epochRuleHelp:
       "Which epoch scores each fold. best keeps the epoch with the lowest validation loss on the fold itself, which then scores it: an optimistic estimate. last scores the final epoch, with no choice made on the fold.",
     summary: (folds: number) => `${folds} folds · run it with the button below`,
+    unavailable: "K-Fold unavailable",
   },
   compareModelsCard: {
     title: "Architecture comparison · report",
@@ -3264,6 +3267,8 @@ export const en: Dict = {
         ? "stopped · memory bank saved, not scored (score it later with “Test on another dataset”)"
         : "stopped during extraction · nothing was kept",
     stopTooLate: "> the stop cut nothing: the run finished normally",
+    historyNotWritten: (reason: string) =>
+      `> training complete, but the History entry was not written: ${reason}`,
   },
   chart: {
     epoch: (n: number) => `Epoch ${n}`,

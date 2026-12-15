@@ -1,0 +1,29 @@
+# systemd unit for a VisionForge server, with the token key delivered as a
+# credential (ADR-253). Copy to /etc/systemd/system/, adjust the paths, user and
+# proxy address, then: systemctl daemon-reload && systemctl enable --now visionforge
+#
+# The key file stays root-only (0600) on disk; systemd hands the service a
+# private copy under $CREDENTIALS_DIRECTORY, which load-secrets.sh exports as
+# VISIONFORGE_TOKEN_KEY. It does not show in `systemctl show` or the unit.
+
+[Unit]
+Description=VisionForge server mode
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=visionforge
+Group=visionforge
+WorkingDirectory=/srv/visionforge
+# Generate once:  python3 -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' | sudo install -m 0600 /dev/stdin /etc/visionforge/token.key
+LoadCredential=visionforge_token_key:/etc/visionforge/token.key
+# Optional, for "Conectar com GitHub" (ADR-250):
+# Environment=VISIONFORGE_GITHUB_CLIENT_ID=...
+# LoadCredential=visionforge_github_client_secret:/etc/visionforge/github-client-secret
+Environment="VISIONFORGE_JOB_WRAPPER=/opt/visionforge/deploy/server/job-sandbox-bwrap.sh --ro /opt/visionforge --rw /srv/vf-cache"
+Environment=TORCH_HOME=/srv/vf-cache/torch HF_HOME=/srv/vf-cache/hf
+ExecStart=/opt/visionforge/deploy/server/load-secrets.sh /opt/visionforge/.venv/bin/visionforge gui --server --trusted-proxy 127.0.0.1 --no-browser
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

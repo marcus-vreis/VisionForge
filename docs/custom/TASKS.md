@@ -135,7 +135,9 @@ release, with an entry under "Changed" in the CHANGELOG, never in a patch.
 `tests/tasks/test_task_api_contract.py` pins these names, so a rename fails CI
 until the change is made on purpose (ADR-190). There is no API version number
 to check yet; the release notes are the signal. Anything not listed here,
-including the engine's internals, can change at any time.
+including the engine's internals, can change at any time. From 1.0 on, such a
+change needs a major release; the full policy, with what the tests hold and
+what they do not, is [`docs/STABILITY.md`](../STABILITY.md).
 
 Antes da 1.0 a API de extensão pode mudar, mas não por acidente. É estável: os
 quatro hooks do `TaskSpec`, o `run(cfg, ctx)` opcional do Nível 2, a variável
@@ -145,6 +147,9 @@ numa versão minor, com entrada em "Changed" no CHANGELOG, nunca num patch. O
 teste `tests/tasks/test_task_api_contract.py` trava esses nomes. Não há número
 de versão da API para consultar; as notas de release são o aviso. O que não
 está listado aqui, incluindo o interior do motor, pode mudar a qualquer momento.
+A partir da 1.0, uma mudança dessas exige versão major; a política completa,
+com o que os testes sustentam e o que não, está em
+[`docs/STABILITY.md`](../STABILITY.md).
 
 ## Working example · Exemplo funcional
 

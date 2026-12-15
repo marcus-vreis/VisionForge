@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import pytest
@@ -18,7 +19,7 @@ class DummyRegressor(nn.Module):
         self.fc = nn.Linear(3 * 32 * 32, num_targets)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 class FakeDataModule:

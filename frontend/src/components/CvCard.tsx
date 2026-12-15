@@ -18,6 +18,9 @@ interface CvCardProps {
   /** Incremented by the main "Treinar" button so it runs the selected
    *  strategy instead of silently starting a plain single run. */
   runSignal?: number;
+  /** Why this K-fold cannot run with the current form (detection with a
+   *  data.yaml source, ADR-270): the card is disabled and says so. */
+  blockedReason?: string | null;
 }
 
 const card: React.CSSProperties = {
@@ -40,14 +43,15 @@ const sectionLabel: React.CSSProperties = {
 /** K-fold cross-validation launcher for a standalone task (ADR-050): splits
  *  the pooled training rows into K folds and reports fold-a-fold metrics +
  *  mean ± std — the honest estimate when there is no big held-out val set. */
-export function CvCard({ accent, disabled, onCv, runSignal }: CvCardProps) {
+export function CvCard({ accent, disabled, onCv, runSignal, blockedReason }: CvCardProps) {
   const t = useT();
   const [nFolds, setNFolds] = useState(5);
   const [shuffle, setShuffle] = useState(true);
   const [foldSeed, setFoldSeed] = useState(42);
   const [epochRule, setEpochRule] = useState<CvPayload["select_on"]>("best");
 
-  const canRun = !disabled && nFolds >= 2;
+  const blocked = !!blockedReason;
+  const canRun = !disabled && !blocked && nFolds >= 2;
 
   const run = () => onCv({ n_folds: nFolds, shuffle, fold_seed: foldSeed, select_on: epochRule });
 
@@ -82,7 +86,25 @@ export function CvCard({ accent, disabled, onCv, runSignal }: CvCardProps) {
       >
         {t.cvCard.description}
       </p>
-      <div style={{ display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}>
+      {blocked && (
+        <p
+          role="note"
+          data-cv-blocked=""
+          style={{
+            margin: "0 0 14px",
+            fontFamily: "var(--font-mono)",
+            fontSize: 11,
+            lineHeight: 1.6,
+            color: "var(--vf-text-muted)",
+          }}
+        >
+          {blockedReason}
+        </p>
+      )}
+      <fieldset
+        disabled={blocked}
+        style={{ border: "none", padding: 0, margin: 0, minWidth: 0, display: "flex", gap: 12, alignItems: "flex-end", flexWrap: "wrap" }}
+      >
         <div style={{ width: 120 }}>
           <NumberField
             label={t.cvCard.folds}
@@ -115,11 +137,11 @@ export function CvCard({ accent, disabled, onCv, runSignal }: CvCardProps) {
         <RunSummary
           text={t.cvCard.summary(nFolds)}
           ready={canRun}
-          reason={null}
+          reason={blocked ? t.cvCard.unavailable : null}
           attempted={attempted}
           accent={accent}
         />
-      </div>
+      </fieldset>
     </div>
   );
 }

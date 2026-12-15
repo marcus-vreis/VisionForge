@@ -8,6 +8,7 @@ score, and a model with AUROC 0.79 reports F1 = 0.00 (ADR-098).
 
 from __future__ import annotations
 
+from collections.abc import Sized
 from pathlib import Path
 
 import numpy as np
@@ -62,7 +63,11 @@ class TestCalibrationLoader:
         dm = AnomalyDataModule(_config(_dataset(tmp_path), augment=True))
 
         assert dm.calibration_loader().dataset is not dm.train_loader().dataset
-        assert len(dm.calibration_loader().dataset) == len(dm.train_loader().dataset)
+        calibration_ds = dm.calibration_loader().dataset
+        train_ds = dm.train_loader().dataset
+        assert isinstance(calibration_ds, Sized)
+        assert isinstance(train_ds, Sized)
+        assert len(calibration_ds) == len(train_ds)
 
     def test_it_does_not_augment(self, tmp_path: Path) -> None:
         """Two passes over the calibration loader must be identical; the

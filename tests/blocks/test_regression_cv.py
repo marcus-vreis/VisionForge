@@ -57,6 +57,8 @@ class TestRegressionCrossValidation:
 
         assert report.n_folds == 2
         assert report.metric == "r2"
+        # How the folds were drawn, for `visionforge reproduce` (ADR-268).
+        assert (report.shuffle, report.fold_seed) == (True, 42)
         assert len(report.folds) == 2
         assert all(f.status == "success" for f in report.folds), [
             f.error for f in report.folds

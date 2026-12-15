@@ -27,6 +27,7 @@ from torch import nn
 from visionforge.core.cancellation import CancellationToken, is_cancelled
 from visionforge.core.dataset_fingerprint import fingerprint_from_config
 from visionforge.core.plotter import MetricsPlotter
+from visionforge.core.run_record_version import version_header
 from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything, resolve_device
@@ -38,11 +39,20 @@ from visionforge.core.training_loop import (
     set_progress_epoch,
     with_batch_progress,
 )
+from visionforge.core.user_code import (
+    TASK,
+    USER_CODE_KEY,
+    code_entry,
+    model_entries,
+    source_file,
+    user_code_block,
+)
 from visionforge.tasks.base import BaseTaskConfig
 from visionforge.tasks.registry import TaskInfo
 from visionforge.utils.environment import capture_environment
 
 ProgressCallback = Callable[[dict[str, Any]], None]
+_CHECKPOINT_NAME = "best_model.pth"
 
 
 @dataclass
@@ -83,11 +93,25 @@ class TaskRunContext:
     device_label: str
     emit: ProgressCallback
 
-    def save_checkpoint(self, model: nn.Module, name: str = "best_model.pth") -> Path:
+    def __post_init__(self) -> None:
+        # Not a field: the public members of the context are pinned (ADR-190).
+        # Every checkpoint written through ``save_checkpoint``, in order, so the
+        # engine can record the one the run leaves behind in run.json (ADR-276).
+        self._saved_checkpoints: list[Path] = []
+
+    def save_checkpoint(self, model: nn.Module, name: str = _CHECKPOINT_NAME) -> Path:
         """Persist ``model``'s state dict under the run dir and return the path."""
         path = self.run_dir / name
         torch.save(model.state_dict(), path)
+        self._saved_checkpoints.append(path)
         return path
+
+    def _recorded_checkpoint(self) -> Path | None:
+        """The checkpoint run.json names: ``best_model.pth`` if saved, else the last."""
+        for path in reversed(self._saved_checkpoints):
+            if path.name == _CHECKPOINT_NAME:
+                return path
+        return self._saved_checkpoints[-1] if self._saved_checkpoints else None
 
 
 class GenericTaskEngine:
@@ -139,7 +163,7 @@ class GenericTaskEngine:
                 total_epochs=1,
                 device_used=self._device_label,
                 run_dir=run_dir,
-                model_path=None,
+                model_path=ctx._recorded_checkpoint(),
             )
             self._write_run_json(result)
             emit({"event": "end", "total_epochs": 1})
@@ -169,7 +193,7 @@ class GenericTaskEngine:
         best_value = float("-inf") if higher_better else float("inf")
         best_epoch = 0
         patience = 0
-        model_path = run_dir / "best_model.pth"
+        model_path = run_dir / _CHECKPOINT_NAME
         history: list[TaskEpochResult] = []
         use_amp = cfg.training.mixed_precision and self._device.type == "cuda"
         scaler = torch.amp.GradScaler(enabled=use_amp)
@@ -512,9 +536,20 @@ class GenericTaskEngine:
 
         return graphics
 
+    def _user_code(self) -> dict[str, Any]:
+        """The ``user_code`` field: the task's file and the custom model's (ADR-266)."""
+        block = user_code_block(
+            [
+                code_entry(TASK, self._info.key, source_file(self._info.spec_cls)),
+                *model_entries(self._config),
+            ]
+        )
+        return {USER_CODE_KEY: block} if block else {}
+
     def _write_run_json(self, result: TaskRunResult) -> None:
         """Write the ADR-013 run.json; ``task`` is stamped ``custom:<key>``."""
         run_json: dict[str, Any] = {
+            **version_header(),
             "id": f"{self._config.name}_{result.run_dir.name}",
             "experiment": self._config.name,
             "task": f"custom:{self._info.key}",
@@ -528,6 +563,7 @@ class GenericTaskEngine:
             "environment": capture_environment(),
             # Proves two runs saw the same data, not just the same path.
             "dataset_fingerprint": fingerprint_from_config(self._config),
+            **self._user_code(),
             "run_dir": str(result.run_dir.resolve()),
             "config": self._config.model_dump(mode="json"),
             "metrics": {

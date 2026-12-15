@@ -191,7 +191,8 @@ class TaskCvRequest(BaseModel):
 
     ``config`` is the task's config dict; the pooled train samples are split
     into ``n_folds`` (each fold trains fresh and scores on its held-out part).
-    Serves regression (CSV rows) and segmentation (image/mask pairs).
+    Serves regression (CSV rows), segmentation (image/mask pairs) and
+    detection (YOLO images, ADR-270).
     """
 
     config: dict[str, Any]
@@ -568,6 +569,7 @@ class ExportOnnxRequest(BaseModel):
     run_validate: bool = Field(default=True, alias="validate")
     benchmark: bool = True
     benchmark_runs: int = 50
+    benchmark_provider: str = "CPUExecutionProvider"
 
 
 class ExportOnnxResponse(BaseModel):

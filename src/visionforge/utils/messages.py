@@ -772,6 +772,26 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Run '{run}' não tem checkpoint registrado em artifacts.model.",
         "en": "Run '{run}' has no checkpoint recorded in artifacts.model.",
     },
+    "export.provider_unavailable": {
+        "pt": (
+            "O provider '{provider}' não está disponível nesta máquina "
+            "(disponíveis: {available})."
+        ),
+        "en": (
+            "Provider '{provider}' is not available on this machine "
+            "(available: {available})."
+        ),
+    },
+    "export.anomaly_unfitted": {
+        "pt": (
+            "O checkpoint PatchCore da run '{run}' tem o banco de memória vazio: "
+            "sem ele não há escore para exportar. Treine a run de novo."
+        ),
+        "en": (
+            "Run '{run}' has a PatchCore checkpoint with an empty memory bank: "
+            "without it there is no score to export. Train the run again."
+        ),
+    },
     # ── Grad-CAM (gui/api/torch_gradcam.py, core/gradcam.py) ─────────────────
     "gradcam.unsupported_task": {
         "pt": (
@@ -790,6 +810,18 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "testrun.batch_unsupported": {
         "pt": "Inferência em lote não é suportada para runs de '{task}' ainda.",
         "en": "Batch inference is not supported for '{task}' runs yet.",
+    },
+    "testrun.batch_mask_clash": {
+        "pt": (
+            "As imagens '{first}' e '{second}' gravariam a mesma máscara "
+            "'{mask}': a máscara leva o nome da imagem sem a extensão. "
+            "Renomeie uma delas."
+        ),
+        "en": (
+            "Images '{first}' and '{second}' would write the same mask "
+            "'{mask}': a mask takes its image's name without the extension. "
+            "Rename one of them."
+        ),
     },
     # ── third-party exporters (ADR-244) ──────────────────────────────────────
     "exporters.load_failed": {
@@ -2631,6 +2663,27 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não foi possível ler o run.json: {error}",
         "en": "Failed to parse run.json: {error}",
     },
+    # ADR-275: the version of the run.json contract a record follows.
+    "run.record_newer": {
+        "pt": (
+            "O run.json tem record_version {version}, gravado por uma versão mais "
+            "nova do VisionForge (esta lê até {supported}). Atualize o VisionForge "
+            "para lê-lo."
+        ),
+        "en": (
+            "run.json record_version {version} was written by a newer version of "
+            "VisionForge (this build reads up to {supported}). Upgrade VisionForge "
+            "to read it."
+        ),
+    },
+    "run.record_version_invalid": {
+        "pt": "O run.json tem record_version {version}, que não é um inteiro positivo.",
+        "en": "run.json record_version {version} is not a positive integer.",
+    },
+    "run.record_not_object": {
+        "pt": "O run.json não contém um objeto JSON.",
+        "en": "run.json does not hold a JSON object.",
+    },
     "run.cannot_resume_task": {
         "pt": "A tarefa '{task}' não pode ser retomada.",
         "en": "Task '{task}' cannot be resumed.",
@@ -2768,6 +2821,48 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "cross_validation' in a plain config, without 'strategy'."
         ),
     },
+    "cv.detection_needs_base_dir": {
+        "pt": (
+            "O K-fold de detecção divide as imagens do split de treino de "
+            "'data.base_dir' (layout YOLO). Tire 'data.data_yaml' da config e "
+            "aponte 'data.base_dir' para a pasta do dataset."
+        ),
+        "en": (
+            "Detection K-fold divides the images of the train split of "
+            "'data.base_dir' (YOLO layout). Remove 'data.data_yaml' from the "
+            "config and point 'data.base_dir' at the dataset folder."
+        ),
+    },
+    "cv.detection_last_patience": {
+        "pt": (
+            "select_on: 'last' não combina com training.patience={patience}: a "
+            "parada antecipada do Ultralytics lê a validação do próprio fold, "
+            "então a última época ainda seria escolhida por ela. Use "
+            "training.patience: 0 ou select_on: 'best'."
+        ),
+        "en": (
+            "select_on: 'last' cannot be combined with "
+            "training.patience={patience}: Ultralytics' early stopping reads the "
+            "fold's own validation split, so the last epoch would still be "
+            "chosen by it. Use training.patience: 0 or select_on: 'best'."
+        ),
+    },
+    "cli.cv_anomaly": {
+        "pt": (
+            "Validação cruzada K-fold não se aplica à detecção de anomalia "
+            "(ADR-269): o treino vê só imagens normais e só o teste tem "
+            "anomalias rotuladas, então um fold do treino não tem como medir "
+            "AUROC nem F1. Para a variação entre treinos, use 'kind: "
+            "replicates'."
+        ),
+        "en": (
+            "K-fold cross-validation does not apply to anomaly detection "
+            "(ADR-269): training sees normal images only and only the test "
+            "split has labelled anomalies, so a fold of the training images "
+            "cannot measure AUROC or F1. For the spread between trainings, use "
+            "'kind: replicates'."
+        ),
+    },
     "cli.model_comparison_classification": {
         "pt": (
             "Na classificação, a comparação de modelos é um bloco: use "
@@ -2830,6 +2925,11 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "suspects.report_unreadable": {
         "pt": "O relatório de rótulos suspeitos de '{run_id}' está danificado; calcule de novo.",
         "en": "The suspicious-label report of '{run_id}' is damaged; compute it again.",
+    },
+    # ── robustness suite of a run (gui/api/robustness_run.py, ADR-286) ──
+    "robustness.classification_only": {
+        "pt": "A suíte de robustez só existe para runs de classificação.",
+        "en": "The robustness suite exists for classification runs only.",
     },
     "explorer.classes_classification_only": {
         "pt": "A comparação de classes é só para datasets de classificação.",
@@ -3126,6 +3226,64 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "coco.category_conflict": {
         "pt": "A categoria {id} se chama '{first}' em um arquivo e '{second}' em outro. Ignore um dos arquivos.",
         "en": "Category {id} is called '{first}' in one file and '{second}' in another. Skip one of the files.",
+    },
+    # ── COCO polygons as segmentation masks (core/dataset_coco_masks.py, ADR-285) ──
+    "coco.no_polygons": {
+        "pt": "Nenhuma imagem dos arquivos escolhidos tem polígono para desenhar. Imagens com anotação em RLE, sem polígono ou com polígono malformado ficam de fora (veja os motivos na prévia).",
+        "en": "No image of the chosen files has a polygon to draw. Images with an annotation in RLE, without a polygon or with a malformed one are left out (see the reasons in the preview).",
+    },
+    "coco.bad_ignore_index": {
+        "pt": "O ignore_index {ignore} não serve: as máscaras usam os ids de 0 a {last} ({num_classes} classes, com o fundo) e são de 8 bits. Escolha um valor entre {num_classes} e 255.",
+        "en": "The ignore_index {ignore} does not fit: the masks use ids 0 to {last} ({num_classes} classes, background included) and are 8-bit. Pick a value from {num_classes} to 255.",
+    },
+    # ── color (RGB) masks as id masks (core/dataset_rgb_masks.py, ADR-285) ────
+    "rgbmask.source_missing": {
+        "pt": _BASE_MISSING_PT,
+        "en": _BASE_MISSING_EN,
+    },
+    "rgbmask.no_pairs": {
+        "pt": "Nenhum par imagem↔máscara em {path} (esperado <divisão>/images e <divisão>/masks, com os nomes dos arquivos iguais sem a extensão).",
+        "en": "No image-mask pair in {path} (expected <split>/images and <split>/masks, with file names that match without the extension).",
+    },
+    "rgbmask.nothing_to_convert": {
+        "pt": "Nenhuma máscara é colorida (RGB): as máscaras já são de ids e o treino as lê como estão.",
+        "en": "No mask is in color (RGB): the masks already hold ids and training reads them as they are.",
+    },
+    "rgbmask.no_color_map": {
+        "pt": "As máscaras são coloridas (RGB) e falta o mapa cor→id; nenhuma cor é adivinhada. Cores encontradas ({count}): {colors}. Informe o id de cada uma.",
+        "en": "The masks are in color (RGB) and the color→id map is missing; no color is guessed. Colors found ({count}): {colors}. Give the id of each one.",
+    },
+    "rgbmask.unmapped_colors": {
+        "pt": "O mapa cor→id não tem {count} cor(es) que as máscaras usam: {colors}. Acrescente-as ao mapa; nenhuma cor é trocada pela mais próxima.",
+        "en": "The color→id map lacks {count} color(s) the masks use: {colors}. Add them to the map; no color is replaced by the nearest one.",
+    },
+    "rgbmask.bad_color": {
+        "pt": "Cor inválida no mapa: '{color}'. Use #rrggbb ou r,g,b (de 0 a 255).",
+        "en": "Invalid color in the map: '{color}'. Use #rrggbb or r,g,b (0 to 255).",
+    },
+    "rgbmask.bad_id": {
+        "pt": "O id da cor '{color}' é '{id}': precisa ser um inteiro de 0 a 255, porque as máscaras gravadas são de 8 bits.",
+        "en": "The id of color '{color}' is '{id}': it must be an integer from 0 to 255, since the masks written are 8-bit.",
+    },
+    "rgbmask.duplicate_color": {
+        "pt": "A cor {color} aparece duas vezes no mapa.",
+        "en": "The color {color} appears twice in the map.",
+    },
+    "rgbmask.color_map_unreadable": {
+        "pt": 'Não consegui ler o mapa de cores {path}: ele precisa ser um JSON com um objeto {{"#rrggbb": id}}.',
+        "en": 'Could not read the color map {path}: it must be a JSON file with one object {{"#rrggbb": id}}.',
+    },
+    "rgbmask.bad_dest_name": {
+        "pt": _BAD_DEST_NAME_PT,
+        "en": _BAD_DEST_NAME_EN,
+    },
+    "rgbmask.dest_exists": {
+        "pt": _DEST_EXISTS_PT,
+        "en": _DEST_EXISTS_EN,
+    },
+    "rgbmask.base_changed": {
+        "pt": "O dataset mudou desde a análise das máscaras. Refaça a análise.",
+        "en": "The dataset changed since the masks were analyzed. Analyze again.",
     },
     # ── updating the install from the page (gui/api/routes.py, ADR-120) ──────
     "update.foreign_origin": {
@@ -3520,6 +3678,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "gpu_ids não podem se repetir, recebido {ids}",
         "en": "gpu_ids must be unique, got {ids}",
     },
+    "config.classification_infer_unsupported": {
+        "pt": (
+            "classification.mode='infer' não é suportado. Para inferência em "
+            "imagens novas, use o bloco batch_prediction com um checkpoint."
+        ),
+        "en": (
+            "classification.mode='infer' is not supported. To run inference on "
+            "new images, use the batch_prediction block with a checkpoint."
+        ),
+    },
     "config.figure_formats_empty": {
         "pt": "figure_formats precisa de pelo menos um formato (png, pdf ou svg)",
         "en": "figure_formats needs at least one format (png, pdf or svg)",
@@ -3634,6 +3802,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "group.linked_metadata": {
         "pt": "O arquivo de metadados '{path}' tem múltiplos hard links e não pode ser alterado como parte de um grupo.",
         "en": "Metadata file '{path}' has multiple hard links and cannot be changed as part of a group.",
+    },
+    # A K-fold none of whose folds finished: the first fold's exception, as
+    # "<type>: <message>" (run_groups.finish_kfold).
+    "group.all_folds_failed": {
+        "pt": "Todos os folds falharam — sem agregado. O primeiro, o fold {fold}, falhou com {cause}",
+        "en": "All folds failed — no aggregate available. The first, fold {fold}, failed with {cause}",
+    },
+    "group.all_folds_failed_no_cause": {
+        "pt": "Todos os folds falharam — sem agregado.",
+        "en": "All folds failed — no aggregate available.",
     },
     "config.file_not_found": {
         "pt": "Arquivo de config não encontrado: {path}",
@@ -4132,6 +4310,238 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "card.stopped_epochs": {
         "pt": "{done} de {planned} épocas",
         "en": "{done} of {planned} epochs",
+    },
+    # ── Evidence report of a replicate group (gui/api/group_evidence.py) ─────
+    # An artifact like the card, served under the page language.
+    "evidence.title": {
+        "pt": "{name}: relatório de evidência",
+        "en": "{name}: evidence report",
+    },
+    "evidence.intro": {
+        "pt": (
+            "Réplicas da mesma configuração treinadas com seeds diferentes. As "
+            "estatísticas são as que o grupo registrou no run.json; este "
+            "relatório não as recalcula."
+        ),
+        "en": (
+            "Replicates of one configuration trained under different seeds. The "
+            "statistics are the ones the group recorded in its run.json; this "
+            "report does not recompute them."
+        ),
+    },
+    "evidence.not_replicates": {
+        "pt": (
+            "A execução '{run_id}' não é um grupo de réplicas: o relatório de "
+            "evidência só existe para réplicas de seeds."
+        ),
+        "en": (
+            "Run '{run_id}' is not a replicate group: the evidence report exists "
+            "only for seed replicates."
+        ),
+    },
+    "evidence.group_id": {"pt": "ID do grupo", "en": "Group ID"},
+    "evidence.headline": {"pt": "Métrica principal", "en": "Headline metric"},
+    "evidence.source": {"pt": "Relatório de origem", "en": "Source report"},
+    "evidence.seeds": {"pt": "Seeds e réplicas", "en": "Seeds and replicates"},
+    "evidence.seeds_requested": {
+        "pt": "Seeds pedidas ({n})",
+        "en": "Seeds requested ({n})",
+    },
+    "evidence.seeds_used": {
+        "pt": "Seeds usadas nas estatísticas ({n})",
+        "en": "Seeds used in the statistics ({n})",
+    },
+    "evidence.seed_not_finished": {
+        "pt": "Seed {seed}: {status}, fora das estatísticas.",
+        "en": "Seed {seed}: {status}, outside the statistics.",
+    },
+    "evidence.metrics": {"pt": "Métricas entre seeds", "en": "Metrics across seeds"},
+    "evidence.col_mean_ci": {"pt": "Média ± IC 95% (t)", "en": "Mean ± 95% CI (t)"},
+    "evidence.col_ci_t": {"pt": "IC 95% (t)", "en": "95% CI (t)"},
+    "evidence.col_std": {"pt": "Desvio padrão (n−1)", "en": "Std (n−1)"},
+    "evidence.clipped_note": {
+        "pt": (
+            "† Intervalo t cortado ao domínio da métrica; como ficou assimétrico, "
+            "a média aparece sem ±."
+        ),
+        "en": (
+            "† t interval cut to the metric's domain; it is asymmetric, so the "
+            "mean is shown without ±."
+        ),
+    },
+    "evidence.single_seed_note": {
+        "pt": "Com uma seed só não há dispersão nem intervalo.",
+        "en": "A single seed has no spread and no interval.",
+    },
+    "evidence.non_finite_note": {
+        "pt": "{metric}: {n} seed(s) relataram NaN ou infinito e ficaram fora.",
+        "en": "{metric}: {n} seed(s) reported NaN or infinity and were left out.",
+    },
+    "evidence.power": {"pt": "Poder estatístico", "en": "Statistical power"},
+    "evidence.power_floor": {
+        "pt": (
+            "Com {n} seed(s), uma comparação pareada com outra configuração nas "
+            "mesmas seeds, pelo teste de postos de Wilcoxon, não retorna p menor "
+            "que {floor:.4f}. O teste t pareado não tem esse piso, mas só é "
+            "escolhido com pares suficientes cujas diferenças passam no "
+            "Shapiro-Wilk."
+        ),
+        "en": (
+            "With {n} seed(s), a paired comparison against another configuration "
+            "over the same seeds, by the Wilcoxon signed-rank test, cannot return "
+            "p below {floor:.4f}. The paired t test has no such floor, but it is "
+            "chosen only with enough pairs whose differences pass Shapiro-Wilk."
+        ),
+    },
+    "evidence.power_blocked": {
+        "pt": (
+            "O piso {floor:.4f} fica acima de 0,05: com estas seeds nenhuma "
+            "diferença chega a 5% pelo teste de postos, qualquer que seja o "
+            "tamanho dela. Adicione seeds antes de comparar."
+        ),
+        "en": (
+            "The floor {floor:.4f} is above 0.05: with these seeds no difference "
+            "can reach 5% by the rank test, whatever its size. Add seeds before "
+            "comparing."
+        ),
+    },
+    "evidence.dataset": {"pt": "Conjunto de dados", "en": "Dataset"},
+    "evidence.col_fingerprint": {"pt": "Impressão digital", "en": "Fingerprint"},
+    "evidence.col_method": {"pt": "Método", "en": "Method"},
+    "evidence.col_files": {"pt": "Arquivos", "en": "Files"},
+    "evidence.not_read": {"pt": "run.json não lido", "en": "run.json not read"},
+    "evidence.no_fingerprint": {"pt": "não registrada", "en": "not recorded"},
+    "evidence.dataset_none": {
+        "pt": "Nenhuma seed terminou: não há dataset a comparar.",
+        "en": "No seed finished: there is no dataset to compare.",
+    },
+    "evidence.dataset_same": {
+        "pt": (
+            "**Mesmo dataset nas {n} réplicas:** mesmo método e mesma impressão "
+            "digital."
+        ),
+        "en": "**Same dataset in all {n} replicates:** same method and fingerprint.",
+    },
+    "evidence.dataset_differs": {
+        "pt": (
+            "**O dataset difere entre réplicas:** a impressão digital das seeds "
+            "{seeds} não bate com a da seed {first}."
+        ),
+        "en": (
+            "**The dataset differs between replicates:** the fingerprint of seeds "
+            "{seeds} does not match seed {first}'s."
+        ),
+    },
+    "evidence.dataset_unverifiable": {
+        "pt": "**Não dá para afirmar que o dataset é o mesmo:** {reason}.",
+        "en": "**Whether the dataset is the same cannot be checked:** {reason}.",
+    },
+    "evidence.reason_unread": {
+        "pt": "run.json ilegível nas seeds {seeds}",
+        "en": "run.json unreadable for seeds {seeds}",
+    },
+    "evidence.reason_missing": {
+        "pt": "sem impressão digital nas seeds {seeds}",
+        "en": "no fingerprint for seeds {seeds}",
+    },
+    "evidence.reason_method": {
+        "pt": "método ou versão de codificação diferente nas seeds {seeds}",
+        "en": "a different method or encoding version for seeds {seeds}",
+    },
+    "evidence.environment": {"pt": "Ambiente", "en": "Environment"},
+    "evidence.env_same": {
+        "pt": "Idêntico nas {n} réplicas.",
+        "en": "Identical across the {n} replicates.",
+    },
+    "evidence.env_differs": {
+        "pt": "Difere entre réplicas em: {keys}.",
+        "en": "Differs between replicates in: {keys}.",
+    },
+    "evidence.env_missing": {
+        "pt": "Sem ambiente registrado nas seeds {seeds}.",
+        "en": "No environment recorded for seeds {seeds}.",
+    },
+    "evidence.env_from_group": {
+        "pt": (
+            "Nenhum run.json de réplica pôde ser lido; o ambiente abaixo é o que "
+            "o grupo copiou de uma delas."
+        ),
+        "en": (
+            "No replicate's run.json could be read; the environment below is the "
+            "one the group copied from one of them."
+        ),
+    },
+    "evidence.limits": {
+        "pt": "Limites: o que não foi medido",
+        "en": "Limits: what was not measured",
+    },
+    "evidence.limit_scope": {
+        "pt": (
+            "A variação é entre seeds de uma configuração num dataset. Outra "
+            "amostra dos dados, outra divisão ou outros hiperparâmetros não "
+            "entram nela."
+        ),
+        "en": (
+            "The variation is between seeds of one configuration on one dataset. "
+            "Another sample of the data, another split or other hyperparameters "
+            "are not part of it."
+        ),
+    },
+    "evidence.limit_no_comparison": {
+        "pt": (
+            "Nada foi comparado: o intervalo descreve só esta configuração. Dizer "
+            "que ela supera outra exige uma comparação pareada nas mesmas seeds "
+            "(comparação replicada)."
+        ),
+        "en": (
+            "Nothing was compared: the interval describes this configuration "
+            "alone. Saying it beats another takes a paired comparison over the "
+            "same seeds (replicated comparison)."
+        ),
+    },
+    "evidence.limit_t_assumption": {
+        "pt": (
+            "O intervalo t supõe que a média das seeds tem distribuição normal, o "
+            "que poucas seeds não mostram; onde ele e o bootstrap divergem, essa "
+            "divergência é o achado."
+        ),
+        "en": (
+            "The t interval assumes the mean over seeds is normally distributed, "
+            "which a few seeds cannot show; where it and the bootstrap disagree, "
+            "that disagreement is the finding."
+        ),
+    },
+    "evidence.limit_test_noise": {
+        "pt": (
+            "O ruído amostral do conjunto de teste de cada modelo não está nestes "
+            "intervalos; o cartão de cada execução o mostra quando foi registrado."
+        ),
+        "en": (
+            "Each model's test-split sampling noise is not in these intervals; "
+            "each run's card shows it when it was recorded."
+        ),
+    },
+    "evidence.limit_no_interval": {
+        "pt": "Com menos de duas seeds concluídas não há intervalo algum.",
+        "en": "With fewer than two finished seeds there is no interval at all.",
+    },
+    "evidence.limit_unfinished": {
+        "pt": "{k} de {n} seeds pedidas não terminaram e estão fora das estatísticas.",
+        "en": "{k} of {n} requested seeds did not finish and are outside the statistics.",
+    },
+    "evidence.limit_stopped": {
+        "pt": "O grupo foi interrompido antes de treinar todas as seeds.",
+        "en": "The group was stopped before every seed trained.",
+    },
+    "evidence.limit_manifest": {
+        "pt": (
+            "A impressão digital do dataset (método manifest) cobre caminhos e "
+            "tamanhos: uma edição que mantém o tamanho do arquivo não é detectada."
+        ),
+        "en": (
+            "The dataset fingerprint (manifest method) covers paths and sizes: an "
+            "edit that keeps a file's size is not detected."
+        ),
     },
     # ── unexpected failures and request validation (gui/api/error_messages.py,
     # ADR-191). The English of ``validation.*`` mirrors Pydantic's own text,

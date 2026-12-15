@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 
 from visionforge.core.label_suspects import find_suspects, read_folder_predictions
+from visionforge.core.run_record_version import load_run_record
 from visionforge.gui.api.config_scope import confine_config
 from visionforge.gui.api.dataset_scope import current_scope
 from visionforge.gui.api.datasets_routes import (
@@ -73,7 +74,7 @@ def confine_stored_config(run_dir: Path, profile: Profile) -> None:
     if current_scope() is None:
         return
     try:
-        data = json.loads((run_dir / RUN_FILENAME).read_text(encoding="utf-8"))
+        data = load_run_record(run_dir / RUN_FILENAME)
         config = ExperimentConfig.model_validate(data["config"])
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
@@ -90,9 +91,7 @@ def execute_label_suspects(run_dir: Path, req: LabelSuspectsRequest) -> dict[str
             no checkpoint, or names a split that is not train, val or test.
         FileNotFoundError: the dataset folder is gone.
     """
-    data: dict[str, Any] = json.loads(
-        (run_dir / RUN_FILENAME).read_text(encoding="utf-8")
-    )
+    data = load_run_record(run_dir / RUN_FILENAME)
     if _run_task(data) != "classification":
         raise ValueError(tr("suspects.classification_only"))
     unknown = [s for s in req.splits if s not in SPLITS]

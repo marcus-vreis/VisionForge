@@ -2122,6 +2122,9 @@ export const pt = {
       // `nc` is the data.yaml key that holds the class count.
       yamlNote:
         "O data.yaml define splits e nomes de classe. Confirme que `nc` bate com o nº de classes acima.",
+      // Why the K-fold card is disabled with a data.yaml source (ADR-270).
+      kfoldNeedsFolder:
+        "K-Fold indisponível com data.yaml: os folds saem das imagens de treino de uma pasta YOLO, e um data.yaml pode apontar os splits para outro lugar. Na etapa Dados, escolha Pasta YOLO.",
       preprocessingNote:
         "Os filtros são aplicados uma vez e gravados numa cópia temporária do dataset, usada só durante o treino e apagada ao fim. Os rótulos vão junto, inalterados.",
     },
@@ -3197,6 +3200,7 @@ export const pt = {
       "Qual época avalia cada fold. best fica com a de menor loss de validação no próprio fold, que depois a avalia: estimativa otimista. last avalia a última época, sem escolha feita no fold.",
     // K is at least 2 (the field's minimum), so "folds" is plural only.
     summary: (folds: number) => `${folds} folds · roda pelo botão abaixo`,
+    unavailable: "K-Fold indisponível",
   },
   // The multi-seed launcher (components/ReplicatesCard.tsx).
   // The architecture comparison launcher (components/CompareModelsCard.tsx).
@@ -3521,6 +3525,10 @@ export const pt = {
     // The server says the run was not cut (`stopped: false`): the stop arrived too late
     // to change anything, or the run had ended on its own.
     stopTooLate: "> a parada não cortou nada: o treino terminou normalmente",
+    // The job finished but its group run.json could not be written (ADR-278):
+    // the report's `history_error`, as the server worded it.
+    historyNotWritten: (reason: string) =>
+      `> treino concluído, mas a entrada do Histórico não foi gravada: ${reason}`,
   },
   // The "Resultados" tab of the training sheet (components/LiveResults.tsx, ADR-160).
   // Shared line chart (components/ui/LineChart).

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import torch
@@ -17,7 +18,7 @@ class TinySegModel(nn.Module):
         self.conv = nn.Conv2d(3, num_classes, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.conv(x)
+        return cast(torch.Tensor, self.conv(x))
 
 
 class FakeDataModule:

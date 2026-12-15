@@ -2,7 +2,8 @@
 
 Walks a folder of images, applies a task-supplied transform, runs a task-supplied
 inference callback per image, and writes one CSV row per image. The per-task
-inference head (softmax probabilities, continuous targets, anomaly score) lives
+inference head (softmax probabilities, continuous targets, anomaly score,
+segmentation mask) lives
 in the caller — this helper only owns the file-walk, image loading, error
 recording and CSV writing, so every task batch-predicts through the same code.
 """
@@ -56,7 +57,7 @@ def predict_folder_to_csv(
     input_dir: Path,
     output_csv: Path,
     transform: Callable[[Image.Image], torch.Tensor],
-    infer: Callable[[torch.Tensor], dict[str, Any]],
+    infer: Callable[[torch.Tensor, Path], dict[str, Any]],
     fieldnames: list[str],
     device: torch.device,
     recursive: bool = False,
@@ -65,9 +66,11 @@ def predict_folder_to_csv(
     """Run per-image inference over a folder and write one CSV row per image.
 
     ``transform`` maps a PIL image to an un-batched tensor; ``infer`` maps the
-    batched ``(1, C, H, W)`` tensor to the row values keyed by ``fieldnames``
-    minus ``filename`` (which the helper fills with the source path). Images that
-    fail to load are skipped, logged and recorded in ``failed_files``.
+    batched ``(1, C, H, W)`` tensor and its source path to the row values keyed
+    by ``fieldnames`` minus ``filename`` (which the helper fills with the source
+    path). The path lets a task write a per-image file, such as a segmentation
+    mask. Images that fail to load are skipped, logged and recorded in
+    ``failed_files``.
     """
     paths = collect_image_paths(
         input_dir, recursive=recursive, image_extensions=image_extensions
@@ -90,7 +93,7 @@ def predict_folder_to_csv(
                 continue
 
             with torch.no_grad():
-                values = infer(tensor)
+                values = infer(tensor, path)
             writer.writerow({"filename": str(path), **values})
             processed += 1
 

@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+from visionforge.core.run_record_version import checked_record
 from visionforge.core.tracking_privacy import public_metrics
 
 _ENDPOINT = "https://huggingface.co"
@@ -158,6 +159,7 @@ def _prepare(run_dir: Path, staging: Path) -> dict[str, Any]:
     data = json.loads(raw)
     if not isinstance(data, dict):
         raise ValueError("Invalid run record")
+    checked_record(data)
     artifacts = data.get("artifacts")
     model = artifacts.get("model") if isinstance(artifacts, dict) else None
     if not isinstance(model, str) or not model:
@@ -238,7 +240,7 @@ def _copy_checkpoint(root: Path, model: str, checkpoint: Path, target: Path) -> 
 def _public_task(data: dict[str, Any], config: Any) -> str:
     """The run's task family, or ``unknown``; classification modes are merged."""
     task = config.get("task") if isinstance(config, dict) else data.get("task")
-    if isinstance(task, str) and task in {"binary", "multiclass", "multilabel"}:
+    if isinstance(task, str) and task in {"binary", "multiclass"}:
         task = "classification"
     return task if isinstance(task, str) and task in _TASKS else "unknown"
 

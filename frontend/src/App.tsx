@@ -838,7 +838,7 @@ export default function App() {
   // Task K-fold CV (ADR-050): folds over the train split, fold-a-fold metrics
   // + mean ± std. Same overlay/results flow; one fold trains at a time.
   const handleTaskCv = async (
-    task: "regression" | "segmentation",
+    task: "regression" | "segmentation" | "detection",
     payload: CvPayload,
   ) => {
     const config = {
@@ -1198,6 +1198,7 @@ export default function App() {
             onReplicatedComparison={(payload) =>
               void handleReplicatedComparison("detection", payload)
             }
+            onCv={(payload) => void handleTaskCv("detection", payload)}
             onStrategyChange={setActiveStrategy}
             runSignal={runSignal}
             pendingImport={pendingImports[activeKey]}

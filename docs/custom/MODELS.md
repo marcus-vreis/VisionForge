@@ -86,7 +86,9 @@ dimension) and returns an `nn.Module`, and `build_custom_model(name, *,
 num_outputs, user_models_dir=None)`. A change to either lands only in a minor
 release, with an entry under "Changed" in the CHANGELOG, never in a patch.
 `tests/tasks/test_task_api_contract.py` pins the signatures (ADR-190). There is
-no API version number to check yet; the release notes are the signal.
+no API version number to check yet; the release notes are the signal. From 1.0
+on, such a change needs a major release; the full policy is
+[`docs/STABILITY.md`](../STABILITY.md).
 
 Antes da 1.0 a API de extensão pode mudar, mas não por acidente. É estável:
 `@register_model("nome")` numa função que recebe um `int` (a dimensão de saída
@@ -94,7 +96,9 @@ da tarefa) e devolve um `nn.Module`, e `build_custom_model(name, *,
 num_outputs, user_models_dir=None)`. Uma mudança nesses pontos só entra numa
 versão minor, com entrada em "Changed" no CHANGELOG, nunca num patch. O teste
 `tests/tasks/test_task_api_contract.py` trava as assinaturas. Não há número de
-versão da API; as notas de release são o aviso.
+versão da API; as notas de release são o aviso. A partir da 1.0, uma mudança
+dessas exige versão major; a política completa está em
+[`docs/STABILITY.md`](../STABILITY.md).
 
 ## Notes · Observações
 

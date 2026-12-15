@@ -27,6 +27,11 @@ describe("DetectionPanel steps", () => {
     expect(section(html, "training")).toContain('data-tour="training"');
     expect(section(html, "review")).not.toContain('data-tour="training"');
   });
+  it("offers K-fold among the strategies (ADR-270)", () => {
+    const strategy = section(render(), "strategy");
+    expect(strategy).toContain(pt.paramPanel.blocks.crossValidation);
+    expect(strategy).toContain(pt.taskPanel.sweep);
+  });
   it("places the experiment name only in review", () => {
     const html = render();
     expect(section(html, "review")).toContain('value="detection_001"');

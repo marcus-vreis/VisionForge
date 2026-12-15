@@ -54,6 +54,16 @@ def registered_models() -> list[str]:
     return sorted(_REGISTRY)
 
 
+def custom_model_source(name: str) -> Path | None:
+    """The file that defines the builder registered as ``name``, if it has one."""
+    builder = _REGISTRY.get(name)
+    if builder is None:
+        return None
+    from visionforge.core.user_code import source_file
+
+    return source_file(builder)
+
+
 def clear_registry() -> None:
     """Drop every registered builder. Test hook — not used in the run path."""
     _REGISTRY.clear()
@@ -122,6 +132,7 @@ __all__ = [
     "DEFAULT_USER_MODELS_DIR",
     "register_model",
     "registered_models",
+    "custom_model_source",
     "clear_registry",
     "load_user_models",
     "build_custom_model",

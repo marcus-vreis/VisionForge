@@ -19,7 +19,7 @@ functions that use them.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -48,7 +48,7 @@ _RUNNER_TASKS = (
     "segmentation",
     "anomaly",
 )
-_CV_TASKS = ("regression", "segmentation")
+_CV_TASKS = ("regression", "segmentation", "detection")
 
 
 def read_envelope(config_path: Path) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -144,12 +144,61 @@ def reproduce_runner_for(task: str) -> Any:
     module = sys.modules.get(getattr(info.spec_cls, "__module__", ""))
     logger.warning(
         "The code of '{}' is the one in {} on this machine. The bundle does not "
-        "carry it, and whether it is the code that trained the record is not "
-        "checked.",
+        "carry it; its hash is compared with the record's when the training ends.",
         task,
         getattr(module, "__file__", None) or "user_tasks/",
     )
     return CustomTaskRunner(info)
+
+
+def reproduce_kfold(
+    task: str, config: dict[str, Any], split: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Re-run a K-fold for ``visionforge reproduce``: the ``cv`` strategy, on ``split``.
+
+    ``split`` is the recorded ``n_folds``, ``shuffle``, ``fold_seed`` and
+    ``select_on``; the report, its files and the History group are the ones
+    ``visionforge run`` writes for that strategy (ADR-268). A classification
+    K-fold runs its ``cross_validation`` block instead, as ``visionforge run``
+    runs that config, and answers with the report its group was written from
+    (ADR-271).
+
+    Raises:
+        ValueError: for a task without a K-fold here, or options the K-fold
+            request refuses, before any training.
+        RuntimeError: when every fold failed.
+    """
+    if task in _CLASSIFICATION_TASKS:
+        return _reproduce_classification_kfold(config, split)
+    if task not in _CV_TASKS:
+        raise ValueError(
+            tr("cli.cv_unavailable", task=task, tasks=", ".join(_CV_TASKS))
+        )
+    return _run_cv(dict(split), config, DEFAULT_MODELS_DIR)
+
+
+def _reproduce_classification_kfold(
+    config: dict[str, Any], split: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Run the classification ``cross_validation`` block on ``split`` (ADR-271).
+
+    Raises:
+        ValueError: the config does not validate, or the folds cannot be
+            drawn (a group manifest that does not cover the dataset).
+        RuntimeError: when every fold failed.
+    """
+    from visionforge.blocks.cross_validation import CrossValidationBlock
+    from visionforge.core.reproduce import KFOLD_FIELDS
+    from visionforge.utils.config import ExperimentConfig
+
+    section = dict(config.get("cross_validation") or {})
+    section.update({key: split[key] for key in ("n_folds", *KFOLD_FIELDS)})
+    validated = ExperimentConfig.model_validate({**config, "cross_validation": section})
+    block = CrossValidationBlock()
+    block.setup(validated)
+    block.run()
+    block.report()  # raises when every fold failed and no stop cut the K-fold
+    return block.group_report()
 
 
 def _run_id(name: str, infix: str = "") -> str:
@@ -288,6 +337,14 @@ def _cv_function(task: str) -> tuple[type[Any], Callable[..., Any]]:
         from visionforge.utils.segmentation_config import SegmentationConfig
 
         return SegmentationConfig, run_segmentation_cross_validation
+    if task == "detection":
+        from visionforge.blocks.detection_cv import run_detection_cross_validation
+        from visionforge.utils.detection_config import DetectionConfig
+
+        return DetectionConfig, run_detection_cross_validation
+    if task == "anomaly":
+        # Out on purpose, not missing: a fold of normal images measures nothing.
+        raise ValueError(tr("cli.cv_anomaly"))
     raise ValueError(tr("cli.cv_unavailable", task=task, tasks=", ".join(_CV_TASKS)))
 
 
@@ -297,9 +354,15 @@ def _run_cv(
     from visionforge.core.run_groups import finish_kfold
     from visionforge.gui.api.schemas import TaskCvRequest
 
-    config_type, cv_fn = _cv_function(_task_of(config))
+    task = _task_of(config)
+    config_type, cv_fn = _cv_function(task)
     req = TaskCvRequest.model_validate({**options, "config": config})
     validated = config_type.model_validate(req.config)
+    if task == "detection":
+        from visionforge.utils.detection_config import check_detection_kfold
+
+        # The route's refusal, before any fold is built (ADR-270).
+        check_detection_kfold(validated, req.select_on)
     cv = cv_fn(
         validated,
         n_folds=req.n_folds,

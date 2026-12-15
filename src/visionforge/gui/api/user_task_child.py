@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from visionforge.core.custom_code_tour import custom_code_parts
+from visionforge.core.run_groups import HISTORY_ERROR_KEY
 from visionforge.core.strict_json import json_safe
 from visionforge.gui.api.user_task_store import trimmed_tour
 from visionforge.tasks.base import TaskSpec
@@ -28,6 +29,9 @@ from visionforge.tasks.registry import (
 # the child cuts to the first and the server refuses past the second up front.
 MAX_TEXT_CHARS = 4000
 MAX_OVERRIDE_KEYS = 64
+# The free texts of a report: a unit's error and why the History entry was not
+# written (ADR-278).
+_TEXT_KEYS = frozenset({"error", HISTORY_ERROR_KEY})
 
 
 def describe_tasks(directory: str) -> dict[str, Any]:
@@ -158,7 +162,10 @@ def run_user_strategy(
 
 
 def bounded_report(report: dict[str, Any]) -> dict[str, Any]:
-    """``report`` with each ``error`` cut to the server's limit and no NaN or infinity.
+    """``report`` with error texts cut to the server's limit and no NaN or infinity.
+
+    The texts are every unit's ``error`` and the job's ``history_error``
+    (ADR-278).
 
     ``core`` stores ``str(exc)`` whole and a metric may come back non-finite
     (ADR-061); either would make the server refuse or fail to serve a report
@@ -172,7 +179,7 @@ def _cut_errors(value: Any) -> Any:
     if isinstance(value, dict):
         return {
             key: _cut(item)
-            if key == "error" and isinstance(item, str)
+            if key in _TEXT_KEYS and isinstance(item, str)
             else _cut_errors(item)
             for key, item in value.items()
         }

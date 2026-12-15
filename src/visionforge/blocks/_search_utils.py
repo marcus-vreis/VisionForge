@@ -12,7 +12,7 @@ from loguru import logger
 
 from visionforge.blocks.classification import ClassificationBlock
 from visionforge.core.cancellation import STOPPED, STOPPED_NOTE, CancellationToken
-from visionforge.core.run_groups import write_run_group
+from visionforge.core.run_groups import HISTORY_ERROR_KEY, write_run_group
 from visionforge.core.task_runner import trial_progress_wrapper
 from visionforge.core.trial_name import trial_name
 from visionforge.utils.config import ExperimentConfig
@@ -197,11 +197,14 @@ def write_sweep_group(
     best_index: int | None,
     planned: int,
     stopped: bool,
-) -> None:
+) -> str | None:
     """Give a classification sweep or model comparison its History entry (ADR-124).
 
     The last step of a job whose trials and report are done, so a failure is
     logged, not raised: the researcher keeps the report and loses only the entry.
+    It returns why the entry was not written (``"<type>: <message>"``), or None
+    when it was; the block puts that in its report as ``history_error`` so the
+    result does not read as complete (ADR-278).
     """
     rows = [
         {
@@ -235,11 +238,21 @@ def write_sweep_group(
             report_json=None,
             models_dir=config.output.models_dir,
         )
-    except Exception:  # noqa: BLE001 - the report is on disk; do not fail the job
+    except Exception as exc:  # noqa: BLE001 - the report is on disk; do not fail the job
         logger.exception("Could not write the History entry of sweep {}", config.name)
+        return f"{type(exc).__name__}: {exc}"
+    return None
+
+
+def with_history_error(report: dict[str, Any], error: str | None) -> dict[str, Any]:
+    """``report`` with ``history_error`` set when the group entry was not written (ADR-278)."""
+    if error is not None:
+        report[HISTORY_ERROR_KEY] = error
+    return report
 
 
 __all__ = [
+    "with_history_error",
     "write_sweep_group",
     "set_nested",
     "validate_dot_keys",

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 import numpy as np
@@ -40,7 +41,7 @@ class _TinyBinaryModel(nn.Module):
         self.fc = nn.Linear(3 * 32 * 32, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 def _make_dataset(root: Path) -> Path:

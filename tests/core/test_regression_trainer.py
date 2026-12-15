@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
+from typing import cast
 
 import pytest
 import torch
@@ -25,7 +26,7 @@ class DummyRegressor(nn.Module):
         self.fc = nn.Linear(3 * 32 * 32, num_targets)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 class FakeRegressionDataModule:
