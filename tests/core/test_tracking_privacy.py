@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from visionforge.core.tracking_privacy import public_parameters
+from visionforge.utils.detection_config import DetectionConfig
 
 
 @pytest.mark.parametrize(
@@ -21,6 +24,8 @@ from visionforge.core.tracking_privacy import public_parameters
         "dirs",
         "base_dir",
         "cache_dirs",
+        "data_yaml",
+        "group_manifest",
     ],
 )
 def test_private_keys_are_left_out(key: str) -> None:
@@ -35,3 +40,63 @@ def test_other_keys_are_kept(key: str) -> None:
 def test_a_private_key_hides_its_whole_subtree() -> None:
     config = {"data": {"base_dir": "C:/x", "split": 0.2}, "output_dir": {"a": 1}}
     assert public_parameters(config) == {"data.split": 0.2}
+
+
+def test_a_detection_config_built_on_a_data_yaml_sends_no_local_path(
+    tmp_path: Path,
+) -> None:
+    """``data.data_yaml`` is a path too, though its name does not say so."""
+    data_yaml = tmp_path / "data.yaml"
+    data_yaml.write_text("names: [part]\n", encoding="utf-8")
+    config = DetectionConfig.model_validate(
+        {"name": "exp", "data": {"data_yaml": str(data_yaml)}}
+    )
+    sent = public_parameters(config.model_dump(mode="json"))
+    assert sent["model.name"] == "yolo11n"
+    assert not [key for key, value in sent.items() if tmp_path.name in str(value)]
+
+
+@pytest.mark.parametrize(
+    "path", [r"C:\Users\ana\labels.csv", "/home/ana/labels.csv", "~/labels.csv"]
+)
+def test_a_path_is_left_out_whatever_the_key_is_called(path: str) -> None:
+    """A researcher's own task names its config fields as it likes."""
+    assert public_parameters({"annotations": path, "epochs": 2}) == {"epochs": 2}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "file:///home/ana/labels.csv",
+        "--root=/data/ana",
+        "read /data/ana/labels.csv first",
+        r"~\labels.csv",
+        "~ana/labels.csv",
+        r"\Users\ana\labels.csv",
+        r"--labels=C:\Users\ana\labels.csv",
+        "/data/my folder/labels.csv",
+    ],
+)
+def test_a_text_that_holds_a_path_in_another_form_is_left_out(text: str) -> None:
+    assert public_parameters({"annotations": text, "epochs": 2}) == {"epochs": 2}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "yolo11n",
+        "timm/resnet18.a1_in1k",
+        "a/b ratio",
+        "mean(x)/std(x)",
+        "1 / 2",
+        "%d/%m/%Y",
+        "weights/best.pt",
+        "../weights/best.pt",
+        "https://example.org/a/b",
+        "hf-hub:timm/resnet18",
+        r"\d+_\w+\.png",
+        "~0.5",
+    ],
+)
+def test_a_text_that_is_not_a_local_path_is_kept(value: str) -> None:
+    assert public_parameters({"name": value}) == {"name": value}
