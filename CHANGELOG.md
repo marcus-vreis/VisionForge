@@ -13,6 +13,10 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ## [Unreleased]
 
+### Added
+
+- Testes de contrato do `run.json` cobrem o que faltava da lacuna de campos não exercitados (`tests/core/test_run_json_yolo_and_trackers.py`): o registro do backend Ultralytics, treinado de verdade por uma época em CPU a partir do arquivo de arquitetura, sem download, e conferido contra o `results.csv` do próprio Ultralytics; o `artifacts.onnx`, gravado pela exportação ONNX real dessa execução, e o que cada leitor faz dele (a página da execução recebe o caminho, o cartão do modelo não o mostra, o bundle e os pacotes de GitHub, Zenodo e Hub não levam o arquivo); e os trackers MLflow, W&B e Comet lendo o registro que cada tarefa grava. Os clientes reais dos três trackers seguem não exercitados (extras opcionais, fora do ambiente de testes): do outro lado há um substituto em memória. `docs/STABILITY.md` (EN e PT), `docs/ROADMAP.md` e `docs/dev/DOMAIN.md` dizem o que passou a ser garantido e o que ainda não é.
+
 ### Fixed
 
 - Exportação para MLflow, W&B e Comet: `data.data_yaml` (detecção) e `cross_validation.group_manifest` iam como parâmetro com o caminho local do arquivo, embora a documentação diga que caminhos não são enviados. Os dois ficam de fora, assim como todo parâmetro de texto em que um caminho da máquina é reconhecido (absoluto do Windows ou POSIX, `file:`, pasta pessoal com `~`), qualquer que seja o nome do campo, o que cobre a config de tarefas próprias. Caminhos relativos e URLs continuam sendo enviados. O reconhecimento é por forma: um texto incomum que pareça caminho também fica de fora. Execuções já enviadas não são alteradas.
