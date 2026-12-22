@@ -358,8 +358,12 @@ The `group` section of a group record, by kind (`block` repeats the kind):
 | `sweep` | `kind`, `metric`, `seeds`, `stopped`, `std_ddof`, `report_path`, `report_dir`, `n_requested`, `n_finished`, `mode`, `metric_direction`, `children`, `best_index` |
 
 Each child in `children` has `seed`, `variant`, `status`, `run_id`, `run_dir`, `metrics`
-and `error`; a K-fold child adds `fold` and a sweep child adds `trial_index` and
-`overrides`. `select_on`, `shuffle` and `fold_seed` of a K-fold group are the ADR-268
+and `error`; a K-fold child adds `fold`, `train_size` and `val_size`, and a sweep child
+adds `trial_index` and `overrides`. `train_size` and `val_size` are the samples the fold
+trained on and was scored on (images in detection), written for every fold that was
+drawn, failed ones included, since the release after `0.24.0` (ADR-287); `visionforge
+reproduce` reads the `n_te/n_tr` of its interval from them and approximates it by
+`1/(K-1)` for a record without them. `select_on`, `shuffle` and `fold_seed` of a K-fold group are the ADR-268
 fields: a K-fold record without one exits 2 in `visionforge reproduce`, instead of
 re-running on other folds.
 

@@ -21,6 +21,7 @@ from visionforge.blocks.detection_cv import (
     run_detection_cross_validation,
 )
 from visionforge.core.cancellation import CancellationToken
+from visionforge.core.run_groups import finish_kfold
 from visionforge.utils.detection_config import DetectionConfig, check_detection_kfold
 from visionforge.utils.messages import message, using_lang
 
@@ -309,6 +310,33 @@ class TestScoring:
         )
 
         assert (report.shuffle, report.fold_seed) == (shuffle, seed)
+
+    def test_the_group_records_the_images_of_each_fold(self, tmp_path: Path) -> None:
+        # Seven images in three folds: 3, 2 and 2 held out (ADR-287).
+        base = _make_dataset(tmp_path / "ds", n_train=7)
+        config = _config(tmp_path, base)
+        cv = run_detection_cross_validation(
+            config, n_folds=3, trainer_factory=_Recorder()
+        )
+        raw = config.model_dump(mode="json")
+        raw["output"]["reports_dir"] = str(tmp_path / "reports")
+        finish_kfold(
+            cv,
+            n_folds=3,
+            config=raw,
+            validated_config=raw,
+            run_id="det_cv_1",
+            token=None,
+            models_dir=tmp_path / "models",
+        )
+
+        path = tmp_path / "models" / "det_cv_cv" / "det_cv_1" / "run.json"
+        children = json.loads(path.read_text(encoding="utf-8"))["group"]["children"]
+        assert [(c["train_size"], c["val_size"]) for c in children] == [
+            (4, 3),
+            (5, 2),
+            (5, 2),
+        ]
 
     def test_torchvision_ranks_on_map50_and_reports_only_what_it_measures(
         self, tmp_path: Path

@@ -840,6 +840,8 @@ def test_a_k_fold_is_judged_by_its_mean(
     assert report["provisional"] is True
     (row,) = report["metrics"]
     assert row["pi95"] == pytest.approx([0.7583533, 0.8416467], abs=1e-6)
+    # This record, as one from before ADR-287, does not say its folds' sizes.
+    assert row["test_train_ratio_source"] == "approximation"
 
 
 def test_a_k_fold_written_before_its_folds_were_recorded_exits_2(
@@ -927,6 +929,9 @@ def test_a_k_fold_reproduces_on_cpu_end_to_end(
     rows = {r["name"]: r for r in report["metrics"]}
     assert set(rows) >= {"r2", "mae", "rmse"}
     for row in rows.values():
+        # Two halves of eight samples: n_te/n_tr = 4/4, read from the record.
+        assert row["test_train_ratio"] == pytest.approx(1.0)
+        assert row["test_train_ratio_source"] == "fold_sizes"
         assert row["pi95"] is not None
         # Same folds, code, seed and CPU: the K-fold's means come back.
         assert row["delta"] == pytest.approx(0.0, abs=1e-6)
@@ -1010,6 +1015,9 @@ def test_a_classification_k_fold_reproduces_on_cpu_end_to_end(
     assert set(rows) == {"accuracy", "f1"}
     assert rows["accuracy"]["pi95"] is not None
     for row in rows.values():
+        # Two halves of eight samples: n_te/n_tr = 4/4, read from the record.
+        assert row["test_train_ratio"] == pytest.approx(1.0)
+        assert row["test_train_ratio_source"] == "fold_sizes"
         # Same folds, code, seed and CPU: the K-fold's means come back.
         assert row["delta"] == pytest.approx(0.0, abs=1e-6)
     assert [f["fold"] for f in report["folds"]] == [0, 1]
