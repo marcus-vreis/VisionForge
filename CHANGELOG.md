@@ -13,6 +13,8 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ## [Unreleased]
 
+## [0.24.0] — 2026-12-22
+
 ### Added
 
 - Inferência em lote na segmentação (`POST /api/runs/{id}/batch_predict`): para cada imagem da pasta, grava uma máscara PNG de índices de classe no tamanho da imagem, em `<nome do CSV>_masks/` ao lado do CSV, espelhando as subpastas e com o nome da imagem sem a extensão, o pareamento por nome que o dataset de segmentação usa; o CSV traz `filename`, `mask_path` e a fração de pixels de cada classe (`fraction_0`, `fraction_1`…). Duas imagens que gravariam a mesma máscara (`a.jpg` e `a.png` na mesma pasta) são recusadas com 400 antes de gravar qualquer arquivo. A GUI ainda não mostra o botão para segmentação, e a detecção continua recusada ([ADR-282](docs/dev/DECISIONS.md)).

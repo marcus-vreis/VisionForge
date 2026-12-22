@@ -7294,7 +7294,7 @@ wheels = [
 
 [[package]]
 name = "visionforge-studio"
-version = "0.23.0"
+version = "0.24.0"
 source = { editable = "." }
 dependencies = [
     { name = "datasets" },
