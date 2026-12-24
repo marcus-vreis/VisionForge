@@ -5,8 +5,8 @@ exportação para o Hugging Face Hub. A prévia é local e funciona sem token.
 Confira o model card, a lista de arquivos e a origem dos pesos. No checkpoint
 `.pt` ou `.pth`, os caminhos locais reconhecidos ficam só com o nome final; os
 pesos não mudam, nem o arquivo da execução. O resto vai como foi gravado: pode
-conter classes e outros metadados internos, como o endereço e o branch do
-repositório git que o Ultralytics anota. Um checkpoint no formato antigo do
+conter classes e outros metadados internos, como o endereço (sem usuário nem
+senha) e o branch do repositório git que o Ultralytics anota. Um checkpoint no formato antigo do
 PyTorch (anterior ao 1.6) vai sem essa troca. O arquivo de métricas é uma seleção do registro, não o run.json
 completo.
 

@@ -23,8 +23,15 @@ _EMBEDDED_POSIX = re.compile(
     r"(?<![\w.~/])/(?:home|Users|root|content|mnt|media|tmp|var|opt|srv|workspace)"
     r"/[^\s'\"<>|]*"
 )
+# An approximate rate, ~ms/step, has the form of ~ana/x. Only a known unit per a
+# known unit, with no further folder or extension, is one.
+_UNIT = (
+    r"(?:[num]?s|secs?|min|h|[KMGT]?i?B|its?|iters?|steps?|epochs?|batch(?:es)?"
+    r"|imgs?|images?|frames?|samples?|tokens?)"
+)
+_RATE = rf"{_UNIT}/{_UNIT}(?![\w\\/-]|\.\w)"
 # A home folder, ~/x, ~\x or ~ana/x; the ~ana of a web address is not one.
-_HOME = re.compile(r"~(?:[A-Za-z_][\w.-]*)?[\\/]")
+_HOME = re.compile(rf"~(?!{_RATE})(?:[A-Za-z_][\w.-]*)?[\\/]")
 _EMBEDDED_HOME = re.compile(rf"(?<![\w~\\/]){_HOME.pattern}[^\s'\"<>|]*")
 
 

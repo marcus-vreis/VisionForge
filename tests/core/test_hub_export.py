@@ -515,7 +515,7 @@ def test_a_checkpoint_leaves_without_the_local_paths_it_pickled(
                 "epochs": 3,
             },
             "git": {"root": "file:///home/ana-canary/repo", "branch": "main"},
-            "names": {0: "peça", 1: "a/b"},
+            "names": {0: "peça", 1: "a/b", 2: "/m/01g317"},
         },
         source,
     )
@@ -532,7 +532,7 @@ def test_a_checkpoint_leaves_without_the_local_paths_it_pickled(
     assert torch.equal(loaded["ema"]["head.weight"], weights["head.weight"])
     assert loaded["train_args"] == {"data": "data.yaml", "project": "det", "epochs": 3}
     assert loaded["git"] == {"root": "repo", "branch": "main"}
-    assert loaded["names"] == {0: "peça", 1: "a/b"}
+    assert loaded["names"] == {0: "peça", 1: "a/b", 2: "/m/01g317"}
 
 
 def test_a_checkpoint_without_local_paths_is_uploaded_byte_for_byte(
