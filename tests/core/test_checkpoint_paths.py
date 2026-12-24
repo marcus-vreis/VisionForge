@@ -227,7 +227,8 @@ def test_a_model_of_ultralytics_keeps_its_class_names(tmp_path: Path) -> None:
     from ultralytics.nn.tasks import DetectionModel
 
     names = {0: "/m/01g317", 1: "/m/0199g"}
-    model = DetectionModel("yolo11n.yaml", nc=2, verbose=False)
+    # Any: nn.Module types every attribute as Tensor | Module, and Ultralytics keeps plain data here.
+    model: Any = DetectionModel("yolo11n.yaml", nc=2, verbose=False)
     model.names = names
     model.args = {"data": "/home/ana/data.yaml"}
     path = tmp_path / "best.pt"
