@@ -13,6 +13,9 @@ import re
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
+# A file: address (file:///home/..., file:///C:/..., file://server/...) names the
+# same folders as the path in it.
+_FILE_ADDRESS = re.compile(r"\bfile:[\\/][^\s'\"<>|]*", re.I)
 # A drive or UNC path inside free text, up to the first space or quote.
 _EMBEDDED_WINDOWS = re.compile(r"(?:\b[A-Za-z]:[\\/]|\\\\)[^\s'\"<>|]*")
 # The POSIX folders that hold accounts, mounts and notebooks (Colab's /content).
@@ -20,6 +23,9 @@ _EMBEDDED_POSIX = re.compile(
     r"(?<![\w.~/])/(?:home|Users|root|content|mnt|media|tmp|var|opt|srv|workspace)"
     r"/[^\s'\"<>|]*"
 )
+# A home folder, ~/x, ~\x or ~ana/x; the ~ana of a web address is not one.
+_HOME = re.compile(r"~(?:[A-Za-z_][\w.-]*)?[\\/]")
+_EMBEDDED_HOME = re.compile(rf"(?<![\w~\\/]){_HOME.pattern}[^\s'\"<>|]*")
 
 
 def without_local_paths(value: Any) -> Any:
@@ -40,12 +46,20 @@ def without_local_paths(value: Any) -> Any:
 def _text_without_local_paths(text: str) -> str:
     if _is_absolute(text):
         return _final_name(text)
-    text = _EMBEDDED_WINDOWS.sub(lambda match: _final_name(match.group()), text)
-    return _EMBEDDED_POSIX.sub(lambda match: _final_name(match.group()), text)
+    for embedded in (
+        _FILE_ADDRESS,
+        _EMBEDDED_WINDOWS,
+        _EMBEDDED_POSIX,
+        _EMBEDDED_HOME,
+    ):
+        text = embedded.sub(lambda match: _final_name(match.group()), text)
+    return text
 
 
 def _is_absolute(text: str) -> bool:
-    if PureWindowsPath(text).is_absolute() or text.startswith("~/"):
+    if PureWindowsPath(text).is_absolute():
+        return True
+    if _HOME.match(text) or _FILE_ADDRESS.match(text):
         return True
     return text.startswith("/") and len(PurePosixPath(text).parts) > 1
 

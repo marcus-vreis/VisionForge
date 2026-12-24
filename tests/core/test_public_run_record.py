@@ -16,6 +16,15 @@ from visionforge.core.public_run_record import without_local_paths
         ("/home/ana/datasets/gatos", "gatos"),
         ("/content/drive/MyDrive/gatos", "gatos"),
         ("~/datasets/gatos", "gatos"),
+        (r"~\datasets\gatos", "gatos"),
+        ("~ana/datasets/gatos", "gatos"),
+        ("file:///home/ana/x", "x"),
+        ("file:///data/ana/Meus Dados/x", "x"),
+        ("file:/home/ana/x", "x"),
+        ("file://localhost/home/ana/x", "x"),
+        ("file:///C:/Users/ana/datasets/gatos", "gatos"),
+        (r"file:\\servidor\lab\gatos", "gatos"),
+        ("FILE:///home/ana/x", "x"),
     ],
 )
 def test_a_whole_path_becomes_its_final_name(value: str, expected: str) -> None:
@@ -34,6 +43,11 @@ def test_a_whole_path_becomes_its_final_name(value: str, expected: str) -> None:
             "Pasta 'gatos' vazia",
         ),
         ("cache em /root/.cache/torch/hub e /content/x.pt", "cache em hub e x.pt"),
+        ("Falhou ao abrir file:///home/ana/x.csv agora", "Falhou ao abrir x.csv agora"),
+        ("lido de 'file:///D:/dados/ana/x.csv'", "lido de 'x.csv'"),
+        ("cache em ~/.cache/torch/hub cheio", "cache em hub cheio"),
+        (r"--labels=~\dados\x.csv", "--labels=x.csv"),
+        ("pasta ~ana/gatos vazia", "pasta gatos vazia"),
     ],
 )
 def test_a_path_inside_text_becomes_its_final_name(value: str, expected: str) -> None:
@@ -49,6 +63,11 @@ def test_a_path_inside_text_becomes_its_final_name(value: str, expected: str) ->
         "/",
         "val/accuracy",
         "Windows-11-10.0.26300-SP0",
+        "https://example.org/~ana/gatos",
+        "profile:/x",
+        "file: x.csv",
+        "~0.5/s",
+        "~",
     ],
 )
 def test_text_that_is_not_a_local_path_is_unchanged(value: str) -> None:

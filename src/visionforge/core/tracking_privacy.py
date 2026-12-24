@@ -23,12 +23,12 @@ _PRIVATE_PARAMETER = re.compile(
     r"token|password|secret|credential|path|uri|url|data_yaml|group_manifest", re.I
 )
 _DIR_PARAMETER = re.compile(r"(?:^|_)dirs?$", re.I)
-# Path forms that without_local_paths leaves as they are: a file: address, a home
-# folder (~\x, ~ana/x), a POSIX path under any folder, a Windows path with no drive.
+# Path forms that without_local_paths leaves as they are: a home folder in a web
+# address (https://host/~ana/x), a POSIX path under any folder inside a text, a
+# Windows path with no drive.
 # A path relative to the working folder names nothing of the machine and stays.
 _OTHER_LOCAL_PATH = re.compile(
-    r"\bfile:[\\/]"
-    r"|(?<!\w)~(?:[A-Za-z_][\w.-]*)?[\\/]"
+    r"(?<!\w)~(?:[A-Za-z_][\w.-]*)?[\\/]"
     r"|(?<![\w.~/)\]}%])/[A-Za-z_.]"
     r"|(?<![\w.\\/)\]}%+*])\\[\w$-][\w $-]+[\\/]",
     re.I,
