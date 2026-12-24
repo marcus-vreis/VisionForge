@@ -37,7 +37,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       # The install ci.yml used before ADR-261: the package and its dev extra
       # resolved fresh, then the newest CPU torch.
