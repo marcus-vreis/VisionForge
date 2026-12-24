@@ -8,10 +8,12 @@ import json
 import re
 import sys
 import types
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
+import torch
 
 from visionforge.core.hub_export import (
     HubExportError,
@@ -490,3 +492,59 @@ def test_public_task_merges_only_schema_classification_modes(
     from visionforge.core.hub_export import _public_task
 
     assert _public_task({}, {"task": task}) == expected
+
+
+def _exported_checkpoint(run_dir: Path, monkeypatch: pytest.MonkeyPatch) -> bytes:
+    _, files = _transport(monkeypatch)
+    export_run(run_dir, "owner/model", "explicit", preview_run(run_dir)["digest"])
+    return files["weights/model.pt"]
+
+
+def test_a_checkpoint_leaves_without_the_local_paths_it_pickled(
+    run_dir: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Ultralytics pickles its training arguments and the folder of the git repo."""
+    weights = {"head.weight": torch.arange(100, dtype=torch.float32).reshape(10, 10)}
+    source = run_dir / "weights/best.pt"
+    torch.save(
+        {
+            "ema": weights,
+            "train_args": {
+                "data": r"C:\Users\ana-canary\Meus Dados\data.yaml",
+                "project": "/home/ana-canary/models/det",
+                "epochs": 3,
+            },
+            "git": {"root": "file:///home/ana-canary/repo", "branch": "main"},
+            "names": {0: "peça", 1: "a/b"},
+        },
+        source,
+    )
+    original = source.read_bytes()
+    assert b"ana-canary" in original
+
+    exported = _exported_checkpoint(run_dir, monkeypatch)
+
+    assert b"ana-canary" not in exported
+    assert source.read_bytes() == original
+    target = tmp_path / "exported.pt"
+    target.write_bytes(exported)
+    loaded = torch.load(target, map_location="cpu", weights_only=True, mmap=True)
+    assert torch.equal(loaded["ema"]["head.weight"], weights["head.weight"])
+    assert loaded["train_args"] == {"data": "data.yaml", "project": "det", "epochs": 3}
+    assert loaded["git"] == {"root": "repo", "branch": "main"}
+    assert loaded["names"] == {0: "peça", 1: "a/b"}
+
+
+def test_a_checkpoint_without_local_paths_is_uploaded_byte_for_byte(
+    run_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = run_dir / "weights/best.pt"
+    torch.save({"head.weight": torch.ones(3)}, source)
+    assert _exported_checkpoint(run_dir, monkeypatch) == source.read_bytes()
+
+
+def test_a_checkpoint_whose_pickle_cannot_be_read_is_refused(run_dir: Path) -> None:
+    with zipfile.ZipFile(run_dir / "weights/best.pt", "w") as archive:
+        archive.writestr("best/data.pkl", b"X\xff\xff\xff\xffC:/Users/ana")
+    with pytest.raises(ValueError, match="Checkpoint cannot be read"):
+        preview_run(run_dir)
