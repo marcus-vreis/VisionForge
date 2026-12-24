@@ -208,10 +208,13 @@ GROUP_SECTION: dict[str, tuple[str, ...]] = {
 }
 # The K-fold group fields ADR-268 added; `visionforge reproduce` exits 2 without them.
 KFOLD_ADR_268 = ("select_on", "shuffle", "fold_seed")
+# The samples each fold trained on and was scored on, on every K-fold child
+# (ADR-287); without them `visionforge reproduce` approximates n_te/n_tr by 1/(K-1).
+KFOLD_FOLD_SIZES = ("train_size", "val_size")
 CHILD_COMMON = ("seed", "variant", "status", "run_id", "run_dir", "metrics", "error")
 CHILD_EXTRA = {
     "replicates": (),
-    "kfold": ("fold",),
+    "kfold": ("fold", *KFOLD_FOLD_SIZES),
     "sweep": ("trial_index", "overrides"),
 }
 

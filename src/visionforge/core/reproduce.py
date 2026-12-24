@@ -62,13 +62,15 @@ A K-fold is reproduced by re-running the whole K-fold on the recorded folds
 new mean of each metric must fall inside
 ``mean ± t(0.975, n-1) · std · sqrt(2 · (1/n + n_te/n_tr))``, the
 Nadeau-Bengio corrected variance of a K-fold mean doubled for the difference
-of two such means, with ``n_te/n_tr ≈ 1/(K-1)``. The doubling is this
-project's inference, not a published form, so the verdict is reported as
-provisional. A record written before ADR-268 does not say how its folds were
-drawn and is refused. A classification K-fold (block ``cross_validation``)
-follows the same rule; its stratification and group manifest come from the
-recorded config's ``cross_validation`` section, which must agree with the
-group (ADR-271).
+of two such means. ``n_te/n_tr`` is the mean, over the folds in the recorded
+mean, of each fold's recorded ``val_size/train_size``; a record that does not
+hold those sizes (before ADR-287) is judged with ``1/(K-1)``, and each metric
+says which was used. The doubling is this project's inference, not a published
+form, so the verdict is reported as provisional. A record written before
+ADR-268 does not say how its folds were drawn and is refused. A classification
+K-fold (block ``cross_validation``) follows the same rule; its stratification
+and group manifest come from the recorded config's ``cross_validation``
+section, which must agree with the group (ADR-271).
 """
 
 from __future__ import annotations
@@ -119,6 +121,11 @@ KFOLD: Kind = "kfold"
 # What a K-fold group must record for its folds to be re-run (ADR-268).
 KFOLD_FIELDS = ("select_on", "shuffle", "fold_seed")
 _SELECT_ON = ("best", "last")
+# Where a K-fold interval's n_te/n_tr came from (``test_train_ratio_source``):
+# the sizes the record holds for each fold, or 1/(K-1) without them (ADR-287).
+RatioSource = Literal["fold_sizes", "approximation"]
+FOLD_SIZES_RATIO: RatioSource = "fold_sizes"
+APPROXIMATED_RATIO: RatioSource = "approximation"
 # The classification block that runs a K-fold; its config's
 # ``cross_validation`` section also says how the folds were drawn (ADR-271).
 CLASSIFICATION_KFOLD_BLOCK = "cross_validation"
@@ -282,8 +289,10 @@ class KFoldInterval:
     mean: float
     std: float
     t_quantile: float
-    # n_te/n_tr, approximated by 1/(K-1).
+    # n_te/n_tr: the folds' mean ratio, or 1/(K-1) when their sizes are not
+    # recorded; ``ratio_source`` says which.
     test_train_ratio: float
+    ratio_source: RatioSource
     # The half-width over the recorded std: t · sqrt(2 · (1/n + n_te/n_tr)).
     half_width_factor: float
     low: float
@@ -1326,18 +1335,55 @@ def compare_pairs(
     return rows
 
 
+def _fold_ratio(child: Mapping[str, Any]) -> float | None:
+    """One fold's ``n_te/n_tr``, or None when its sizes are not recorded."""
+    train, val = child.get("train_size"), child.get("val_size")
+    if not _is_seed(train) or not _is_seed(val) or train < 1 or val < 1:
+        return None
+    return val / train
+
+
+def recorded_test_train_ratio(
+    name: str, n: int, children: Sequence[Mapping[str, Any]]
+) -> float | None:
+    """The mean ``n_te/n_tr`` of the folds the recorded mean of ``name`` is over.
+
+    Those are the finished folds with a finite value of ``name``, as the
+    aggregate counts them (``blocks._cv_common.aggregate_folds``). The mean of
+    the ratios is the mean of the corrected variances each fold's own sizes
+    would give (ADR-287); over a whole partition it is ``1/(K-1)`` when the
+    folds are equal and larger when they are not. None when one of those folds
+    does not record its sizes, or when they are not the ``n`` of the aggregate.
+    """
+    ratios = [
+        _fold_ratio(child)
+        for child in children
+        if child.get("status") == _SUCCESS
+        and _finite((child.get("metrics") or {}).get(name)) is not None
+    ]
+    known = [ratio for ratio in ratios if ratio is not None]
+    if not known or len(known) != len(ratios) or len(known) != n:
+        return None
+    return statistics.fmean(known)
+
+
 def kfold_mean_interval(
-    name: str, aggregate: Mapping[str, Any], n_folds: int
+    name: str,
+    aggregate: Mapping[str, Any],
+    n_folds: int,
+    children: Sequence[Mapping[str, Any]] = (),
 ) -> KFoldInterval | None:
     """The interval a re-run K-fold's mean of ``name`` is judged by (ADR-268).
 
     ``mean ± t(0.975, n-1) · std · sqrt(2 · (1/n + n_te/n_tr))`` from the
     recorded aggregate (``n`` folds with a finite value, their ``mean`` and
-    sample ``std``), with ``n_te/n_tr = 1/(K-1)`` for ``K = n_folds``, the
-    ratio of a ``KFold`` partition whose folds differ by one sample at most.
+    sample ``std``). ``n_te/n_tr`` comes from the sizes the recorded
+    ``children`` hold (``recorded_test_train_ratio``); without them it is
+    ``1/(K-1)`` for ``K = n_folds``, the ratio of folds of equal size.
     The bracket is the Nadeau-Bengio corrected variance of a K-fold mean; the
     factor 2 covers the difference of two such means and is this project's
-    inference. With K = 5 the half-width is 2.63 std, with K = 10 1.47 std.
+    inference. With equal folds the half-width is 2.63 std for K = 5 and 1.47
+    std for K = 10.
     Clipped to the metric's domain as ADR-210's interval is, when the mean
     lies inside it. None below two folds or without a finite mean and std.
     """
@@ -1346,7 +1392,10 @@ def kfold_mean_interval(
     if not _is_seed(n) or n < 2 or n_folds < 2 or mean is None or std is None:
         return None
     quantile = _t_critical_95(n - 1)
-    ratio = 1 / (n_folds - 1)
+    ratio = recorded_test_train_ratio(name, n, children)
+    source = FOLD_SIZES_RATIO
+    if ratio is None:
+        ratio, source = 1 / (n_folds - 1), APPROXIMATED_RATIO
     factor = quantile * math.sqrt(2 * (1 / n + ratio))
     low, high = mean - factor * std, mean + factor * std
     domain = metric_domain(name)
@@ -1359,6 +1408,7 @@ def kfold_mean_interval(
         std=std,
         t_quantile=quantile,
         test_train_ratio=ratio,
+        ratio_source=source,
         half_width_factor=factor,
         low=min(low, high),
         high=max(low, high),
@@ -1370,12 +1420,15 @@ def compare_kfold_means(
     recorded: Mapping[str, Any],
     reproduced: Mapping[str, Any],
     n_folds: int,
+    children: Sequence[Mapping[str, Any]] = (),
 ) -> list[dict[str, Any]]:
     """One row per metric: the recorded and the re-run K-fold's means, and the check.
 
     ``recorded`` and ``reproduced`` are two K-folds' aggregates (metric ->
     ``mean``, ``std``, ``n``), the first from the record's group and the
-    second from the new K-fold's report, computed by the same code. A metric
+    second from the new K-fold's report, computed by the same code.
+    ``children`` are the record's folds, whose sizes give the interval's
+    ``n_te/n_tr``; ``test_train_ratio_source`` says whether they did. A metric
     the new K-fold reported with no finite fold (``mean`` None), where there is
     an interval, is outside; one it did not report at all is not judged.
     """
@@ -1387,7 +1440,7 @@ def compare_kfold_means(
         reported = isinstance(new_agg, Mapping)
         new_stats: Mapping[str, Any] = new_agg if isinstance(new_agg, Mapping) else {}
         old, new = _finite(old_agg.get("mean")), _finite(new_stats.get("mean"))
-        interval = kfold_mean_interval(name, old_agg, n_folds)
+        interval = kfold_mean_interval(name, old_agg, n_folds, children)
         inside: bool | None = None
         if interval is not None and reported:
             inside = new is not None and interval.low <= new <= interval.high
@@ -1404,6 +1457,7 @@ def compare_kfold_means(
                 "pi95": [interval.low, interval.high] if interval else None,
                 "t_quantile": interval.t_quantile if interval else None,
                 "test_train_ratio": interval.test_train_ratio if interval else None,
+                "test_train_ratio_source": interval.ratio_source if interval else None,
                 "half_width_factor": interval.half_width_factor if interval else None,
                 "inside": inside,
             }
@@ -1774,7 +1828,8 @@ def _run_kfold(plan: ReproductionPlan, kfold_for: KFoldRunner) -> dict[str, Any]
     recorded: Mapping[str, Any] = group.get("aggregates") or {}
     reproduced: Mapping[str, Any] = report.get("aggregate") or {}
     names = list(dict.fromkeys([*map(str, recorded), *map(str, reproduced)]))
-    rows = compare_kfold_means(names, recorded, reproduced, n_folds)
+    children = [c for c in group.get("children") or [] if isinstance(c, Mapping)]
+    rows = compare_kfold_means(names, recorded, reproduced, n_folds, children)
     folds: list[Mapping[str, Any]] = [
         f for f in report.get("fold_results") or [] if isinstance(f, Mapping)
     ]
@@ -1804,9 +1859,11 @@ def exit_code(verdict: str) -> int:
 
 
 __all__ = [
+    "APPROXIMATED_RATIO",
     "CLASSIFICATION_KFOLD_BLOCK",
     "CLASSIFICATION_SWEEP_BLOCKS",
     "COMPARISON",
+    "FOLD_SIZES_RATIO",
     "KFOLD",
     "KFOLD_FIELDS",
     "KFOLD_LIMIT",
@@ -1846,6 +1903,7 @@ __all__ = [
     "prediction_intervals",
     "read_bundle_record",
     "recorded_intervals",
+    "recorded_test_train_ratio",
     "recorded_value",
     "reproduction_config",
     "run_reproduction",

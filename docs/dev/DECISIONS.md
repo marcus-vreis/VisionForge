@@ -10184,6 +10184,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 **Amended 2026-12-04 (ADR-271):** a classification K-fold is no longer refused; it is reproduced by this rule, with its stratification and group manifest read from the recorded config. The "Decision" line and the "Known limits" sentence that refuse it no longer hold.
 
+**Amended 2026-12-22 (ADR-287):** each K-fold child records its fold's `train_size` and `val_size`, and `n_te/n_tr` is the mean of the folds' own ratios; `1/(K−1)` stays only for a record without them. The t quantile, the factor 2 and the verdict rule are unchanged.
+
 ## ADR-269 — Anomaly detection has no K-fold: a fold of normal images measures nothing
 
 **Date:** 2026-12-04
@@ -10261,6 +10263,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Record `stratified` and `group_manifest` in the group too.* Duplicates the config; the agreement check gives the same safety without a second source.
 - *Re-run through `_run_cv` and `finish_kfold`.* Classification has no `TaskCvRequest` path; the block is what `visionforge run` and the GUI run for this config.
 - *Refuse a K-fold with a group manifest.* The manifest is part of the dataset the reproducer supplies, like the images; refusing would leave grouped K-folds, the case leakage matters most for, without a check.
+
+**Amended 2026-12-22 (ADR-287):** the first known limit no longer holds for a K-fold that records its fold sizes: stratified folds and folds by group are judged with the mean of their own `n_te/n_tr`.
 
 ## ADR-272 — The pytest hook runs the project's virtualenv, not `uv run`
 
@@ -10673,3 +10677,34 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 - *Un-normalize the normal loader's output, corrupt, re-normalize.* Floating-point round trips, and the corruptions would no longer act on the pixels the model was fed.
 - *One summary entry per suite.* The History, model card and frontend read `tests[]` entries with scalar `metrics`; one entry per pass is readable today without frontend work.
 - *Seed from `training.seed`.* Two models would then be scored on different noisy images, which spoils a comparison between them.
+
+## ADR-287 — A K-fold records the size of each fold, and `visionforge reproduce` takes `n_te/n_tr` from them
+
+**Date:** 2026-12-22
+**Status:** Accepted
+**Extends:** ADR-268 (K-fold reproduction), ADR-271 (classification K-fold), ADR-270 (detection K-fold), ADR-275 (record contract)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-22, por delegação dele; Marcus revisa e pode reverter por PR. A forma de agregar a razão entre folds desiguais é escolha do projeto e fica para a revisão dele.
+
+**Context:** ADR-268 judges the mean of a re-run K-fold by `m̄ ± t(0.975; n−1) · s · √(2 · (1/n + n_te/n_tr))` and set `n_te/n_tr` to `1/(K−1)`, because the group did not hold the fold sizes. That is the ratio of folds of equal size. It is close for `KFold`, whose folds differ by one sample at most, and can be far off for folds by group (`GroupKFold`, `StratifiedGroupKFold`), where one subject can hold a large part of the images (a known limit of ADR-271). Every K-fold runner already knew the sizes (`FoldResult.train_size`/`val_size`, the classification block's fold records) and dropped them when the group was written.
+
+**Decision:**
+
+- *Record:* every child of a K-fold group carries `train_size` and `val_size`, the number of samples the fold trained on and was scored on (images in detection), for every fold that was drawn, failed and stopped ones included. `run_groups._fold_child` copies them from the report, so the four tasks and both callers (GUI and `visionforge run`) write them through one place; the classification block now puts them in the report it hands over. A report that does not say leaves them null. They are additive: `record_version` stays 1 and `schema_version` does not move (ADR-275). The inventory (`run_json_spec.py`, `DOMAIN.md`) and `STABILITY.md` list them.
+- *Interval:* `n_te/n_tr` is the arithmetic mean of `val_size/train_size` over the folds the recorded mean is over: the finished folds with a finite value of that metric, the same `n` as in `1/n`. The t quantile, the factor 2, the clipping, the verdict and the exit codes are ADR-268's, unchanged.
+- *Fallback:* `1/(K−1)`, as before, when any of those folds has no usable sizes (absent, or not a positive integer) or when they are not as many as the aggregate's `n`. Exact and approximate ratios are never mixed in one mean. A group written between ADR-268 and this ADR is therefore reproduced exactly as it was.
+- *Report:* each metric row gains `test_train_ratio_source`, `fold_sizes` or `approximation` (null without an interval), beside `test_train_ratio`.
+
+**Reason:** the Nadeau–Bengio correction has one `n_te/n_tr` because it was derived for repeated splits of one fixed size; it does not say what to do when the sizes differ, so the way to average is this project's choice, not a published form. The corrected variance `(1/n + r) · s²` is linear in `r`. The mean of the folds' ratios is therefore the mean of the variances that each fold's own sizes would give, which keeps the correction as published for each fold and averages only its result. By Jensen's inequality (`r = v/(1 − v)` is convex in the held-out share `v`, and the shares of a whole partition average `1/K`), it equals `1/(K−1)` when the folds are equal and is larger when they are not, so on a whole partition the interval is never narrower than ADR-268's. The two other natural averages do not use the sizes at all: over a whole partition, `Σ n_te / Σ n_tr` and the ratio of the mean held-out share are both exactly `1/(K−1)`, whatever the folds.
+
+**Consequences:** a K-fold with uneven folds gets a wider interval than before. For held-out parts of 2, 4, 4 and 10 of 20 samples the ratio goes from 0.333 to 29/72 = 0.403 and the half-width from 3.44·s to 3.64·s. A `KFold` whose size is not divisible by K moves slightly (7 samples in 3 folds: 0.517 instead of 0.5). Equal folds do not move. The verdict of a bundle written from now on can thus differ from the one the approximation would give; when every fold is in the mean, never through a narrower interval.
+
+**Known limits:** when a fold failed or was cut, the ratio is over the remaining folds and can fall below `1/(K−1)`, for example when the failed fold held out the largest part. The mean `m̄` stays the plain mean over folds, whatever their size, and `s` still mixes folds scored on few samples with folds scored on many; the correction does not address that. The verdict stays provisional for ADR-268's reasons. The sizes are those of the record: a dataset that changed between the two runs is not detected here. *Not measured:* the coverage of the interval with uneven folds, or on a real K-fold; "wider" is arithmetic, not a coverage claim.
+
+**Alternatives considered:**
+
+- *`Σ n_te / Σ n_tr`, or the ratio of the mean held-out share.* Over a whole partition both are `1/(K−1)` by construction, so recording the sizes would change nothing.
+- *The largest fold ratio.* The most tolerant choice: one large group would set the width for every fold (1.0 instead of 0.403 in the example above), and the check would rarely say "outside".
+- *All drawn folds instead of the folds in the mean.* A stopped K-fold has no children for the folds that never ran, so the ratio would need the approximation again, and the formula would pair an `n` with folds that are not in it.
+- *Derive the sizes from the dataset when reproducing.* The interval would depend on the reproducer's copy of the data and could not be checked from the bundle alone.
+- *Refuse a record without the sizes, as ADR-268 does for `fold_seed`.* Those fields decide which folds are drawn; the sizes only refine the width, and the approximation is what the record was judged by before.

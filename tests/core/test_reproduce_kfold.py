@@ -18,6 +18,8 @@ from visionforge.blocks._cv_common import (
 )
 from visionforge.core.experiment_bundle import export_experiment_bundle
 from visionforge.core.reproduce import (
+    APPROXIMATED_RATIO,
+    FOLD_SIZES_RATIO,
     KFOLD,
     KFOLD_FIELDS,
     KFOLD_LIMIT,
@@ -183,6 +185,107 @@ def test_fewer_folds_than_the_partition_keep_its_train_test_ratio() -> None:
     assert interval.half_width_factor == pytest.approx(t3 * math.sqrt(2 * 0.5))
 
 
+# Four folds of 20 samples cut unevenly, as folds by group can be (ADR-287).
+# By hand, n_te/n_tr per fold: 2/18, 4/16, 4/16 and 10/10; their mean is
+# (1/9 + 1/4 + 1/4 + 1) / 4 = 29/72 = 0.4027778, against 1/(4-1) = 0.3333333.
+UNEVEN_SIZES = [(18, 2), (16, 4), (16, 4), (10, 10)]
+UNEVEN_RATIO = 29 / 72
+# t(0.975; 3) = 3.1824463; sqrt(2 · (1/4 + 29/72)) = sqrt(47/36) = 1.1426091.
+UNEVEN_FACTOR = 3.6362921
+# With 1/(K-1): sqrt(2 · (1/4 + 1/3)) = sqrt(7/6) = 1.0801234.
+APPROXIMATE_FACTOR_K4 = 3.4374348
+
+
+def _children(
+    sizes: list[tuple[Any, Any]], values: list[float | None] | None = None
+) -> list[dict[str, Any]]:
+    """Fold children as a group records them, one ``score`` per fold."""
+    scores = values if values is not None else [0.79, 0.80, 0.80, 0.81]
+    return [
+        {
+            "fold": i,
+            "status": "success",
+            "metrics": {"score": value},
+            "train_size": train,
+            "val_size": val,
+        }
+        for i, ((train, val), value) in enumerate(zip(sizes, scores, strict=True))
+    ]
+
+
+def test_equal_folds_give_the_ratio_of_the_approximation() -> None:
+    children = _children([(8, 2)] * 5, [0.1, 0.2, 0.3, 0.4, 0.5])
+    agg = {"n": 5, "mean": 0.3, "std": 1.0}
+    exact = kfold_mean_interval("score", agg, 5, children)
+    approximated = kfold_mean_interval("score", agg, 5)
+    assert exact is not None
+    assert approximated is not None
+    assert exact.ratio_source == FOLD_SIZES_RATIO
+    assert approximated.ratio_source == APPROXIMATED_RATIO
+    assert exact.test_train_ratio == pytest.approx(1 / (5 - 1), rel=1e-12)
+    assert (exact.low, exact.high) == pytest.approx(
+        (approximated.low, approximated.high), rel=1e-12
+    )
+
+
+def test_uneven_folds_widen_the_interval_by_hand() -> None:
+    agg = {"n": 4, "mean": 0.80, "std": 0.01}
+    exact = kfold_mean_interval("score", agg, 4, _children(UNEVEN_SIZES))
+    approximated = kfold_mean_interval("score", agg, 4)
+    assert exact is not None
+    assert approximated is not None
+    assert exact.test_train_ratio == pytest.approx(UNEVEN_RATIO)
+    assert exact.half_width_factor == pytest.approx(UNEVEN_FACTOR)
+    assert (exact.low, exact.high) == pytest.approx((0.763637079, 0.836362921))
+    assert approximated.test_train_ratio == pytest.approx(1 / 3)
+    assert approximated.half_width_factor == pytest.approx(APPROXIMATE_FACTOR_K4)
+    assert approximated.high == pytest.approx(0.834374348)
+
+
+def test_only_the_folds_in_the_mean_give_the_ratio() -> None:
+    # The mean is over the folds that finished with a finite value: a failed
+    # fold and one with no value (a NaN, recorded as null) leave the ratio too.
+    failed = _children(UNEVEN_SIZES)
+    failed[3].update(status="failed", metrics={})
+    no_value = _children(UNEVEN_SIZES, [0.79, 0.80, 0.81, None])
+    # A fold the stop cut can hold a score, and still is not in the mean.
+    stopped = _children(UNEVEN_SIZES)
+    stopped[3]["status"] = "stopped"
+    for children in (failed, no_value, stopped):
+        interval = kfold_mean_interval(
+            "score", {"n": 3, "mean": 0.80, "std": 0.01}, 4, children
+        )
+        assert interval is not None
+        assert interval.ratio_source == FOLD_SIZES_RATIO
+        # (1/9 + 1/4 + 1/4) / 3 = 11/54.
+        assert interval.test_train_ratio == pytest.approx(11 / 54)
+
+
+@pytest.mark.parametrize(
+    "bad", [(None, None), (18, None), (None, 2), (0, 2), (18, 0), (True, 2), (18.0, 2)]
+)
+def test_one_fold_without_usable_sizes_keeps_the_approximation(
+    bad: tuple[Any, Any],
+) -> None:
+    children = _children([bad, *UNEVEN_SIZES[1:]])
+    interval = kfold_mean_interval(
+        "score", {"n": 4, "mean": 0.80, "std": 0.01}, 4, children
+    )
+    assert interval is not None
+    assert interval.ratio_source == APPROXIMATED_RATIO
+    assert interval.test_train_ratio == pytest.approx(1 / 3)
+
+
+def test_children_that_are_not_the_folds_of_the_mean_keep_the_approximation() -> None:
+    # The aggregate says four folds, the children show three with a value.
+    children = _children(UNEVEN_SIZES)[:3]
+    interval = kfold_mean_interval(
+        "score", {"n": 4, "mean": 0.80, "std": 0.01}, 4, children
+    )
+    assert interval is not None
+    assert interval.ratio_source == APPROXIMATED_RATIO
+
+
 @pytest.mark.parametrize(
     "agg",
     [
@@ -243,6 +346,17 @@ def test_finish_kfold_records_how_the_folds_were_made(tmp_path: Path) -> None:
         11,
     )
     assert group["n_folds"] == 5
+
+
+def test_finish_kfold_records_the_size_of_every_fold(tmp_path: Path) -> None:
+    cv = _cv()
+    sizes = [(18, 2), (16, 4), (16, 4), (12, 8), (18, 2)]
+    for fold, (train, val) in zip(cv.folds, sizes, strict=True):
+        fold.train_size, fold.val_size = train, val
+    # A fold that failed was drawn all the same: its sizes are recorded.
+    cv.folds[4].status = "failed"
+    children = _record(tmp_path, cv)["group"]["children"]
+    assert [(c["train_size"], c["val_size"]) for c in children] == sizes
 
 
 def test_a_k_fold_group_is_recognised() -> None:
@@ -524,6 +638,66 @@ def test_a_new_mean_outside_the_interval_exits_1(tmp_path: Path) -> None:
     assert rows[MAE]["inside"] is True
     assert report["verdict"] == "outside_interval"
     assert exit_code(report["verdict"]) == 1
+
+
+def _uneven_record(tmp_path: Path) -> dict[str, Any]:
+    """Four folds of ``UNEVEN_SIZES`` with r2 mean 0.80 and sample std 0.01."""
+    spread = 0.01 * math.sqrt(1.5)  # two folds off the mean by it: s^2 = 1e-4
+    values = [0.80 - spread, 0.80, 0.80, 0.80 + spread]
+    folds = [
+        FoldResult(
+            fold=i, status="success", train_size=train, val_size=val, metrics={R2: v}
+        )
+        for i, ((train, val), v) in enumerate(zip(UNEVEN_SIZES, values, strict=True))
+    ]
+    cv = CrossValidationReport(
+        n_folds=4,
+        metric=R2,
+        folds=folds,
+        aggregate=aggregate_folds(folds, (R2,)),
+        select_on="best",
+        shuffle=True,
+        fold_seed=11,
+    )
+    return _record(tmp_path, cv)
+
+
+def _rerun_with_mean(mean: float) -> FakeKFold:
+    return FakeKFold(_cv([mean] * 4, [0.1] * 4))
+
+
+def test_uneven_folds_are_judged_by_their_recorded_sizes(tmp_path: Path) -> None:
+    plan = _plan(tmp_path, _uneven_record(tmp_path))
+    # 0.8350 is past the approximate end (0.8343743), inside the exact one
+    # (0.8363629).
+    report = run_reproduction(plan, _no_runner, _rerun_with_mean(0.8350))
+    row = next(r for r in report["metrics"] if r["name"] == R2)
+    assert row["test_train_ratio"] == pytest.approx(UNEVEN_RATIO)
+    assert row["test_train_ratio_source"] == FOLD_SIZES_RATIO
+    assert row["pi95"] == pytest.approx([0.763637079, 0.836362921])
+    assert report["verdict"] == "inside_interval"
+
+
+def test_a_record_without_fold_sizes_still_reproduces_by_the_approximation(
+    tmp_path: Path,
+) -> None:
+    # As every K-fold group from ADR-268 to ADR-287 was written.
+    record = _uneven_record(tmp_path)
+    for child in record["group"]["children"]:
+        del child["train_size"], child["val_size"]
+    report = run_reproduction(
+        _plan(tmp_path, record), _no_runner, _rerun_with_mean(0.8350)
+    )
+    row = next(r for r in report["metrics"] if r["name"] == R2)
+    assert row["test_train_ratio"] == pytest.approx(1 / 3)
+    assert row["test_train_ratio_source"] == APPROXIMATED_RATIO
+    assert row["pi95"] == pytest.approx([0.765625652, 0.834374348])
+    assert report["verdict"] == "outside_interval"
+
+
+def test_a_metric_without_an_interval_names_no_ratio_source() -> None:
+    (row,) = compare_kfold_means([R2], {R2: {"n": 1, "mean": 0.8, "std": None}}, {}, 5)
+    assert (row["test_train_ratio"], row["test_train_ratio_source"]) == (None, None)
 
 
 def test_each_fold_moving_inside_the_mean_is_not_judged(tmp_path: Path) -> None:

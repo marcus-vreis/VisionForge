@@ -358,25 +358,34 @@ desta seção.
   bundle é inconsistente e sai com código 2. O CSV de grupos é procurado
   dentro do dataset usado (`--data` ou o caminho registrado); se não está lá,
   sai com código 2 antes de treinar. As métricas julgadas são `accuracy` e
-  `f1`, as que o K-fold de classificação agrega. Os folds estratificados ou por
-  grupo também têm `n//K` ou `n//K + 1` amostras só aproximadamente; o
-  `n_te/n_tr ≈ 1/(K−1)` fica como aproximação.
+  `f1`, as que o K-fold de classificação agrega.
 - **Veredito:** para cada métrica, a média nova `m̄'` está dentro se
 
   `m̄' ∈ m̄ ± t(0,975; n−1) · s · √(2 · (1/n + n_te/n_tr))`,
 
-  com `m̄`, `s` e `n` registrados e `n_te/n_tr ≈ 1/(K−1)` (o `KFold` faz folds
-  de `n//K` ou `n//K + 1` amostras). Com K = 5 a meia-largura é 2,63·s; com
-  K = 10, 1,47·s. O intervalo é cortado ao domínio da métrica, como o `pi95`
+  com `m̄`, `s` e `n` registrados. Com folds iguais, a meia-largura é 2,63·s
+  para K = 5 e 1,47·s para K = 10. O intervalo é cortado ao domínio da métrica, como o `pi95`
   das réplicas. Códigos de saída como nas réplicas: 0 dentro ou sem intervalo,
   1 fora.
+- **De onde sai o `n_te/n_tr`:** cada fold do grupo grava `train_size` e
+  `val_size` (amostras de treino e de validação; na detecção, imagens), e o
+  `n_te/n_tr` é a média das razões `val_size/train_size` dos folds que entraram
+  na média registrada (ADR-287). Com folds iguais, isso dá `1/(K−1)`. Com a
+  partição inteira e folds desiguais, comuns quando se divide por grupo, dá mais
+  que isso e alarga o intervalo: quatro folds de 2, 4, 4 e 10 amostras dão 0,403
+  em vez de 0,333, e a meia-largura passa de 3,44·s para 3,64·s. Um K-fold
+  gravado entre o ADR-268 e o ADR-287, sem esses campos, continua reproduzível,
+  com `1/(K−1)` como aproximação. Cada métrica do relatório diz qual foi usada em
+  `test_train_ratio_source`: `fold_sizes` (os tamanhos gravados) ou
+  `approximation` (`1/(K−1)`).
 - **Por fold:** cada fold novo é comparado com o registrado (delta, sem
   intervalo) quando a semente é a registrada. Nenhum fold é julgado.
 
 O JSON traz, além das chaves de um run único, `n_folds`, `shuffle`,
 `fold_seed`, `select_on`, `report_dir`, `folds`, `question`, `not_guaranteed`,
 `provisional` e `provisional_reason`; cada métrica traz `pi95`, `t_quantile`,
-`test_train_ratio`, `half_width_factor` e o desvio e o n registrados e novos.
+`test_train_ratio`, `test_train_ratio_source`, `half_width_factor` e o desvio e
+o n registrados e novos.
 
 O que isso responde: **a média do K-fold se repete quando ele é rodado de novo
 nos folds registrados?** O que não garante: que cada fold se repete, nem que a

@@ -63,6 +63,7 @@ from .run_json_spec import (
     GROUP_SECTION,
     HISTORY_REQUIRED,
     KFOLD_ADR_268,
+    KFOLD_FOLD_SIZES,
     METRICS_REQUIRED,
     READS,
     RUN_LABELS,
@@ -326,6 +327,18 @@ class TestGroupRecord:
         assert section["shuffle"] is True
         assert section["fold_seed"] == 0
         assert section["n_folds"] == 2
+
+    def test_every_kfold_child_records_the_size_of_its_fold(
+        self, run_json_corpus: Corpus
+    ) -> None:
+        """ADR-287: the parts of each fold, which together are the whole pool."""
+        section = _read(run_json_corpus.groups["kfold"] / "run.json")["group"]
+        for child in section["children"]:
+            for name in KFOLD_FOLD_SIZES:
+                assert type(child[name]) is int, name
+                assert child[name] > 0, name
+        pools = {c["train_size"] + c["val_size"] for c in section["children"]}
+        assert pools == {sum(c["val_size"] for c in section["children"])}
 
     def test_a_kfold_without_them_is_refused_by_reproduce(
         self, run_json_corpus: Corpus

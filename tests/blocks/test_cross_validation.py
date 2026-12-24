@@ -363,11 +363,37 @@ class TestReportAndArtifacts:
             False,
             0,
         )
+        # 12 images in three stratified folds of four (ADR-287).
+        assert [(c["train_size"], c["val_size"]) for c in group["children"]] == [
+            (8, 4)
+        ] * 3
         assert "fold_results" in data["metrics"]
         assert len(data["metrics"]["fold_results"]) == 3
         agg = data["metrics"]["cv_aggregate"]
         assert agg["n_folds"] == 3
         assert agg["n_folds_ok"] == 3
+
+    def test_folds_by_group_record_their_uneven_sizes(
+        self, cv_config: ExperimentConfig, cv_pool: Path
+    ) -> None:
+        """One subject holds half of the images, so its fold is twice the others."""
+        rows = ["path,group"]
+        rows += [f"class_a/img{i}.png,s0" for i in range(6)]
+        rows += [f"class_b/img{i}.png,s{1 + i // 3}" for i in range(6)]
+        (cv_pool / "groups.csv").write_text("\n".join(rows), encoding="utf-8")
+        raw = cv_config.model_dump(mode="json")
+        raw["cross_validation"].update(stratified=False, group_manifest="groups.csv")
+        config = ExperimentConfig.model_validate(raw)
+
+        block = self._run_block(config)
+
+        path = _kfold_run_json(config.output.models_dir, config.name)
+        children = json.loads(path.read_text(encoding="utf-8"))["group"]["children"]
+        sizes = sorted((c["train_size"], c["val_size"]) for c in children)
+        assert sizes == [(6, 6), (9, 3), (9, 3)]
+        # The report `visionforge reproduce` reads back says the same.
+        reported = block.group_report()["fold_results"]
+        assert sorted((f["train_size"], f["val_size"]) for f in reported) == sizes
 
     def test_top_level_run_json_inherits_provenance_from_a_fold(
         self, cv_config: ExperimentConfig

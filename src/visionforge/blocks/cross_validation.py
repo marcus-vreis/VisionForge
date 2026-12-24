@@ -595,6 +595,9 @@ class CrossValidationBlock(ExperimentBlock):
                     "error": r.get("error") or "",
                     "select_on": r["select_on"],
                     "selected_epoch": r["selected_epoch"],
+                    # The fold's images, copied into its group child (ADR-287).
+                    "train_size": r.get("train_size"),
+                    "val_size": r.get("val_size"),
                     "metrics": {
                         k: r[k]
                         for k in ("accuracy", "f1", "best_val_loss")

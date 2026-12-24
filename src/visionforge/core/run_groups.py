@@ -136,6 +136,10 @@ def _fold_child(row: dict[str, Any]) -> dict[str, Any]:
     """One fold of a K-fold, as History lists it; ``seed`` stays empty."""
     child = _child({**row, "seed": None}, None)
     child["fold"] = row.get("fold")
+    # The samples the fold trained on and was scored on: `visionforge reproduce`
+    # reads n_te/n_tr from them (ADR-287). None when the report does not say.
+    child["train_size"] = row.get("train_size")
+    child["val_size"] = row.get("val_size")
     return child
 
 

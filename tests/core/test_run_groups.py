@@ -504,6 +504,8 @@ def _kfold_report(models_dir: Path, name: str, values: list[float]) -> dict[str,
             "run_dir": str(_child_run(models_dir, f"{name}_fold{i}", epochs=2)),
             "metrics": {"r2": v},
             "error": "",
+            "train_size": 10 + i,
+            "val_size": 5 - i,
         }
         for i, v in enumerate(values)
     ]
@@ -640,6 +642,25 @@ class TestKFoldGroup:
         group = build_group("kfold", report, None)
         assert group["n_finished"] == 1
         assert group["stopped"] is True
+
+    def test_each_child_carries_its_folds_sizes(self, tmp_path: Path) -> None:
+        # ADR-287: `visionforge reproduce` reads n_te/n_tr from them.
+        report = _kfold_report(tmp_path, "reg", [0.1, 0.2, 0.3])
+        children = build_group("kfold", report, None)["children"]
+        assert [(c["train_size"], c["val_size"]) for c in children] == [
+            (10, 5),
+            (11, 4),
+            (12, 3),
+        ]
+
+    def test_a_report_that_does_not_say_the_sizes_leaves_them_null(
+        self, tmp_path: Path
+    ) -> None:
+        report = _kfold_report(tmp_path, "reg", [0.1])
+        del report["fold_results"][0]["train_size"]
+        del report["fold_results"][0]["val_size"]
+        (child,) = build_group("kfold", report, None)["children"]
+        assert (child["train_size"], child["val_size"]) == (None, None)
 
 
 def _sweep_report(models_dir: Path, name: str) -> dict[str, Any]:
