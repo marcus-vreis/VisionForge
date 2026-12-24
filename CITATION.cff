@@ -13,7 +13,7 @@ license: MIT
 # Concept DOI: always resolves to the latest version archived on Zenodo.
 doi: 10.5281/zenodo.23425765
 version: 0.24.0
-date-released: 2026-12-22
+date-released: 2026-12-24
 keywords:
   - computer-vision
   - deep-learning

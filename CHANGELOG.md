@@ -26,7 +26,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 - Exportação para MLflow, W&B e Comet: `data.data_yaml` (detecção) e `cross_validation.group_manifest` iam como parâmetro com o caminho local do arquivo, embora a documentação diga que caminhos não são enviados. Os dois ficam de fora, assim como todo parâmetro de texto em que um caminho da máquina é reconhecido (absoluto do Windows ou POSIX, `file:`, pasta pessoal com `~`), qualquer que seja o nome do campo, o que cobre a config de tarefas próprias. Caminhos relativos e URLs continuam sendo enviados. O reconhecimento é por forma: um texto incomum que pareça caminho também fica de fora. Execuções já enviadas não são alteradas.
 
-## [0.24.0] — 2026-12-22
+## [0.24.0] — 2026-12-24
 
 ### Added
 
