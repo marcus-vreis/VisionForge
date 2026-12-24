@@ -4,13 +4,15 @@ Ultralytics pickles its training arguments and the folder of the git repository 
 ran in into every ``.pt``, by absolute path. ``torch.save`` writes a ZIP whose
 ``.pkl`` members hold those texts and whose other members hold the tensors. The
 texts are rewritten in the pickle's instruction stream: nothing is unpickled, so a
-checkpoint from someone else runs no code here.
+checkpoint from someone else runs no code here. The address of the repository goes
+too, without the user and password a remote may carry.
 """
 
 from __future__ import annotations
 
 import os
 import pickletools
+import re
 import shutil
 import struct
 import zipfile
@@ -26,12 +28,17 @@ _TEXT_OPCODES = {"UNICODE", "SHORT_BINUNICODE", "BINUNICODE", "BINUNICODE8"}
 _ALIGNMENT = 64
 _LOCAL_HEADER_BYTES = 30
 _EXTRA_HEADER_BYTES = 4
+# https://user:token@host/... A user alone may be a token too (GitHub takes one).
+_USER_INFO = re.compile(r"://([^\s/?#]*)@")
+# The user every Git host shares over SSH: no secret, and the address needs it.
+_SHARED_GIT_USER = "git"
 
 
 def reduce_checkpoint_paths(path: Path) -> None:
-    """Rewrite the checkpoint at ``path`` with each local path as its final name.
+    """Rewrite the checkpoint at ``path`` without its local paths and credentials.
 
-    A checkpoint with no local path in it, or one that is not the ZIP
+    A local path becomes its final name and an address loses its user and
+    password. A checkpoint with neither, or one that is not the ZIP
     ``torch.save`` writes, keeps its bytes.
 
     Raises:
@@ -55,7 +62,7 @@ def reduce_checkpoint_paths(path: Path) -> None:
 
 
 def _rewritten_pickles(path: Path) -> dict[str, bytes]:
-    """The pickles of the archive that named a local path, without it."""
+    """The pickles of the archive with a text to reduce, already reduced."""
     rewritten: dict[str, bytes] = {}
     with zipfile.ZipFile(path) as archive:
         for info in archive.infolist():
@@ -64,14 +71,14 @@ def _rewritten_pickles(path: Path) -> dict[str, bytes]:
             if info.file_size > _MAX_PICKLE_BYTES:
                 raise ValueError("pickle exceeds size limit")
             data = archive.read(info)
-            reduced = _pickle_without_local_paths(data)
+            reduced = _reduced_pickle(data)
             if reduced != data:
                 rewritten[info.filename] = reduced
     return rewritten
 
 
-def _pickle_without_local_paths(data: bytes) -> bytes:
-    """``data`` with its texts reduced; the same bytes when none holds a path."""
+def _reduced_pickle(data: bytes) -> bytes:
+    """``data`` with its texts reduced; the same bytes when none needs it."""
     instructions = [
         (opcode.name, argument, position or 0)
         for opcode, argument, position in pickletools.genops(data)
@@ -87,7 +94,7 @@ def _pickle_without_local_paths(data: bytes) -> bytes:
             # Optional, and it states a byte count the shorter texts would break.
             continue
         if name in _TEXT_OPCODES and isinstance(argument, str):
-            reduced = without_local_paths(argument)
+            reduced = _reduced_text(argument)
             if reduced != argument:
                 text = reduced.encode("utf-8", "surrogatepass")
                 pieces.append(b"X" + struct.pack("<I", len(text)) + text)
@@ -95,6 +102,16 @@ def _pickle_without_local_paths(data: bytes) -> bytes:
                 continue
         pieces.append(data[start:end])
     return b"".join(pieces) if changed else data
+
+
+def _reduced_text(text: str) -> str:
+    """``text`` with no credential in an address and no local path."""
+    reduced: str = without_local_paths(_USER_INFO.sub(_without_user_info, text))
+    return reduced
+
+
+def _without_user_info(address: re.Match[str]) -> str:
+    return address.group() if address.group(1) == _SHARED_GIT_USER else "://"
 
 
 def _replace_members(path: Path, rewritten: dict[str, bytes]) -> None:

@@ -96,3 +96,52 @@ def test_an_oversized_pickle_is_refused(
     )
     with pytest.raises(ValueError, match="Checkpoint cannot be read"):
         reduce_checkpoint_paths(path)
+
+
+@pytest.mark.parametrize(
+    ("origin", "expected"),
+    [
+        ("https://ana:canary@host.org/ana/repo.git", "https://host.org/ana/repo.git"),
+        # GitHub takes a token alone, in the place of the user.
+        ("https://canary@github.com/lab/repo", "https://github.com/lab/repo"),
+        ("https://ana:p@canary@host.org/repo", "https://host.org/repo"),
+        ("HTTPS://ana:canary@host.org:8443/repo", "HTTPS://host.org:8443/repo"),
+        ("ssh://ana:canary@host.org:22/repo", "ssh://host.org:22/repo"),
+        ("ssh://git:canary@host.org/repo", "ssh://host.org/repo"),
+        (
+            "falhou em https://ana:canary@host.org/repo agora",
+            "falhou em https://host.org/repo agora",
+        ),
+    ],
+)
+def test_the_credential_of_an_address_stays_behind(
+    tmp_path: Path, origin: str, expected: str
+) -> None:
+    record = {"git": {"origin": origin, "branch": "main"}}
+    path = _archive(tmp_path / "best.pt", pickle.dumps(record, protocol=2))
+    reduce_checkpoint_paths(path)
+    with zipfile.ZipFile(path) as archive:
+        pickled = archive.read("best/data.pkl")
+    assert b"canary" not in pickled
+    assert pickle.loads(pickled) == {"git": {"origin": expected, "branch": "main"}}
+
+
+@pytest.mark.parametrize(
+    "origin",
+    [
+        "https://github.com/lab/repo.git",
+        # The user every Git host shares says nothing of the account.
+        "git@github.com:lab/repo.git",
+        "ssh://git@github.com/lab/repo.git",
+        "https://host.org/@lab/repo",
+        "https://host.org/busca?autor=ana@lab.org",
+    ],
+)
+def test_an_address_without_a_credential_keeps_the_bytes(
+    tmp_path: Path, origin: str
+) -> None:
+    record = {"git": {"origin": origin}}
+    path = _archive(tmp_path / "best.pt", pickle.dumps(record, protocol=2))
+    before = path.read_bytes()
+    reduce_checkpoint_paths(path)
+    assert path.read_bytes() == before
