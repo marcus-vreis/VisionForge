@@ -81,6 +81,8 @@ _TASK_OF = {
 }
 # The release that wrote each real record kept as a fixture, and what it was.
 OLD_RECORDS = {
+    "v0.17.0_classification.json": ("classification", "v0.17.0"),
+    "v0.17.0_classification_stopped.json": ("classification", "v0.17.0"),
     "v0.18.2_classification.json": ("classification", "v0.18.2"),
     "v0.18.2_segmentation.json": ("segmentation", "v0.18.2"),
     "v0.18.2_detection.json": ("detection", "v0.18.2"),
@@ -616,7 +618,8 @@ class TestRecordsOfEarlierReleases:
         sent: list[tuple[str, Any]] = []
         run_trackers.export_run_record([lambda _dir: _Recorder(sent)], run_dir)  # type: ignore[list-item,return-value]
         assert [kind for kind, _ in sent].count("epoch") == len(record["history"])
-        assert sent[-1] == ("finish", "FINISHED")
+        status = "KILLED" if record["stopped"] else "FINISHED"
+        assert sent[-1] == ("finish", status)
 
     def test_it_goes_into_a_bundle_and_back_out(
         self, old_run: tuple[Path, Record, str, str], tmp_path: Path
@@ -635,11 +638,12 @@ class TestRecordsOfEarlierReleases:
     def test_reproduce_reads_the_recorded_numbers_and_the_environment(
         self, old_run: tuple[Path, Record, str, str], tmp_path: Path
     ) -> None:
-        run_dir, record, task, _ = old_run
+        run_dir, record, _, _ = old_run
         bundle = tmp_path / "old.zip"
         experiment_bundle.export_experiment_bundle(run_dir, bundle)
         read = reproduce.read_bundle_record(bundle)
-        assert reproduce.task_of(read.record, read.config) in {task, "multiclass"}
+        # Classification is known by its problem type: "binary" or "multiclass".
+        assert reproduce.task_of(read.record, read.config) == record["config"]["task"]
         diff = reproduce.environment_diff(record, record)
         assert diff["torch"]["recorded"] == record["environment"].get("torch")
         # A record that predates a field is read as "not recorded", never as a crash.
