@@ -136,6 +136,8 @@ def test_the_credential_of_an_address_stays_behind(
         "ssh://git@github.com/lab/repo.git",
         "https://host.org/@lab/repo",
         "https://host.org/busca?autor=ana@lab.org",
+        # The @ belongs to the text after the address.
+        'https://a.com","b@c.com',
     ],
 )
 def test_an_address_without_a_credential_keeps_the_bytes(

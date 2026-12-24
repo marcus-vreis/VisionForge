@@ -11,14 +11,19 @@ import math
 import re
 from typing import Any
 
-from visionforge.core.public_run_record import HOME_FOLDER, without_local_paths
+from visionforge.core.public_run_record import (
+    HOME_FOLDER,
+    without_local_paths,
+    without_user_info,
+)
 
 Scalar = str | bool | int | float | None
 
 # Keys never exported: secrets, and anything holding a local path (*_dir too,
 # e.g. data.base_dir carries the user's folder and name; data.data_yaml and
 # cross_validation.group_manifest name a file). A text that holds a local path is
-# left out under any key (_holds_local_path): a custom task names its own fields.
+# left out under any key (_holds_local_path): a custom task names its own fields. An
+# address goes without its user and password.
 _PRIVATE_PARAMETER = re.compile(
     r"token|password|secret|credential|path|uri|url|data_yaml|group_manifest", re.I
 )
@@ -104,8 +109,9 @@ def _collect(data: dict[str, Any], prefix: str, result: dict[str, Scalar]) -> No
         if isinstance(value, dict):
             _collect(value, key, result)
         elif isinstance(value, str):
-            if not _holds_local_path(value):
-                result[key] = value
+            text = without_user_info(value)
+            if not _holds_local_path(text):
+                result[key] = text
         elif value is None or isinstance(value, (bool, int, float)):
             result[key] = value
 

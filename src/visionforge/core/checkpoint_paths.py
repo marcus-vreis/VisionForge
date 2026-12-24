@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import os
 import pickletools
-import re
 import shutil
 import struct
 import zipfile
@@ -39,10 +38,6 @@ _CLASS_NAMES = "names"
 _ALIGNMENT = 64
 _LOCAL_HEADER_BYTES = 30
 _EXTRA_HEADER_BYTES = 4
-# https://user:token@host/... A user alone may be a token too (GitHub takes one).
-_USER_INFO = re.compile(r"://([^\s/?#]*)@")
-# The user every Git host shares over SSH: no secret, and the address needs it.
-_SHARED_GIT_USER = "git"
 
 _Instruction = tuple[pickletools.OpcodeInfo, object, int]
 
@@ -121,7 +116,7 @@ def _reduced_pickle(data: bytes) -> bytes:
             # Optional, and it states a byte count the shorter texts would break.
             continue
         if isinstance(argument, str) and _is_text(opcode) and start not in class_names:
-            reduced = _reduced_text(argument)
+            reduced: str = without_local_paths(argument)
             if reduced != argument:
                 text = reduced.encode("utf-8", "surrogatepass")
                 pieces.append(b"X" + struct.pack("<I", len(text)) + text)
@@ -192,16 +187,6 @@ def _taken_from(stack: list[_Value], opcode: pickletools.OpcodeInfo) -> list[_Va
         raise ValueError("pickle takes more than it holds")
     del stack[first:]
     return taken
-
-
-def _reduced_text(text: str) -> str:
-    """``text`` with no credential in an address and no local path."""
-    reduced: str = without_local_paths(_USER_INFO.sub(_without_user_info, text))
-    return reduced
-
-
-def _without_user_info(address: re.Match[str]) -> str:
-    return address.group() if address.group(1) == _SHARED_GIT_USER else "://"
 
 
 def _replace_members(path: Path, rewritten: dict[str, bytes]) -> None:

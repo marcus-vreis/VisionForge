@@ -86,6 +86,24 @@ def test_a_text_that_holds_a_path_in_another_form_is_left_out(text: str) -> None
 
 
 @pytest.mark.parametrize(
+    ("text", "sent"),
+    [
+        ("https://ana:canary@host.org/x.zip", "https://host.org/x.zip"),
+        ("https://canary@github.com/lab/repo", "https://github.com/lab/repo"),
+        ("ssh://git@github.com/lab/repo", "ssh://git@github.com/lab/repo"),
+        ('https://a.com","b@c.com', 'https://a.com","b@c.com'),
+    ],
+)
+def test_an_address_goes_without_its_user_and_password(text: str, sent: str) -> None:
+    assert public_parameters({"source": text}) == {"source": sent}
+
+
+def test_a_credential_does_not_bring_back_a_text_with_a_path() -> None:
+    text = "https://ana:canary@host.org/x saved in /data/ana/x"
+    assert public_parameters({"source": text, "epochs": 2}) == {"epochs": 2}
+
+
+@pytest.mark.parametrize(
     "value",
     [
         "yolo11n",

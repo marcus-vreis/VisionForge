@@ -39,12 +39,13 @@ mostra que a exportação ficou indisponível.
 - Parâmetros cujo nome sugere segredo ou caminho (`token`, `password`,
   `secret`, `credential`, `path`, `uri`, `url`, `data_yaml`, `group_manifest`
   e as chaves terminadas em `_dir`) ficam de fora, e também todo texto em que
-  um caminho da sua máquina é reconhecido, qualquer que seja o nome. É a mesma
-  seleção usada pelo Weights & Biases e pelo Comet. O Hugging Face Hub não
+  um caminho da sua máquina é reconhecido, qualquer que seja o nome. Um
+  endereço com credencial (`https://usuario:token@host/...`) vai sem usuário nem
+  senha. É a mesma seleção usada pelo Weights & Biases e pelo Comet. O Hugging Face Hub não
   recebe parâmetros da config, só o nome da arquitetura e as métricas.
 - O dataset, os pesos e os gráficos não são copiados.
 - Atenção: o `run.json` anexado é o registro completo, com os caminhos da
-  sua máquina. Como o MLflow é local, ele não vai a lugar nenhum, mas não
+  sua máquina e a credencial que um endereço da config tiver. Como o MLflow é local, ele não vai a lugar nenhum, mas não
   compartilhe a pasta `outputs/mlflow` sem olhar o conteúdo. *Não verificado:*
   em que pasta o MLflow guarda esse anexo; o código só define o banco.
 

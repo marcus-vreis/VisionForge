@@ -7316,6 +7316,8 @@ training record and TensorBoard remain available independently. Retrying a
 metric with a fresh timestamp can duplicate its history in SQLite. Re-export
 therefore reconciles the stored epoch values before writing missing metrics.
 
+**Amended 2026-12-24 (one rule with the public record):** `tracking_privacy.py` had its own copy of the home-folder pattern and left out a text such as `~ms/step`, which `without_local_paths` already kept as a rate. Both now read `HOME_FOLDER` in `core/public_run_record.py`; nothing else that was left out is sent. A text parameter with an address such as `https://user:token@host/...` was sent whole to MLflow, W&B and Comet. It now goes without the user and password, by the rule of the public record (ADR-174, amended the same day). The run.json attached to the local MLflow is still the full record.
+
 ## ADR-171 — Explicit private Hugging Face Hub export from History
 
 **Date:** 2026-11
@@ -7515,6 +7517,8 @@ UNC or home-like path) keeps it; the preview is where it shows.
 - *The raw bundle.* It would put the account name into a permanent archive.
 
 **Amended 2026-12-24: two more path forms.** `without_local_paths` also reduces a `file:` address (`file:///home/ana/x`, `file:///C:/Users/ana/x`, `file://server/share/x`) and a home folder written `~\x` or `~ana/x`, as a whole value or inside a text; before, only a whole `~/x` was reduced. The `~ana` of a web address (`https://host/~ana/x`) is kept.
+
+**Amended 2026-12-24 (credentials in an address):** the public record removed local paths and nothing else, so an address with a credential written in the config or in run.json (`https://user:token@host/...`) reached the public bundle, the rewritten `config.*` (ADR-188) and the run.json of the GitHub and DVC packages. `without_local_paths` now also takes the user and password out of every address (`scheme://...@host`), a user alone included. The user `git` with no password stays, and so does the short form `git@host:path`. It is the rule ADR-288 set for the Hub checkpoint, now in one function, `without_user_info`, that the record, the checkpoint and the tracker parameters (ADR-170) share. The rule also took the text after an address for a user: `https://a.com","b@c.com` became `https://c.com`. A quote or `>` followed by a delimiter (a space or one of `,;:)]}>`) now closes the address; any other quote is still read as part of a password, because a mangled text is a smaller harm than a published token. Known limits: with no quote between them (`https://a.com,b@c.com`) the text still loses `a.com,b@`; a password that holds a quote followed by a delimiter, or a raw `/`, `?` or `#`, is not recognized; a token in a query string (`?token=...`), a dictionary key and the members that are not rewritten (history, predictions) go as they were saved. What was already published does not change.
 
 ## ADR-175 — A run's record, without weights, committed to a private GitHub repository
 
