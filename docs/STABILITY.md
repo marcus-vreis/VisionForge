@@ -126,7 +126,7 @@ O que `tests/tasks/test_task_api_contract.py` e `tests/tasks/test_user_surface_c
 - `@register_model("nome")` numa função que recebe um `int` e devolve um `nn.Module`, e `build_custom_model(name, *, num_outputs, user_models_dir=None)`.
 - Os nomes que os guias importam do pacote.
 - O que `visionforge new-task <chave>` grava, plano e com `--package`, carrega de `./user_tasks/` e treina. O mesmo vale para as duas gerações desse arquivo no git (`v0.1.0`, `v0.9.0`), para a tarefa de exemplo entregue desde a `v0.1.0` e para o modelo de exemplo, que treina classificação e regressão.
-- Um `run` de Nível 2 (`tests/tasks/test_user_surface_gaps.py`) e um modelo de `user_models/` em segmentação (mesmo arquivo) treinam uma época na CPU e deixam um registro que o Histórico, a página da execução, o cartão do modelo e o bundle leem; o registro nomeia o arquivo do pesquisador em `user_code`. (réplicas, K-fold, comparação pareada, sweep) e as chaves de cada filho, inclusive `select_on`, `shuffle` e `fold_seed` do K-fold (ADR-268).
+- Um `run` de Nível 2 (`tests/tasks/test_user_surface_gaps.py`) e um modelo de `user_models/` em segmentação (mesmo arquivo) treinam uma época na CPU e deixam um registro que o Histórico, a página da execução, o cartão do modelo e o bundle leem; o registro nomeia o arquivo do pesquisador em `user_code`.
 
 ### O que não é garantido
 
