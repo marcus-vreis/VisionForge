@@ -1,7 +1,8 @@
-"""Every hook in .pre-commit-config.yaml is described in CONTRIBUTING.md."""
+"""The hooks of .pre-commit-config.yaml agree with CONTRIBUTING.md and pyproject.toml."""
 
 from __future__ import annotations
 
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -61,3 +62,13 @@ def test_contributing_documents_installing_both_stages() -> None:
     assert "pre-commit install --hook-type pre-commit --hook-type pre-push" in text
     assert "stays quick" not in text
     assert "(ADR-186)" in text
+
+
+def test_mypy_hook_runs_the_version_pinned_in_pyproject() -> None:
+    config = yaml.safe_load(
+        (ROOT / ".pre-commit-config.yaml").read_text(encoding="utf-8")
+    )
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    rev = next(r["rev"] for r in config["repos"] if r["repo"].endswith("/mirrors-mypy"))
+    dev = project["project"]["optional-dependencies"]["dev"]
+    assert f"mypy=={rev.removeprefix('v')}" in dev

@@ -162,7 +162,8 @@ The `marcus-vreis_VisionForge` project uses `development` as its SonarCloud main
 branch (ADR-144). The Free plan limits PR analysis to that target. The GitHub
 release branch remains `main`; changing the Sonar label does not publish code.
 
-The scanner analyzes PRs and pushes to `development`. A push analysis checks the
+The scanner analyzes PRs and pushes to `development`, except runs started by
+Dependabot, which do not receive `SONAR_TOKEN`. A push analysis checks the
 base branch's own checkout and coverage after a merge. Renaming an old Sonar
 branch preserves its old analysis; it does not create a current baseline.
 Check the analyzed revision and the quality gate, not just a historical Passed badge.
