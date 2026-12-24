@@ -61,7 +61,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       # Every job that tests the checkout installs uv.lock (ADR-261), so a run
       # sees the versions a developer gets from the lock, not the newest PyPI
@@ -132,7 +132,7 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install dependencies
         run: uv sync --locked --extra dev --extra cpu --python ${{ matrix.python-version }}
@@ -216,7 +216,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install dependencies
         run: uv sync --locked --extra dev --extra cpu --python 3.13
@@ -243,7 +243,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install dependencies
         run: uv sync --locked --extra dev --extra cpu --python 3.13
@@ -278,7 +278,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install bubblewrap and allow it to make a sandbox
         run: |
@@ -314,7 +314,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7.0.1
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -356,12 +356,12 @@ jobs:
         with:
           python-version: "3.13"
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install dependencies
         run: uv sync --locked --extra dev --extra cpu --python 3.13
 
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "24"
           cache: npm
@@ -416,7 +416,7 @@ jobs:
         with:
           python-version: "3.13"
 
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
 
       - name: Install the package
         run: |
@@ -504,7 +504,7 @@ jobs:
           name: coverage-xml
 
       - name: SonarCloud scan
-        uses: SonarSource/sonarqube-scan-action@v8.5.1
+        uses: SonarSource/sonarqube-scan-action@v9.0.0
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         with:

@@ -22,7 +22,7 @@ jobs:
           python-version: "3.13"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.0
+        uses: astral-sh/setup-uv@v10.4.2
 
       - name: Build wheel and sdist
         run: |
@@ -56,7 +56,7 @@ jobs:
 
       - name: Attach to GitHub Release
         if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.1.0
         with:
           files: dist/*
         env:
@@ -117,7 +117,7 @@ jobs:
           test -s release-notes.md || echo "See CHANGELOG.md." > release-notes.md
 
       - name: Create the Release
-        uses: softprops/action-gh-release@v3.0.4
+        uses: softprops/action-gh-release@v3.1.0
         with:
           body_path: release-notes.md
           files: dist/*
