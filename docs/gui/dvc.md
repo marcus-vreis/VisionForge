@@ -32,9 +32,6 @@ continua em stage. Com um remoto padrão configurado, roda também o
   usa o remoto padrão.
 - Os caminhos locais do `run.json` e do `params.yaml`, e o usuário e a senha dos
   endereços neles.
-- Atenção: o README não passa por essa limpeza. Se o nome do modelo, numa tarefa
-  própria ou num `run.json` importado, tiver um caminho local ou um endereço com
-  credencial, ele sai inteiro na linha "Model". Confira antes do `git push`.
 
 ## Token e escopo mínimo
 
