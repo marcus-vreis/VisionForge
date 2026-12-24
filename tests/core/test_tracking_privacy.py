@@ -75,6 +75,10 @@ def test_a_path_is_left_out_whatever_the_key_is_called(path: str) -> None:
         r"\Users\ana\labels.csv",
         r"--labels=C:\Users\ana\labels.csv",
         "/data/my folder/labels.csv",
+        "~ms/step/labels.csv",
+        "~ms/step, read from ~/labels.csv",
+        # In a web address the ~ms is an account, whatever follows it.
+        "https://example.org/~ms/step",
     ],
 )
 def test_a_text_that_holds_a_path_in_another_form_is_left_out(text: str) -> None:
@@ -96,6 +100,9 @@ def test_a_text_that_holds_a_path_in_another_form_is_left_out(text: str) -> None
         "hf-hub:timm/resnet18",
         r"\d+_\w+\.png",
         "~0.5",
+        "~ms/step",
+        "costs ~ms/step on the CPU",
+        "(~imgs/s)",
     ],
 )
 def test_a_text_that_is_not_a_local_path_is_kept(value: str) -> None:

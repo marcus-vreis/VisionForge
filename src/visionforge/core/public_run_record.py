@@ -30,9 +30,12 @@ _UNIT = (
     r"|imgs?|images?|frames?|samples?|tokens?)"
 )
 _RATE = rf"{_UNIT}/{_UNIT}(?![\w\\/-]|\.\w)"
-# A home folder, ~/x, ~\x or ~ana/x; the ~ana of a web address is not one.
-_HOME = re.compile(rf"~(?!{_RATE})(?:[A-Za-z_][\w.-]*)?[\\/]")
-_EMBEDDED_HOME = re.compile(rf"(?<![\w~\\/]){_HOME.pattern}[^\s'\"<>|]*")
+# A home folder, ~/x, ~\x or ~ana/x. After a slash the ~ms is an account in a web
+# address, never a rate. tracking_privacy reads the same rule.
+HOME_FOLDER = rf"(?:(?<=[\\/~])~|~(?!{_RATE}))(?:[A-Za-z_][\w.-]*)?[\\/]"
+_HOME = re.compile(HOME_FOLDER)
+# The ~ana of a web address is not a folder of this machine.
+_EMBEDDED_HOME = re.compile(rf"(?<![\w~\\/]){HOME_FOLDER}[^\s'\"<>|]*")
 
 
 def without_local_paths(value: Any) -> Any:

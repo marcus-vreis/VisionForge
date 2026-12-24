@@ -11,7 +11,7 @@ import math
 import re
 from typing import Any
 
-from visionforge.core.public_run_record import without_local_paths
+from visionforge.core.public_run_record import HOME_FOLDER, without_local_paths
 
 Scalar = str | bool | int | float | None
 
@@ -28,10 +28,9 @@ _DIR_PARAMETER = re.compile(r"(?:^|_)dirs?$", re.I)
 # Windows path with no drive.
 # A path relative to the working folder names nothing of the machine and stays.
 _OTHER_LOCAL_PATH = re.compile(
-    r"(?<!\w)~(?:[A-Za-z_][\w.-]*)?[\\/]"
+    rf"(?<!\w){HOME_FOLDER}"
     r"|(?<![\w.~/)\]}%])/[A-Za-z_.]"
-    r"|(?<![\w.\\/)\]}%+*])\\[\w$-][\w $-]+[\\/]",
-    re.I,
+    r"|(?<![\w.\\/)\]}%+*])\\[\w$-][\w $-]+[\\/]"
 )
 _PARAMETER_NAME = re.compile(r"[\w-]+", re.ASCII)
 _METRIC_NAMES = {
