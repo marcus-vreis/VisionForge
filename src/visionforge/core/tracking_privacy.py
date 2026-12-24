@@ -11,12 +11,28 @@ import math
 import re
 from typing import Any
 
+from visionforge.core.public_run_record import without_local_paths
+
 Scalar = str | bool | int | float | None
 
 # Keys never exported: secrets, and anything holding a local path (*_dir too,
-# e.g. data.base_dir carries the user's folder and name).
-_PRIVATE_PARAMETER = re.compile(r"token|password|secret|credential|path|uri|url", re.I)
+# e.g. data.base_dir carries the user's folder and name; data.data_yaml and
+# cross_validation.group_manifest name a file). A text that holds a local path is
+# left out under any key (_holds_local_path): a custom task names its own fields.
+_PRIVATE_PARAMETER = re.compile(
+    r"token|password|secret|credential|path|uri|url|data_yaml|group_manifest", re.I
+)
 _DIR_PARAMETER = re.compile(r"(?:^|_)dirs?$", re.I)
+# Path forms that without_local_paths leaves as they are: a file: address, a home
+# folder (~\x, ~ana/x), a POSIX path under any folder, a Windows path with no drive.
+# A path relative to the working folder names nothing of the machine and stays.
+_OTHER_LOCAL_PATH = re.compile(
+    r"\bfile:[\\/]"
+    r"|(?<!\w)~(?:[A-Za-z_][\w.-]*)?[\\/]"
+    r"|(?<![\w.~/)\]}%])/[A-Za-z_.]"
+    r"|(?<![\w.\\/)\]}%+*])\\[\w$-][\w $-]+[\\/]",
+    re.I,
+)
 _PARAMETER_NAME = re.compile(r"[\w-]+", re.ASCII)
 _METRIC_NAMES = {
     "accuracy",
@@ -88,8 +104,15 @@ def _collect(data: dict[str, Any], prefix: str, result: dict[str, Scalar]) -> No
         key = f"{prefix}.{name}" if prefix else name
         if isinstance(value, dict):
             _collect(value, key, result)
-        elif value is None or isinstance(value, (str, bool, int, float)):
+        elif isinstance(value, str):
+            if not _holds_local_path(value):
+                result[key] = value
+        elif value is None or isinstance(value, (bool, int, float)):
             result[key] = value
+
+
+def _holds_local_path(text: str) -> bool:
+    return without_local_paths(text) != text or bool(_OTHER_LOCAL_PATH.search(text))
 
 
 def is_metric_name(key: str) -> bool:

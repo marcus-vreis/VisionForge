@@ -37,9 +37,10 @@ mostra que a exportação ficou indisponível.
 
 - Nada sai da máquina: esta exportação não faz envio pela rede.
 - Parâmetros cujo nome sugere segredo ou caminho (`token`, `password`,
-  `secret`, `credential`, `path`, `uri`, `url` e as chaves terminadas em
-  `_dir`) ficam de fora. É a mesma seleção usada pelo Hugging Face Hub e pelo
-  Weights & Biases.
+  `secret`, `credential`, `path`, `uri`, `url`, `data_yaml`, `group_manifest`
+  e as chaves terminadas em `_dir`) ficam de fora, e também todo texto em que
+  um caminho da sua máquina é reconhecido, qualquer que seja o nome. É a mesma
+  seleção usada pelo Hugging Face Hub e pelo Weights & Biases.
 - O dataset, os pesos e os gráficos não são copiados.
 - Atenção: o `run.json` anexado é o registro completo, com os caminhos da
   sua máquina. Como o MLflow é local, ele não vai a lugar nenhum, mas não
