@@ -48,6 +48,13 @@ def test_a_whole_path_becomes_its_final_name(value: str, expected: str) -> None:
         ("cache em ~/.cache/torch/hub cheio", "cache em hub cheio"),
         (r"--labels=~\dados\x.csv", "--labels=x.csv"),
         ("pasta ~ana/gatos vazia", "pasta gatos vazia"),
+        ("~ms/step, lido de ~/x.csv", "~ms/step, lido de x.csv"),
+        # Only a unit per unit is a rate; an account may be called like a unit.
+        ("cache em ~ms/dados cheio", "cache em dados cheio"),
+        ("cache em ~ana/step cheio", "cache em step cheio"),
+        ("cache em ~ms/step/x.csv", "cache em x.csv"),
+        ("cache em ~ms/step.csv", "cache em step.csv"),
+        (r"cache em ~ms\step", "cache em step"),
     ],
 )
 def test_a_path_inside_text_becomes_its_final_name(value: str, expected: str) -> None:
@@ -68,6 +75,12 @@ def test_a_path_inside_text_becomes_its_final_name(value: str, expected: str) ->
         "file: x.csv",
         "~0.5/s",
         "~",
+        "~ms/step",
+        "~ms/step no fim da época",
+        "custa ~ms/step.",
+        "~imgs/s",
+        "~GB/epoch",
+        "(~s/it)",
     ],
 )
 def test_text_that_is_not_a_local_path_is_unchanged(value: str) -> None:
