@@ -306,6 +306,22 @@ def _report_ultralytics_batches(
     model.add_callback("on_train_batch_end", _on_batch_end)
 
 
+def resolved_workers(requested: int, *, loader_pools: int) -> int:
+    """``training.workers`` with -1 resolved, capped to what the machine affords."""
+    affordable = suggested_workers(loader_pools=loader_pools)
+    if requested < 0:
+        logger.info("workers automático: {}.", affordable)
+        return affordable
+    if requested > affordable:
+        logger.warning(
+            "workers={} excede o que esta máquina consegue reservar; usando {}.",
+            requested,
+            affordable,
+        )
+        return affordable
+    return requested
+
+
 class DetectionTrainer:
     """Wraps Ultralytics training for a `DetectionConfig`."""
 
@@ -936,19 +952,7 @@ class DetectionTrainer:
         Both backends need this: Ultralytics is handed the number in its train
         kwargs, and the torchvision loop builds its own DataLoaders.
         """
-        requested = self._config.training.workers
-        affordable = suggested_workers(loader_pools=2)
-        if requested < 0:
-            logger.info("workers automático: {}.", affordable)
-            return affordable
-        if requested > affordable:
-            logger.warning(
-                "workers={} excede o que esta máquina consegue reservar; usando {}.",
-                requested,
-                affordable,
-            )
-            return affordable
-        return requested
+        return resolved_workers(self._config.training.workers, loader_pools=2)
 
     def _build_loaders(self, base_dir: Path) -> tuple[DataLoader, DataLoader]:
         train_ds = DetectionDataset(*self._resolve_split_dirs(base_dir, "train"))

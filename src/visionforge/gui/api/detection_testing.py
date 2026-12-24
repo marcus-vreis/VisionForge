@@ -167,6 +167,10 @@ def _evaluate_ultralytics(
         project=str((run_dir / "tests").resolve()),
         name="val",
         exist_ok=True,
+        # Ultralytics' own default is 8 processes, whatever the run asked for.
+        workers=detection_trainer.resolved_workers(
+            config.training.workers, loader_pools=1
+        ),
     )
     box = results.box
     return {
