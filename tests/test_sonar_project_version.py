@@ -71,3 +71,12 @@ def test_scan_receives_generated_version_and_existing_coverage() -> None:
     assert not any(
         line.startswith("sonar.projectVersion=") for line in properties.splitlines()
     )
+
+
+def test_scan_is_skipped_only_for_dependabot() -> None:
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    assert workflow["jobs"]["sonarqube"]["if"] == (
+        "github.actor != 'dependabot[bot]' && "
+        "(github.event_name == 'pull_request' || "
+        "(github.event_name == 'push' && github.ref == 'refs/heads/development'))"
+    )
