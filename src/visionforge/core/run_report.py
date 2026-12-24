@@ -125,7 +125,12 @@ def _readme(data: dict[str, Any], folder: str, figures: list[str], weights: str)
 
 
 def _summary(data: dict[str, Any]) -> list[str]:
-    """``- **Label:** value`` lines for the run's plain descriptive fields."""
+    """``- **Label:** value`` lines for the run's plain descriptive fields.
+
+    Each text follows the rule of the public record (ADR-174): a local path
+    is reduced to its final name and an address loses its user and password,
+    so the README says no more than the run.json beside it.
+    """
     config = _mapping(data.get("config"))
     fields = (
         ("Experiment", data.get("experiment")),
@@ -135,7 +140,7 @@ def _summary(data: dict[str, Any]) -> list[str]:
         ("Date", data.get("timestamp")),
     )
     return [
-        f"- **{label}:** {_cell(value)}"
+        f"- **{label}:** {_cell(without_local_paths(value))}"
         for label, value in fields
         if isinstance(value, str) and value
     ]
