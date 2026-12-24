@@ -19,6 +19,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 
 ### Changed
 
+- `README.md` e `docs/ROADMAP.md` alinhados à 0.24.0: saem os rótulos "próxima release" do que já foi lançado (`strategy.kind: model_comparison` no YAML, `visionforge export` por plugin, o `reproduce` de tarefa própria e de comparação pareada e o K-fold de detecção); o README passa a dizer o que o `reproduce` faz com sweep e K-fold, também da 0.24.0. Segue marcado só o uso do tamanho exato de cada fold no intervalo do `reproduce` de K-fold (ADR-287). `docs/dev/BACKLOG.md`: contagem de tasks refeita em 2026-12-24, sem mudança (75 de 78 feitas).
 - O grupo de um K-fold passa a gravar, em cada fold, `train_size` e `val_size` (amostras de treino e de validação; na detecção, imagens), em todas as tarefas, pela GUI e por `visionforge run`. O `visionforge reproduce` usa esses tamanhos no intervalo da média do K-fold: o `n_te/n_tr` é a média das razões dos folds que entraram na média, em vez da aproximação `1/(K−1)`. Com folds iguais nada muda; com a partição inteira e folds desiguais, comuns quando se divide por grupo, o intervalo fica mais largo (folds de 2, 4, 4 e 10 amostras: 3,64·s em vez de 3,44·s). Cada métrica do relatório diz qual razão foi usada em `test_train_ratio_source` (`fold_sizes` ou `approximation`). Um bundle de K-fold sem esses campos segue reproduzível, com `1/(K−1)`. O fator 2, o quantil t e a regra do veredito não mudam, e o veredito continua provisório. São campos aditivos: `record_version` continua 1 (ADR-287).
 
 ### Fixed
@@ -28,7 +29,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Bundle público, `config.*` reescrito e relatórios (Zenodo, GitHub, DVC): um caminho local escrito como endereço `file:` (`file:///home/ana/x`, `file:///C:/Users/ana/x`) ou com a pasta pessoal no meio de um texto (`~/x`, `~\x`, `~ana/x`) saía inteiro. Agora fica só o nome final, como nas outras formas. O `~ana` de um endereço da web é mantido, e o que vai para MLflow, W&B e Comet não muda (ADR-174).
 - Exportação para o Hugging Face Hub: o checkpoint do Ultralytics levava os caminhos locais que ele grava dentro do `.pt` (a pasta do run, o `data.yaml` e a raiz do repositório git), com o nome da conta. O `.pt` ou `.pth` enviado agora traz só o nome final de cada um; os pesos e o arquivo da execução não mudam, e um checkpoint sem caminho vai byte a byte como antes. O arquivo não é desserializado para isso. O que já foi enviado não é alterado ([ADR-288](docs/dev/DECISIONS.md)).
 
-## [0.24.0] — 2026-12-22
+## [0.24.0] — 2026-12-24
 
 ### Added
 
