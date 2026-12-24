@@ -219,6 +219,10 @@ export interface GroupChild {
   seed: number | null;
   /** The fold's index (from 0), K-fold only. */
   fold?: number | null;
+  /** Samples the fold trained on and was scored on (images in detection), K-fold
+   *  only. Absent in groups written before ADR-287. */
+  train_size?: number | null;
+  val_size?: number | null;
   /** Sweep or model comparison: the trial's index and what it tried. */
   trial_index?: number | null;
   overrides?: Record<string, unknown>;
