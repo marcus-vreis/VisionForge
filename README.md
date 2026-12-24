@@ -208,9 +208,8 @@ For automation, export the configuration as YAML from the Review step (or copy
 one of the templates in
 [`configs/`](https://github.com/marcus-vreis/VisionForge/tree/main/configs) and
 point `data.base_dir` at your dataset) and run it from the CLI (a `strategy:` +
-`config:` YAML also runs `replicates`, `replicated_comparison`, `sweep` and
-`cv` from the command line; in the **next release**, `strategy.kind:
-model_comparison` also runs a one-seed model comparison):
+`config:` YAML also runs `replicates`, `replicated_comparison`, `sweep`, `cv`
+and `model_comparison`, a one-seed model comparison, from the command line):
 
 ```bash
 visionforge run experiment.yaml
@@ -278,16 +277,18 @@ visionforge reproduce evidence.zip --data datasets/my_dataset
   verified bundle and prints one JSON comparing it with the record: for a
   replicate set, whether the new seed falls inside the 95% prediction interval
   of one seed computed from the set's mean and std (exit code 1 when a metric
-  falls outside it), and the library/device differences. In the **next
-  release**, a task of your own
+  falls outside it), and the library/device differences. A task of your own
   is reproduced with its file from `user_tasks/` in the folder the command
-  runs in: the bundle carries no code. Also in the **next release**, a paired
-  comparison re-trains every
+  runs in: the bundle carries no code. A paired comparison re-trains every
   variant on one seed and is judged on each pair's difference, against the
   prediction interval of one paired difference: it checks that the difference
-  repeats, not that its significance does.
+  repeats, not that its significance does. A sweep re-trains its winning trial
+  and reports the difference with no verdict. A K-fold runs again on its
+  recorded folds, and its mean is judged by a corrected prediction interval,
+  still provisional; in the **next release**, that interval uses the recorded
+  size of each fold instead of the `1/(K−1)` approximation.
 
-  In the **next release**, `visionforge export` sends a run to a third-party exporter that an installed
+  `visionforge export` sends a run to a third-party exporter that an installed
   package declares under the `visionforge.exporters` entry-point group
   (`visionforge export --list`, then `visionforge export outputs/models/my_run
   --to NAME --option key=value`). Guide:
@@ -381,8 +382,8 @@ Worth knowing before you start:
   downloads any archive as published; regression, segmentation and anomaly need
   a dataset already in their layout.
 - **No K-fold for anomaly**, by design: training sees normal images only, so
-  a fold without anomalies measures nothing (ADR-269). Detection K-fold is in
-  the **next release** (ADR-270).
+  a fold without anomalies measures nothing (ADR-269). The other four tasks
+  have it.
 
 Found something?
 [Open an issue](https://github.com/marcus-vreis/VisionForge/issues/new/choose).
@@ -642,9 +643,8 @@ um dos modelos em
 [`configs/`](https://github.com/marcus-vreis/VisionForge/tree/main/configs) e
 aponte `data.base_dir` para o seu dataset) e rode pelo CLI (um YAML com
 `strategy:` + `config:` também executa `replicates`, `replicated_comparison`,
-`sweep` e `cv` pela linha de comando; na **próxima release**,
-`strategy.kind: model_comparison` também executa uma comparação de modelos de
-uma seed):
+`sweep`, `cv` e `model_comparison`, uma comparação de modelos de uma seed, pela
+linha de comando):
 
 ```bash
 visionforge run experiment.yaml
@@ -713,15 +713,18 @@ visionforge reproduce evidencia.zip --data datasets/meu_dataset
   o registro: num conjunto de réplicas, se a semente nova cai no intervalo de
   predição de 95% de uma semente, calculado da média e do desvio do conjunto
   (código de saída 1 quando uma métrica fica fora dele), e as diferenças de
-  bibliotecas e dispositivo. Na **próxima release**, uma tarefa própria é
-  reproduzida com o arquivo
+  bibliotecas e dispositivo. Uma tarefa própria é reproduzida com o arquivo
   dela em `user_tasks/` da pasta onde o comando roda: o pacote não carrega
-  código. Também na **próxima release**, uma comparação pareada retreina cada variante numa semente e é
+  código. Uma comparação pareada retreina cada variante numa semente e é
   julgada pela diferença de cada par, contra o intervalo de predição de uma
   diferença pareada: confere que a diferença se repete, não que a
-  significância se repete.
+  significância se repete. Um sweep retreina a tentativa vencedora e relata a
+  diferença, sem veredito. Um K-fold roda de novo nos folds registrados, e a
+  média é julgada por um intervalo de predição corrigido, ainda provisório; na
+  **próxima release**, esse intervalo usa o tamanho registrado de cada fold em
+  vez da aproximação `1/(K−1)`.
 
-  Na **próxima release**, `visionforge export` envia um run para um exportador de terceiros que um
+  `visionforge export` envia um run para um exportador de terceiros que um
   pacote instalado declara no grupo de entry-points `visionforge.exporters`
   (`visionforge export --list`, depois `visionforge export outputs/models/meu_run
   --to NOME --option chave=valor`). Guia:
@@ -815,8 +818,8 @@ Vale saber antes de começar:
   autor publicou; regressão, segmentação e anomalia precisam de um dataset já
   no formato delas.
 - **Sem K-fold em anomalia**, de propósito: o treino vê só imagens normais, e
-  um fold sem anomalias não mede nada (ADR-269). O K-fold de detecção chega na
-  **próxima release** (ADR-270).
+  um fold sem anomalias não mede nada (ADR-269). As outras quatro tarefas têm
+  K-fold.
 
 Achou algum problema?
 [Abra uma issue](https://github.com/marcus-vreis/VisionForge/issues/new/choose).

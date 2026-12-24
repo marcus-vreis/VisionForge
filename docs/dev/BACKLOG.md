@@ -10,7 +10,7 @@ o mapa.
 publicáveis, privacidade ou segurança; **P1** próximas semanas; **P2** dívida e polimento.
 Esforço: S até meio dia, M um a dois dias, L mais que isso. ✋ = precisa de decisão do mantenedor.
 
-**Estado em 2026-12-04:** 75 tasks feitas, riscadas com o PR que as fez (conferido no PR mergeado
+**Estado em 2026-12-24:** 75 tasks feitas, riscadas com o PR que as fez (conferido no PR mergeado
 ou no código; `visionforge-site#N` é um PR do repositório do site). Abertas: PAP-1 (#177),
 PAP-9 (#229; as regras de coleta entraram no #308, falta a decisão do orientador) e PAP-11 (#230;
 a literatura entrou no #309, falta o repositório privado e o destino do preprint).
