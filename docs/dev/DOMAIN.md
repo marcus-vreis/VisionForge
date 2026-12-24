@@ -286,7 +286,7 @@ on every field being plain JSON.
 | `record_version` | integer | every run; group records | `core/run_record_version.version_header`, through `core/training_loop.run_json_header`, `tasks/engine` and `core/run_groups` | github, hub, zenodo, trackers, bundle and reproduce; also checked where the file is opened (history list and detail, model card route, resume, evaluation routes, label suspects, tracker retry, exporter plugins, dataset cleanup, group children) | unreleased (after v0.23.0) |
 | `id` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | run lookup | v0.1.0 |
 | `experiment` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, report, github, zenodo, run download | v0.1.0 |
-| `task` | string | runs of: custom | `tasks/engine` (`custom:<key>`) | history list, history detail, trackers, bundle and reproduce | v0.1.0 |
+| `task` | string | runs of: custom | `tasks/engine` (`custom:<key>`) | history list, history detail, trackers, W&B, Comet, bundle and reproduce | v0.1.0 |
 | `task_label` | string | runs of: custom | `tasks/engine` | history list, model card | v0.1.0 |
 | `timestamp` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, report, github | v0.1.0 |
 | `status` | string | every run; group records | `core/training_loop.run_json_header`; `completed`, or `failed` through `record_non_finite_failure` | history list, history detail, model card, report, github, hub, trackers, job tracking | v0.1.0 |
@@ -299,7 +299,7 @@ on every field being plain JSON.
 | `run_dir` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, job tracking | v0.1.0 |
 | `class_names` | array | runs of: classification, custom_model | `core/trainer` | evaluation routes | v0.8.0 |
 | `config` | object | every run; group records | the task config, `model_dump` | history list, history detail, model card, report, github, hub, trackers, bundle and reproduce, evaluation routes, Grad-CAM, detection export and test, MLflow, W&B, Comet, dataset badge | v0.1.0 |
-| `metrics` | object | every run; group records | the task trainer | history list, history detail, model card, report, github, hub, reproduce (recorded values) | v0.1.0 |
+| `metrics` | object | every run; group records | the task trainer | history list, history detail, model card, report, github, hub, reproduce (recorded values), W&B, Comet | v0.1.0 |
 | `metric_cis` | object | optional | the task blocks, from per-sample test scores (absent on a tiny test split) | history detail, model card | v0.3.0 |
 | `history` | array | every run; group records | the task trainer | history detail, model card, report, github, hub, trackers, MLflow, W&B, Comet | v0.1.0 |
 | `artifacts` | object | every run; group records | the task trainer | history detail, model card, report, github, hub, zenodo, bundle and reproduce, evaluation routes, detection export and test | v0.1.0 |
@@ -380,9 +380,13 @@ server-mode job); `tests/core/test_run_json_rare_fields.py` writes and reads the
 through `upload_cleanup` and the run page, not a server job end to end;
 `tests/core/test_run_json_gap_fields.py` does the same for `metric_cis` of regression,
 segmentation and anomaly and holds the `tests[]` entries that `POST /api/runs/<id>/test`
-appends (five tasks). `artifacts.onnx` is written only by the Ultralytics detection
-export and is not exercised. The Ultralytics detection backend and the MLflow,
-W&B and Comet trackers are not trained or run here. The inventory is checked on the
+appends (five tasks). `tests/core/test_run_json_yolo_and_trackers.py` trains the
+Ultralytics detection backend for one epoch (from the architecture file, no download),
+exports that run to ONNX, which is the only writer of `artifacts.onnx`, and sends the
+record of every task through the MLflow, W&B and Comet trackers. The clients of those
+three are in-memory stand-ins: the real SDKs are optional, not installed by the suite,
+and not exercised. Pretrained Ultralytics weights (a download) and groups of Ultralytics
+runs are not exercised either. The inventory is checked on the
 platform the suite runs on.
 
 A K-fold is a History group (ADR-123): one group `run.json` in
