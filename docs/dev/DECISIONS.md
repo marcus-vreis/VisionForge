@@ -10710,3 +10710,25 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 - *All drawn folds instead of the folds in the mean.* A stopped K-fold has no children for the folds that never ran, so the ratio would need the approximation again, and the formula would pair an `n` with folds that are not in it.
 - *Derive the sizes from the dataset when reproducing.* The interval would depend on the reproducer's copy of the data and could not be checked from the bundle alone.
 - *Refuse a record without the sizes, as ADR-268 does for `fold_seed`.* Those fields decide which folds are drawn; the sizes only refine the width, and the approximation is what the record was judged by before.
+
+## ADR-288 — The Hub checkpoint goes without the local paths pickled in it
+
+**Date:** 2026-12-24
+**Status:** Accepted
+**Amends:** ADR-171 (Hub export), ADR-188 (checkpoints and local paths)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-24, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the Hub package copied the checkpoint byte for byte. Ultralytics 8.4.60 pickles its `train_args` (`data`, `project`) and `git.root` into every `.pt`, so an exported detection model carried three absolute paths with the account name, while the model card said local paths are excluded. The GUI and `docs/gui/hugging-face-hub.md` warned about it, and ADR-188 pointed to the Hub as the way to share those weights. The repository is private when the package is sent, but its visibility can change later (ADR-171).
+
+**Decision:** after the copy is made, `core/checkpoint_paths.py` rewrites a `.pt` or `.pth` in the staging folder: each text in a `.pkl` member of the ZIP goes through `without_local_paths` (ADR-174). It edits the pickle's instruction stream (`pickletools.genops`) and never unpickles, so a checkpoint from an imported bundle runs no code in the preview. Tensor members are copied as they are, on the 64-byte boundary `torch.save` uses. A checkpoint that names no local path keeps its bytes. A ZIP whose pickle cannot be read, or exceeds 256 MB, is refused. The run's own file is untouched, and the digest the user confirms is that of the rewritten package.
+
+**Consequences:** the SHA-256 of an exported Ultralytics checkpoint differs from the one on disk; the weights are the same (a test trains one, loads both and compares every tensor). An Ultralytics `resume` from the exported file finds only the name of its `data.yaml` (inferred, not tested; VisionForge does not resume from one). Packages already sent do not change.
+
+**Known limits:** the paths are recognized by form, as in ADR-174. The pre-1.6 PyTorch format, which is not a ZIP, goes as it was saved; so do `.onnx` and `.safetensors`. A `pathlib` object pickles its folders as separate texts and is not recognized; the Ultralytics checkpoint examined has none. `git.origin`, `git.branch` and `git.commit` are not local paths and stay. The public bundle still leaves out `weights/*.pt` (ADR-188).
+
+**Alternatives considered:**
+
+- *Load the checkpoint, edit `train_args`, save it again.* Unpickling runs the code of the checkpoint, and a field Ultralytics adds later would leak again; ADR-188 refused this for the same reasons.
+- *Leave Ultralytics checkpoints out of the Hub.* The package exists to share the weights.
+- *Keep the warning only.* The user cannot see the paths in the preview, which lists files, not what is pickled in them.

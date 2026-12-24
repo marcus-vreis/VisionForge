@@ -22,7 +22,9 @@ from __future__ import annotations
 import csv
 import json
 import math
+import pickletools
 import shutil
+import zipfile
 from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import partial
@@ -32,6 +34,8 @@ from typing import Any
 import numpy as np
 import onnxruntime as ort
 import pytest
+import torch
+from ultralytics import YOLO
 
 from visionforge.core import (
     dvc_export,
@@ -41,8 +45,10 @@ from visionforge.core import (
     reproduce,
     zenodo_export,
 )
+from visionforge.core.checkpoint_paths import reduce_checkpoint_paths
 from visionforge.core.comet_tracking import CometTarget, CometTracker
 from visionforge.core.mlflow_tracking import MlflowTracker
+from visionforge.core.public_run_record import without_local_paths
 from visionforge.core.run_trackers import export_run_record
 from visionforge.core.wandb_tracking import WandbTarget, WandbTracker
 from visionforge.gui.api import evaluation_routes, model_card, run_history, runs_routes
@@ -102,6 +108,13 @@ def _read(run_dir: Path) -> Record:
 def _without_onnx(record: Record) -> Record:
     artifacts = {k: v for k, v in record["artifacts"].items() if k != "onnx"}
     return {**record, "artifacts": artifacts}
+
+
+def _weights(checkpoint: Path) -> dict[str, torch.Tensor]:
+    model = YOLO(str(checkpoint)).model
+    assert isinstance(model, torch.nn.Module)
+    weights: dict[str, torch.Tensor] = model.state_dict()
+    return weights
 
 
 @pytest.fixture(scope="module")
@@ -260,6 +273,31 @@ class TestUltralyticsRecord:
         assert "run.json" in zenodo_export.preview_run(trained)["files"]
         metrics = json.loads(dvc_export._dvc_files(_read(trained))["metrics.json"])
         assert "map50_95" in metrics
+
+    def test_the_hub_checkpoint_names_no_folder_and_still_loads(
+        self, trained: Path, tmp_path: Path
+    ) -> None:
+        """What Ultralytics itself pickles, so a field it adds shows up here."""
+        saved = Path(_read(trained)["artifacts"]["model"])
+        shared = tmp_path / "model.pt"
+        shutil.copy(saved, shared)
+        reduce_checkpoint_paths(shared)
+
+        before = torch.load(saved, map_location="cpu", weights_only=False)
+        after = torch.load(shared, map_location="cpu", weights_only=False)
+        assert before["train_args"]["project"] != after["train_args"]["project"]
+        with zipfile.ZipFile(shared) as archive:
+            pickled = next(n for n in archive.namelist() if n.endswith("data.pkl"))
+            texts = [
+                argument
+                for _, argument, _ in pickletools.genops(archive.read(pickled))
+                if isinstance(argument, str)
+            ]
+        assert len(texts) > 100
+        assert [text for text in texts if without_local_paths(text) != text] == []
+        weights, loaded = _weights(saved), _weights(shared)
+        assert weights.keys() == loaded.keys()
+        assert all(torch.equal(weights[name], loaded[name]) for name in weights)
 
     def test_a_test_of_the_saved_model_is_appended(
         self, yolo_run: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
