@@ -251,6 +251,34 @@ class TestUltralyticsDetectionTest:
 
         assert fake_model.val.call_args.kwargs["workers"] == expected
 
+    def test_val_loads_batches_of_the_size_of_the_run(self, tmp_path: Path) -> None:
+        """Without ``batch`` Ultralytics validates 16 images at a time."""
+        ds = tmp_path / "ds"
+        _write_image(ds / "images" / "train" / "t.jpg")
+        _write_image(ds / "images" / "val" / "v.jpg")
+        run_dir = tmp_path / "models" / "det" / "20260603_120000_000006"
+        ckpt = tmp_path / "best.pt"
+        ckpt.write_bytes(b"fake")
+        data = _make_run_json(
+            run_dir,
+            backend="ultralytics",
+            model_name="yolo11n",
+            num_classes=2,
+            checkpoint=str(ckpt),
+        )
+        data["config"]["training"]["batch_size"] = 5
+        fake_model = MagicMock()
+        fake_model.val.return_value = SimpleNamespace(
+            box=SimpleNamespace(map50=0.6, map=0.42)
+        )
+        with patch(
+            "visionforge.core.detection_trainer.YOLO",
+            MagicMock(return_value=fake_model),
+        ):
+            evaluate_detection_run(run_dir, RunTestRequest(data_dir=str(ds)), data)
+
+        assert fake_model.val.call_args.kwargs["batch"] == 5
+
     def test_raises_when_ultralytics_absent(self, tmp_path: Path) -> None:
         ds = tmp_path / "ds"
         _write_image(ds / "images" / "train" / "t.jpg")
