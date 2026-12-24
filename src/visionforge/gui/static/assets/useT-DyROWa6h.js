@@ -1,0 +1,1 @@
+import{i as e}from"./react-BKDiNU0_.js";var t=e(),n=t.createContext(null);function r(){let e=t.useContext(n);if(!e)throw Error(`useI18n must be used inside <LanguageProvider>.`);return e}function i(){return r().t}export{i as n,n as r,r as t};
