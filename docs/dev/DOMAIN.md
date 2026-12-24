@@ -317,9 +317,9 @@ on every field being plain JSON.
 *Since* is the first release tag whose source holds the line that writes the field,
 found with `git grep` over the tags (the oldest tag is `v0.1.0`, 2026-07-29); a field no
 tag holds yet is *unreleased* (after `v0.23.0`, 2026-11-24). It dates the writer, not
-every task. Only releases `0.18.2` and `0.22.0` have a real record in git (fixtures in
-`tests/core/fixtures/run_json_releases/`), so no record proves a field for the releases
-between `0.1.0` and `0.18.1`. The keys inside `environment` and the content of
+every task. Only releases `0.17.0`, `0.18.2` and `0.22.0` have a real record in git
+(fixtures in `tests/core/fixtures/run_json_releases/`), so no record proves a field for
+the releases between `0.1.0` and `0.16.0`. The keys inside `environment` and the content of
 `dataset_fingerprint` changed over time and are *undetermined* by release.
 
 Inside the records, a reader depends on these names (the tests fail when one goes):
@@ -371,12 +371,13 @@ re-running on other folds.
 checked field by field (names, JSON types, no undeclared field). The readers: a spy
 records the fields that each consumer reads and the test asserts the set, so a consumer
 that starts depending on a new field, or a writer that drops a field a consumer reads,
-fails. Old records: three real `0.18.2` records (classification, segmentation,
-detection) and one `0.22.0` public record go through every reader. A test keeps the
+fails. Old records: two real `0.17.0` records (classification, one finished and one
+stopped), three `0.18.2` records (classification, segmentation, detection) and one
+`0.22.0` public record go through every reader. A test keeps the
 table above equal to the spec.
 
 **What it does not hold.** No real record of regression or anomaly from an earlier
-release is in git, and none from `0.1.0` to `0.18.1`; no old group record (replicates,
+release is in git, and none from `0.1.0` to `0.16.0`; no old group record (replicates,
 K-fold, comparison, sweep) is in git either. `metric_cis` and `dataset_cleanup` are not
 written on the test corpus (a tiny test split gives no interval; the cleanup is a
 server-mode job); `tests/core/test_run_json_rare_fields.py` writes and reads them apart,
@@ -490,7 +491,7 @@ actually used is recorded in `run.json` as `device_used`.
 Pydantic config models are the single source of truth for both YAML and GUI:
 
 - **YAML** → `load_config(path)` (`utils/config.py`) parses, migrates `schema_version` (ADR-039) and validates the file. `visionforge run <config.yaml>` runs it; `configs/` holds one example per task.
-- **Schema versions** → v1 (releases up to `0.19.x`; a file without the field is v1), v2 (`0.20.0` to `0.22.x`, ADR-158) and v3 (`0.23.0` on, ADR-242). Every step so far only moves the number: the fields it added have defaults that keep an older file running as written. `tests/utils/test_config_migration_from_releases.py` migrates real configs of v1 (the `0.19.0` example of each of the five task families, which has no field; files with `schema_version: 1` for classification, segmentation and detection, one of them the `config` of a `run.json`) and v2 (classification only: no release shipped a v2 file of another task) and checks that every value the file wrote survives. A version bump fails that test until a real config of the version left behind is added to `tests/utils/fixtures/config_releases/`.
+- **Schema versions** → v1 (releases up to `0.19.x`; a file without the field is v1), v2 (`0.20.0` to `0.22.x`, ADR-158) and v3 (`0.23.0` on, ADR-242). Every step so far only moves the number: the fields it added have defaults that keep an older file running as written. `tests/utils/test_config_migration_from_releases.py` migrates the example configs of the five task families that every tag from `v0.1.0` to `v0.24.0` ships, one fixture per distinct content (v1 with and without the field, v2 and v3; only the classification example ever declared the field), plus three v1 configs that runs wrote (classification, segmentation, detection; one is the `config` of a `run.json`), and checks that every value the file wrote survives. A version bump fails that test until a real config of the version left behind is added to `tests/utils/fixtures/config_releases/`.
 - **GUI** → each task panel reads its JSON Schema: `GET /api/schema` (classification), `GET /api/{detection,regression,segmentation,anomaly}/schema`, `GET /api/custom/{key}/schema` for researcher-defined tasks. Classification renders through `ParamPanel`; the other tabs through their own `*Panel` components.
 - **API** → `POST /api/experiment/run` (classification) and `POST /api/<task>/run` accept JSON validated by the same Pydantic config.
 - Every path produces the same config object, validated before any GPU work (ADR-002).
