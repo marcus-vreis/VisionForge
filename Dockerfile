@@ -32,8 +32,8 @@ ARG BASE_IMAGE=nvidia/cuda:12.8.1-runtime-ubuntu22.04
 # Node exists only here. The runtime stage copies the built assets, so the
 # final image has no JavaScript toolchain in it.
 # Tag pinned to the Node major the CI builds the SPA with (ci.yml, node-version
-# 24); bump on purpose.
-FROM node:24.24.0-slim AS web
+# 26); bump on purpose.
+FROM node:26.15.1-slim AS web
 
 WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
