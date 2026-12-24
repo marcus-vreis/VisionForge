@@ -7514,6 +7514,8 @@ UNC or home-like path) keeps it; the preview is where it shows.
   infer.
 - *The raw bundle.* It would put the account name into a permanent archive.
 
+**Amended 2026-12-24: two more path forms.** `without_local_paths` also reduces a `file:` address (`file:///home/ana/x`, `file:///C:/Users/ana/x`, `file://server/share/x`) and a home folder written `~\x` or `~ana/x`, as a whole value or inside a text; before, only a whole `~/x` was reduced. The `~ana` of a web address (`https://host/~ana/x`) is kept.
+
 ## ADR-175 — A run's record, without weights, committed to a private GitHub repository
 
 **Date:** 2026-11-08

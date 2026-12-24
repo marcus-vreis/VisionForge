@@ -210,6 +210,47 @@ class TestUltralyticsDetectionTest:
         assert seen["exist_ok"] is True
         assert list(cwd.iterdir()) == []
 
+    @pytest.mark.parametrize(
+        ("requested", "expected"), [(0, 0), (2, 2), (-1, 3), (64, 3)]
+    )
+    def test_val_loads_images_with_the_workers_of_the_run(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        requested: int,
+        expected: int,
+    ) -> None:
+        """Without ``workers`` Ultralytics starts its own default of 8 processes."""
+        ds = tmp_path / "ds"
+        _write_image(ds / "images" / "train" / "t.jpg")
+        _write_image(ds / "images" / "val" / "v.jpg")
+        run_dir = tmp_path / "models" / "det" / "20260603_120000_000005"
+        ckpt = tmp_path / "best.pt"
+        ckpt.write_bytes(b"fake")
+        data = _make_run_json(
+            run_dir,
+            backend="ultralytics",
+            model_name="yolo11n",
+            num_classes=2,
+            checkpoint=str(ckpt),
+        )
+        data["config"]["training"]["workers"] = requested
+        monkeypatch.setattr(
+            "visionforge.core.detection_trainer.suggested_workers",
+            lambda *, loader_pools: 3,
+        )
+        fake_model = MagicMock()
+        fake_model.val.return_value = SimpleNamespace(
+            box=SimpleNamespace(map50=0.6, map=0.42)
+        )
+        with patch(
+            "visionforge.core.detection_trainer.YOLO",
+            MagicMock(return_value=fake_model),
+        ):
+            evaluate_detection_run(run_dir, RunTestRequest(data_dir=str(ds)), data)
+
+        assert fake_model.val.call_args.kwargs["workers"] == expected
+
     def test_raises_when_ultralytics_absent(self, tmp_path: Path) -> None:
         ds = tmp_path / "ds"
         _write_image(ds / "images" / "train" / "t.jpg")

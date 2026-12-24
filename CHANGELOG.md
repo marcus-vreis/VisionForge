@@ -24,6 +24,8 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 ### Fixed
 
 - Exportação para MLflow, W&B e Comet: `data.data_yaml` (detecção) e `cross_validation.group_manifest` iam como parâmetro com o caminho local do arquivo, embora a documentação diga que caminhos não são enviados. Os dois ficam de fora, assim como todo parâmetro de texto em que um caminho da máquina é reconhecido (absoluto do Windows ou POSIX, `file:`, pasta pessoal com `~`), qualquer que seja o nome do campo, o que cobre a config de tarefas próprias. Caminhos relativos e URLs continuam sendo enviados. O reconhecimento é por forma: um texto incomum que pareça caminho também fica de fora. Execuções já enviadas não são alteradas.
+- Teste de um modelo Ultralytics salvo (`POST /api/runs/{id}/test`): a validação ignorava `training.workers` do run e, na GPU, abria os 8 processos de carga que são o padrão do Ultralytics, o que no Windows pode esgotar o arquivo de paginação (WinError 1455). Agora usa o valor do run, com `-1` resolvido pela memória da máquina e o mesmo teto do treino.
+- Bundle público, `config.*` reescrito e relatórios (Zenodo, GitHub, DVC): um caminho local escrito como endereço `file:` (`file:///home/ana/x`, `file:///C:/Users/ana/x`) ou com a pasta pessoal no meio de um texto (`~/x`, `~\x`, `~ana/x`) saía inteiro. Agora fica só o nome final, como nas outras formas. O `~ana` de um endereço da web é mantido, e o que vai para MLflow, W&B e Comet não muda (ADR-174).
 
 ## [0.24.0] — 2026-12-22
 
