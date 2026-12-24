@@ -1,8 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { LanguageContext } from "../i18n/context";
 import { pt } from "../i18n/pt";
 import type { CustomTaskDefinition } from "../lib/custom-tasks";
+import { LOCAL_SESSION, ROUTE, setSession } from "../lib/session";
 import { StepNavContext } from "../lib/steps";
 import type { JsonSchema } from "../types/schema";
 import { CustomTaskSteps } from "./CustomTaskPanel";
@@ -109,5 +110,54 @@ describe("CustomTaskSteps step key", () => {
       </LanguageContext.Provider>,
     );
     expect(new Set(keys)).toEqual(new Set(["tarefa_teste"]));
+  });
+});
+
+describe("CustomTaskPanel strategies on a shared server", () => {
+  const strategyStep = () => section(render("strategy"), "strategy");
+  afterEach(() => setSession(LOCAL_SESSION));
+
+  it("offers every strategy on a local install", () => {
+    const html = strategyStep();
+    for (const label of [
+      pt.taskPanel.sweep,
+      pt.taskPanel.replicates,
+      pt.taskPanel.replicatedComparison,
+    ]) {
+      expect(html).toContain(label);
+    }
+  });
+
+  it("offers only simple while the three routes are closed", () => {
+    setSession({
+      ...LOCAL_SESSION,
+      server_mode: true,
+      closed: [
+        ROUTE.customTaskSweep,
+        ROUTE.customTaskReplicates,
+        ROUTE.customTaskReplicatedComparison,
+      ],
+    });
+    const html = strategyStep();
+    expect(html).toContain(pt.paramPanel.blocks.simple);
+    for (const label of [
+      pt.taskPanel.sweep,
+      pt.taskPanel.replicates,
+      pt.taskPanel.replicatedComparison,
+    ]) {
+      expect(html).not.toContain(label);
+    }
+  });
+
+  it("keeps the strategies whose route is still open", () => {
+    setSession({ ...LOCAL_SESSION, server_mode: true, closed: [ROUTE.customTaskSweep] });
+    const html = strategyStep();
+    expect(html).not.toContain(pt.taskPanel.sweep);
+    expect(html).toContain(pt.taskPanel.replicates);
+  });
+
+  it("keeps the manage card off the review step when hide is closed", () => {
+    setSession({ ...LOCAL_SESSION, server_mode: true, closed: [ROUTE.customTaskManage] });
+    expect(section(render("review"), "review")).not.toContain(pt.customTaskManage.options);
   });
 });

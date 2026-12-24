@@ -11,6 +11,7 @@ from visionforge.blocks._search_utils import (
     make_trial_progress_wrapper,
     run_trial,
     validate_dot_keys,
+    with_history_error,
     write_best_config_yaml,
     write_sweep_group,
     write_trials_csv,
@@ -42,6 +43,8 @@ class GridSearchBlock(ExperimentBlock):
 
         self._config = config
         self._trials: list[dict[str, Any]] = []
+        # Why the History entry was not written, when it was not (ADR-278).
+        self._history_error: str | None = None
         self._planned = 0
         # Injected by the GUI layer to stream live per-trial progress via SSE.
         self._progress_callback: Callable[[dict[str, Any]], None] | None = None
@@ -118,7 +121,7 @@ class GridSearchBlock(ExperimentBlock):
 
         self._write_artifacts()
         best = best_trial(self._trials)
-        write_sweep_group(
+        self._history_error = write_sweep_group(
             self._config,
             self._trials,
             mode="grid",
@@ -165,7 +168,7 @@ class GridSearchBlock(ExperimentBlock):
                 "GridSearchBlock: all trials failed — no best trial available."
             )
 
-        return {
+        report: dict[str, Any] = {
             "best_trial": best_trial(self._trials),
             "total_trials": len(self._trials),
             "successful_trials": len(successful),
@@ -175,6 +178,7 @@ class GridSearchBlock(ExperimentBlock):
             # left unrun -- all of them, if it landed in the first.
             "stopped": stopped,
         }
+        return with_history_error(report, self._history_error)
 
     # ── private ───────────────────────────────────────────────────────────────
 

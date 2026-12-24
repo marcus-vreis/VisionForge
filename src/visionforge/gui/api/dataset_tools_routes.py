@@ -23,7 +23,11 @@ from loguru import logger
 
 from visionforge.core.detection_data import resolve_yolo_split
 from visionforge.gui.api.dataset_scope import current_scope, preview_cache
-from visionforge.gui.api.datasets_routes import _IMAGE_EXTS, _remember_dataset_root
+from visionforge.gui.api.datasets_routes import (
+    _IMAGE_EXTS,
+    _remember_dataset_root,
+    open_preview_image,
+)
 from visionforge.gui.api.http_responses import (
     BAD_REQUEST_TEXT,
     SERVER_ERROR_TEXT,
@@ -31,6 +35,7 @@ from visionforge.gui.api.http_responses import (
     UNPROCESSABLE_TEXT,
     VALIDATION_ERROR_CONTENT,
 )
+from visionforge.gui.api.own_checkpoints import router as own_checkpoints_router
 from visionforge.gui.api.own_datasets import router as own_datasets_router
 from visionforge.gui.api.sample_dataset import (
     SampleDatasetExistsError,
@@ -44,6 +49,7 @@ from visionforge.gui.api.schemas import (
     SampleDatasetRequest,
     SampleDatasetResponse,
 )
+from visionforge.gui.api.upload_routes import router as upload_router
 from visionforge.utils.messages import tr
 
 # Where the preview's PNGs are written, one folder per source class; served by
@@ -61,6 +67,10 @@ _KIND = "kind"
 router = APIRouter()
 # A person's own datasets on a server: listed and deleted (ADR-227).
 router.include_router(own_datasets_router)
+# Their checkpoints, for the weights field that has no file dialog (ADR-258).
+router.include_router(own_checkpoints_router)
+# ...and sent from their browser as a .zip, in parts (ADR-246).
+router.include_router(upload_router)
 
 
 @router.post(
@@ -97,7 +107,6 @@ async def preview_preprocess(
 @router.post(
     "/sample-dataset",
     status_code=201,
-    response_model=SampleDatasetResponse,
     responses={
         200: {"model": SampleDatasetResponse, "description": _SAMPLE_REUSED_TEXT},
         400: {"description": BAD_REQUEST_TEXT},
@@ -225,7 +234,6 @@ def _render_preprocess_preview(
     req: PreprocessPreviewRequest,
 ) -> PreprocessPreviewResponse:
     """Save original + per-step previews and return their artifact paths."""
-    from PIL import Image
 
     from visionforge.core.preprocessing import (
         apply_pipeline,
@@ -244,7 +252,7 @@ def _render_preprocess_preview(
     # pipeline changes. Fresh names every call — old ones were unlinked above.
     token = uuid.uuid4().hex[:8]
 
-    original_img = Image.open(img_path).convert("RGB")
+    original_img = open_preview_image(img_path)
     original_path = cache_dir / f"00_original_{token}.png"
     original_img.save(original_path)
 

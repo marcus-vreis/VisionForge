@@ -6,6 +6,7 @@ import { BottomBar } from "../components/BottomBar";
 import { ProfileMenu } from "../components/ProfileMenu";
 import { SampleDatasetButton } from "../components/SampleDatasetButton";
 import { ServerFoldersNote } from "../components/ServerFoldersNote";
+import { TokenStorageNote } from "../components/TokenStorageNote";
 import { LanguageContext } from "../i18n/context";
 import { pt } from "../i18n/pt";
 import { offeredGuides } from "./guides";
@@ -15,10 +16,13 @@ import {
   LOCAL_SESSION,
   ROUTE,
   bootSession,
+  customStrategyOpen,
   datasetsOffered,
   getSession,
   gigabytes,
+  openCustomStrategies,
   openStrategies,
+  ownDatasetsDir,
   parseSession,
   quotaFull,
   routeOpen,
@@ -46,6 +50,7 @@ const SERVER: Session = {
   ],
   closed_blocks: ["cross_validation", "grid_search", "random_search"],
   quota: null,
+  github_oauth: false,
 };
 
 const lang = { lang: "pt" as const, t: pt, locale: "pt-BR", setLang: () => {} };
@@ -81,6 +86,40 @@ describe("the disk quota (ADR-225)", () => {
     expect(gigabytes(1.5 * GIB, "pt-BR")).toBe("1,5 GB");
     expect(gigabytes(1.5 * GIB, "en-US")).toBe("1.5 GB");
     expect(gigabytes(0, "pt-BR")).toBe("0,0 GB");
+  });
+});
+
+describe("the GitHub connection (ADR-250)", () => {
+  it("is offered only when the server says so, locally or shared", () => {
+    expect(parseSession({ server_mode: false, github_oauth: true }).github_oauth).toBe(true);
+    expect(parseSession({ ...SERVER, github_oauth: true }).github_oauth).toBe(true);
+    for (const raw of [undefined, null, "true", 1, false]) {
+      expect(parseSession({ server_mode: false, github_oauth: raw }).github_oauth ?? false).toBe(false);
+      expect(parseSession({ ...SERVER, github_oauth: raw }).github_oauth).toBe(false);
+    }
+    expect(LOCAL_SESSION.github_oauth ?? false).toBe(false);
+  });
+});
+
+describe("how the server keeps a token (ADR-253)", () => {
+  it("is read from a shared server only when it says so", () => {
+    expect(parseSession({ ...SERVER, tokens_encrypted: true }).tokens_encrypted).toBe(true);
+    expect(parseSession({ ...SERVER, tokens_encrypted: false }).tokens_encrypted).toBe(false);
+    for (const raw of [undefined, null, "true", 1]) {
+      expect(parseSession({ ...SERVER, tokens_encrypted: raw }).tokens_encrypted).toBeUndefined();
+    }
+    expect(parseSession({ server_mode: false, tokens_encrypted: true }).tokens_encrypted).toBeUndefined();
+  });
+
+  it("is said beside the token field on a shared server, and nowhere else", () => {
+    setSession({ ...SERVER, tokens_encrypted: true });
+    expect(render(<TokenStorageNote />)).toContain(pt.server.tokensEncrypted);
+    setSession({ ...SERVER, tokens_encrypted: false });
+    expect(render(<TokenStorageNote />)).toContain(pt.server.tokensPlain);
+    setSession(SERVER);
+    expect(render(<TokenStorageNote />)).toBe("");
+    setSession(LOCAL_SESSION);
+    expect(render(<TokenStorageNote />)).toBe("");
   });
 });
 
@@ -347,5 +386,84 @@ describe("bootSession", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("whether the server runs a person's own task files (ADR-255)", () => {
+  it("is read from a shared server only when it is a boolean", () => {
+    expect(parseSession({ ...SERVER, user_code: true }).user_code).toBe(true);
+    expect(parseSession({ ...SERVER, user_code: false }).user_code).toBe(false);
+    for (const raw of [undefined, null, "true", 1]) {
+      expect(parseSession({ ...SERVER, user_code: raw }).user_code).toBeUndefined();
+    }
+    expect(parseSession({ server_mode: false, user_code: true }).user_code).toBeUndefined();
+  });
+
+  it("names the routes the screen asks about", () => {
+    expect(ROUTE.customSources).toBe("PUT /api/custom-sources/{name}");
+    expect(ROUTE.customTaskCodeTour).toBe("GET /api/custom/{key}/code-tour");
+    expect(ROUTE.customTaskManage).toBe("POST /api/custom/{key}/hide");
+    expect(ROUTE.customTaskDelete).toBe("DELETE /api/custom/{key}");
+  });
+
+  const STRATEGIES = [
+    { value: "simple" },
+    { value: "sweep" },
+    { value: "replicates" },
+    { value: "replicatedComparison" },
+  ];
+  const STRATEGY_ROUTES = [
+    ROUTE.customTaskSweep,
+    ROUTE.customTaskReplicates,
+    ROUTE.customTaskReplicatedComparison,
+  ];
+
+  it("offers a person's task every strategy where the server runs their code", () => {
+    // What the server lists as closed with --allow-user-code: not the strategies.
+    const withCode: Session = { ...SERVER, user_code: true, closed: [...SERVER.closed] };
+    expect(openCustomStrategies(withCode, STRATEGIES).map((s) => s.value)).toEqual([
+      "simple",
+      "sweep",
+      "replicates",
+      "replicatedComparison",
+    ]);
+    expect(customStrategyOpen(withCode, "replicatedComparison")).toBe(true);
+  });
+
+  it("keeps only the single run where the server does not", () => {
+    const without: Session = {
+      ...SERVER,
+      user_code: false,
+      closed: [...SERVER.closed, ...STRATEGY_ROUTES],
+    };
+    expect(openCustomStrategies(without, STRATEGIES).map((s) => s.value)).toEqual(["simple"]);
+    for (const strategy of ["sweep", "replicates", "replicatedComparison"]) {
+      expect(customStrategyOpen(without, strategy)).toBe(false);
+    }
+    expect(customStrategyOpen(without, "simple")).toBe(true);
+  });
+
+  it("names the strategy routes as the server's route classes do", () => {
+    expect(STRATEGY_ROUTES).toEqual([
+      "POST /api/custom/{key}/sweep",
+      "POST /api/custom/{key}/replicates",
+      "POST /api/custom/{key}/replicated-comparison",
+    ]);
+  });
+});
+
+describe("ownDatasetsDir", () => {
+  it("is the first folder of the session on a server, the person's own", () => {
+    const session: Session = {
+      ...LOCAL_SESSION,
+      server_mode: true,
+      dataset_dirs: ["/p/ana/datasets", "/shared"],
+    };
+    expect(ownDatasetsDir(session)).toBe("/p/ana/datasets");
+  });
+
+  it("is null on a local install and on a server that lists no folder", () => {
+    expect(ownDatasetsDir({ ...LOCAL_SESSION, dataset_dirs: ["/x"] })).toBeNull();
+    expect(ownDatasetsDir({ ...LOCAL_SESSION, server_mode: true })).toBeNull();
   });
 });

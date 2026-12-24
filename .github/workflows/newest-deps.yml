@@ -1,0 +1,60 @@
+name: Newest dependencies
+
+# The fast suite against the newest releases on PyPI, not uv.lock (ADR-261).
+# ci.yml installs the lock so a pull request is judged by the versions a
+# developer has; this run finds, before the lock is upgraded, the release that
+# breaks something (as starlette 1.x broke a test reading `app.routes`, #470).
+# It never runs on a pull request, so it cannot become a required check; a red
+# run is a finding to triage, not a broken branch.
+
+on:
+  schedule:
+    # Mondays 06:00 UTC.
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: newest (${{ matrix.os }}, py${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+        python-version: ["3.12", "3.13"]
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - uses: astral-sh/setup-uv@v10.4.0
+
+      # The install ci.yml used before ADR-261: the package and its dev extra
+      # resolved fresh, then the newest CPU torch.
+      - name: Install the newest releases
+        run: |
+          uv venv --python ${{ matrix.python-version }}
+          if [ "$RUNNER_OS" = "Windows" ]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
+          uv pip install -e ".[dev]"
+          uv pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+
+      # What changed against the lock is the first thing to read when this is red.
+      - name: List the installed versions
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
+          uv pip freeze
+
+      - name: Run tests
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then source .venv/Scripts/activate; else source .venv/bin/activate; fi
+          pytest

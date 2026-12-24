@@ -1,10 +1,11 @@
 """``visionforge run`` with a strategy envelope (ADR-184).
 
 A YAML whose top level is ``strategy:`` + ``config:`` runs the same multi-unit
-jobs the GUI queues: replicates, a replicated (paired) comparison, a sweep, or a
-task's K-fold. ``strategy`` carries the options the matching HTTP request takes
-(``seeds``, ``variants``, ``search_space``, ``n_folds``...), validated by that
-same request model, and ``config`` is the task's own config, unchanged.
+jobs the GUI queues: replicates, a replicated (paired) comparison, a sweep, a
+task's K-fold, or the single-seed model comparison (ADR-044, ADR-262).
+``strategy`` carries the options the matching HTTP request takes (``seeds``,
+``variants``, ``search_space``, ``n_folds``, ``model_names``...), validated by
+that same request model, and ``config`` is the task's own config, unchanged.
 
 This module only parses, picks the task's runner and calls the orchestrator in
 ``core``; every statistic comes from the orchestrator, and the report, its
@@ -18,7 +19,7 @@ functions that use them.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -27,7 +28,13 @@ import yaml
 
 from visionforge.utils.messages import tr
 
-STRATEGY_KINDS = ("replicates", "replicated_comparison", "sweep", "cv")
+STRATEGY_KINDS = (
+    "replicates",
+    "replicated_comparison",
+    "sweep",
+    "cv",
+    "model_comparison",
+)
 
 # Where the History group lands when the config names no output.models_dir —
 # the GUI's own default, so both list the same runs.
@@ -41,7 +48,7 @@ _RUNNER_TASKS = (
     "segmentation",
     "anomaly",
 )
-_CV_TASKS = ("regression", "segmentation")
+_CV_TASKS = ("regression", "segmentation", "detection")
 
 
 def read_envelope(config_path: Path) -> tuple[dict[str, Any], dict[str, Any]] | None:
@@ -106,6 +113,92 @@ def runner_for(task: str) -> Any:
 
         return AnomalyRunner()
     raise ValueError(tr("cli.strategy_task", task=task, tasks=", ".join(_RUNNER_TASKS)))
+
+
+def reproduce_runner_for(task: str) -> Any:
+    """``runner_for``, plus a researcher-defined task (``custom:<key>``) for ``reproduce``.
+
+    The task's code is the one registered from ``user_tasks/`` in the working
+    folder, the same discovery the GUI uses (ADR-058); a bundle carries no
+    code, so the log names the file it came from (ADR-259).
+
+    Raises:
+        ValueError: for a task without a built-in runner, or a key that no
+            file in ``user_tasks/`` registers.
+    """
+    from visionforge.core.reproduce import CUSTOM_PREFIX
+
+    if not task.startswith(CUSTOM_PREFIX):
+        return runner_for(task)
+    import sys
+
+    from loguru import logger
+
+    from visionforge.tasks.registry import get_task
+    from visionforge.tasks.runner import CustomTaskRunner
+
+    try:
+        info = get_task(task.removeprefix(CUSTOM_PREFIX))
+    except KeyError as exc:
+        raise ValueError(exc.args[0] if exc.args else str(exc)) from None
+    module = sys.modules.get(getattr(info.spec_cls, "__module__", ""))
+    logger.warning(
+        "The code of '{}' is the one in {} on this machine. The bundle does not "
+        "carry it; its hash is compared with the record's when the training ends.",
+        task,
+        getattr(module, "__file__", None) or "user_tasks/",
+    )
+    return CustomTaskRunner(info)
+
+
+def reproduce_kfold(
+    task: str, config: dict[str, Any], split: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Re-run a K-fold for ``visionforge reproduce``: the ``cv`` strategy, on ``split``.
+
+    ``split`` is the recorded ``n_folds``, ``shuffle``, ``fold_seed`` and
+    ``select_on``; the report, its files and the History group are the ones
+    ``visionforge run`` writes for that strategy (ADR-268). A classification
+    K-fold runs its ``cross_validation`` block instead, as ``visionforge run``
+    runs that config, and answers with the report its group was written from
+    (ADR-271).
+
+    Raises:
+        ValueError: for a task without a K-fold here, or options the K-fold
+            request refuses, before any training.
+        RuntimeError: when every fold failed.
+    """
+    if task in _CLASSIFICATION_TASKS:
+        return _reproduce_classification_kfold(config, split)
+    if task not in _CV_TASKS:
+        raise ValueError(
+            tr("cli.cv_unavailable", task=task, tasks=", ".join(_CV_TASKS))
+        )
+    return _run_cv(dict(split), config, DEFAULT_MODELS_DIR)
+
+
+def _reproduce_classification_kfold(
+    config: dict[str, Any], split: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Run the classification ``cross_validation`` block on ``split`` (ADR-271).
+
+    Raises:
+        ValueError: the config does not validate, or the folds cannot be
+            drawn (a group manifest that does not cover the dataset).
+        RuntimeError: when every fold failed.
+    """
+    from visionforge.blocks.cross_validation import CrossValidationBlock
+    from visionforge.core.reproduce import KFOLD_FIELDS
+    from visionforge.utils.config import ExperimentConfig
+
+    section = dict(config.get("cross_validation") or {})
+    section.update({key: split[key] for key in ("n_folds", *KFOLD_FIELDS)})
+    validated = ExperimentConfig.model_validate({**config, "cross_validation": section})
+    block = CrossValidationBlock()
+    block.setup(validated)
+    block.run()
+    block.report()  # raises when every fold failed and no stop cut the K-fold
+    return block.group_report()
 
 
 def _run_id(name: str, infix: str = "") -> str:
@@ -244,6 +337,14 @@ def _cv_function(task: str) -> tuple[type[Any], Callable[..., Any]]:
         from visionforge.utils.segmentation_config import SegmentationConfig
 
         return SegmentationConfig, run_segmentation_cross_validation
+    if task == "detection":
+        from visionforge.blocks.detection_cv import run_detection_cross_validation
+        from visionforge.utils.detection_config import DetectionConfig
+
+        return DetectionConfig, run_detection_cross_validation
+    if task == "anomaly":
+        # Out on purpose, not missing: a fold of normal images measures nothing.
+        raise ValueError(tr("cli.cv_anomaly"))
     raise ValueError(tr("cli.cv_unavailable", task=task, tasks=", ".join(_CV_TASKS)))
 
 
@@ -253,16 +354,58 @@ def _run_cv(
     from visionforge.core.run_groups import finish_kfold
     from visionforge.gui.api.schemas import TaskCvRequest
 
-    config_type, cv_fn = _cv_function(_task_of(config))
+    task = _task_of(config)
+    config_type, cv_fn = _cv_function(task)
     req = TaskCvRequest.model_validate({**options, "config": config})
     validated = config_type.model_validate(req.config)
-    cv = cv_fn(validated, n_folds=req.n_folds, shuffle=req.shuffle, seed=req.fold_seed)
+    if task == "detection":
+        from visionforge.utils.detection_config import check_detection_kfold
+
+        # The route's refusal, before any fold is built (ADR-270).
+        check_detection_kfold(validated, req.select_on)
+    cv = cv_fn(
+        validated,
+        n_folds=req.n_folds,
+        shuffle=req.shuffle,
+        seed=req.fold_seed,
+        select_on=req.select_on,
+    )
     return finish_kfold(
         cv,
         n_folds=req.n_folds,
         config=req.config,
         validated_config=validated.model_dump(mode="json"),
         run_id=_run_id(str(validated.name), "cv_"),
+        token=None,
+        models_dir=models_dir,
+    )
+
+
+def _run_model_comparison(
+    options: dict[str, Any], config: dict[str, Any], models_dir: Path
+) -> dict[str, Any]:
+    from visionforge.core.comparison import run_model_comparison, validate_model_names
+    from visionforge.core.run_groups import finish_model_comparison
+    from visionforge.gui.api.schemas import ComparisonRequest
+
+    task = _task_of(config)
+    if task in _CLASSIFICATION_TASKS:
+        # The GUI runs a classification comparison as this block too.
+        raise ValueError(tr("cli.model_comparison_classification"))
+    req = ComparisonRequest.model_validate({**options, "config": config})
+    runner = runner_for(task)
+    complete = _complete(runner, req.config)
+    # A bad name fails here, before the first architecture trains.
+    validate_model_names(runner.config_type, complete, req.model_names)
+    metric = req.metric or runner.primary_metric()
+    trials = run_model_comparison(runner, complete, req.model_names, metric)
+    return finish_model_comparison(
+        trials,
+        runner=runner,
+        config=complete,
+        model_names=req.model_names,
+        metric=metric,
+        run_id=_run_id(str(config.get("name", "comparison"))),
         token=None,
         models_dir=models_dir,
     )
@@ -275,6 +418,7 @@ _DISPATCH: dict[
     "replicated_comparison": _run_replicated_comparison,
     "sweep": _run_sweep,
     "cv": _run_cv,
+    "model_comparison": _run_model_comparison,
 }
 
 

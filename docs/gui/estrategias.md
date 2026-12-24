@@ -18,7 +18,24 @@ serve.
 | A mudança X é melhor que a minha configuração? | Comparação replicada | teste pareado entre variantes |
 
 As estratégias disponíveis mudam com a tarefa. A classificação tem **Grid
-search** e **Random search**; a regressão tem **Sweep** no lugar deles.
+search** e **Random search**; as outras tarefas têm **Sweep** no lugar deles.
+A tabela vale igual para a interface e para `visionforge run` (seção
+[Pela linha de comando](#pela-linha-de-comando)):
+
+| Tarefa | Treino simples | Réplicas | Comparação replicada | Busca de hiperparâmetros | K-fold |
+| --- | --- | --- | --- | --- | --- |
+| Classificação | sim | sim | sim | Grid search e Random search | sim |
+| Regressão | sim | sim | sim | Sweep | sim |
+| Segmentação | sim | sim | sim | Sweep | sim |
+| Detecção | sim | sim | sim | Sweep | sim |
+| Anomalia | sim | sim | sim | não (recusado) | não |
+
+O sweep de anomalia é recusado porque a tarefa não tem split de validação
+rotulado: as combinações seriam ordenadas pela métrica do teste, o mesmo teste
+que depois avalia o modelo escolhido. O K-fold de anomalia não se aplica
+(ADR-269): o treino só vê imagens normais e só o teste tem anomalias
+rotuladas, então uma parte do treino separada para validar não tem como
+medir AUROC nem F1; a variação entre treinos vem das **Réplicas**.
 
 ## Treino simples
 
@@ -35,6 +52,16 @@ Se várias imagens vêm da mesma origem (mesmo paciente, mesma lâmina, mesmo
 vídeo), informe um **CSV de grupos** na etapa Dados, com as colunas
 `path,group`. Grupos inteiros ficam no mesmo fold, e a validação não vê
 imagens parentes das de treino.
+
+Na detecção, cada imagem da pasta de treino de `data.base_dir` (layout YOLO)
+cai num fold sorteado pelo seed dos folds; as pastas de validação e de teste
+do dataset não entram. A divisão não
+é estratificada, porque uma imagem tem caixas de várias classes: um fold sem
+nenhuma caixa de uma classe aparece como aviso no log. Uma configuração que
+lê os splits de um `data.yaml` é recusada; aponte `data.base_dir` para a pasta
+do dataset. Com o Ultralytics, **Época por fold: last** pede
+`training.patience: 0`, porque a parada antecipada lê a validação do próprio
+fold (ADR-270).
 
 ## Grid search e Random search (classificação)
 
@@ -96,5 +123,7 @@ config:
 visionforge run replicas.yaml
 ```
 
-Os outros formatos (`replicated_comparison`, `sweep`, `cv`) e as tarefas que
-cada um aceita estão em [`../QUICKSTART.md`](../QUICKSTART.md), seção 5.
+Os outros formatos (`replicated_comparison`, `sweep`, `cv`, `model_comparison`)
+e as tarefas que cada um aceita estão em [`../QUICKSTART.md`](../QUICKSTART.md), seção 5.
+
+A comparação de modelos de uma seed (`model_comparison`) só troca `model.name` a cada tentativa. Se a config base tiver `model.custom_model` ou `model.timm_model`, esses campos valem no lugar do nome e todas as tentativas treinariam o mesmo modelo; por isso o pedido é recusado antes de treinar (422 na API, código de saída 2 na CLI). Tire o campo da config base, ou compare com a comparação replicada, com uma variante por modelo (ADR-265).

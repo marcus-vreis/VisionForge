@@ -1,9 +1,18 @@
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Iterator
+from typing import Any, Literal
 
-from visionforge.core.comparison import run_model_comparison
+import pytest
+import torch.nn as nn
+from pydantic import BaseModel, Field, model_validator
+
+from visionforge.core.comparison import run_model_comparison, validate_model_names
 from visionforge.core.task_runner import RunResult
+from visionforge.models.registry import clear_registry, register_model
+from visionforge.models.regression_factory import RegressionModelFactory
+from visionforge.utils.messages import tr
+from visionforge.utils.regression_config import RegressionModelConfig
 
 
 class _FakeConfig:
@@ -75,3 +84,148 @@ class TestRunModelComparison:
         base: dict[str, Any] = {"name": "exp", "model": {"name": "resnet18"}}
         run_model_comparison(runner, base, ["a"], "r2")
         assert base["model"]["name"] == "resnet18"
+
+
+class _Model(BaseModel):
+    name: Literal["a", "b", "c"] = "a"
+
+
+class _Training(BaseModel):
+    epochs: int = Field(default=1, ge=1)
+
+
+class _TaskConfig(BaseModel):
+    """A task config whose ``model.name`` accepts only a, b and c."""
+
+    name: str = "exp"
+    model: _Model = _Model()
+    training: _Training = _Training()
+
+
+class _StrictRunner(_FakeRunner):
+    config_type = _TaskConfig  # type: ignore[assignment]
+
+    def run(self, cfg: Any) -> RunResult:
+        return super().run(cfg.model_dump())
+
+
+_STRICT_BASE: dict[str, Any] = {"name": "exp", "model": {"name": "a"}}
+
+
+class TestValidateModelNames:
+    def test_accepts_names_the_task_config_accepts(self) -> None:
+        validate_model_names(_TaskConfig, _STRICT_BASE, ["a", "b", "c"])
+
+    def test_lists_every_invalid_name_in_request_order(self) -> None:
+        with pytest.raises(ValueError, match="nope, zzz") as exc_info:
+            validate_model_names(_TaskConfig, _STRICT_BASE, ["a", "nope", "b", "zzz"])
+        # The task config's own reason, which names the accepted values.
+        assert "nope: " in str(exc_info.value)
+        assert "'c'" in str(exc_info.value)
+
+    def test_a_repeated_invalid_name_is_listed_once(self) -> None:
+        with pytest.raises(ValueError) as exc_info:
+            validate_model_names(_TaskConfig, _STRICT_BASE, ["nope", "a", "nope"])
+        assert str(exc_info.value).count("nope") == 2  # the list and the reason
+
+    def test_a_validator_reason_is_quoted_without_the_pydantic_prefix(self) -> None:
+        class _Detector(BaseModel):
+            name: str = "yolo"
+
+            @model_validator(mode="after")
+            def known(self) -> _Detector:
+                if self.name != "yolo":
+                    raise ValueError(f"'{self.name}' is not a detector")
+                return self
+
+        class _DetectionConfig(BaseModel):
+            model: _Detector = _Detector()
+
+        with pytest.raises(ValueError) as exc_info:
+            validate_model_names(_DetectionConfig, {}, ["yolo", "rcnn"])
+        assert str(exc_info.value).endswith("rcnn: 'rcnn' is not a detector")
+
+    def test_an_error_outside_model_is_not_blamed_on_the_names(self) -> None:
+        base = {**_STRICT_BASE, "training": {"epochs": 0}}
+        validate_model_names(_TaskConfig, base, ["a", "b"])
+
+
+class TestRunModelComparisonRefusesInvalidNames:
+    def test_nothing_trains_when_a_later_name_is_invalid(self) -> None:
+        runner = _StrictRunner({"a": 0.1, "b": 0.2})
+        with pytest.raises(ValueError, match="nope"):
+            run_model_comparison(runner, _STRICT_BASE, ["a", "b", "nope"], "r2")
+        assert runner.seen == []
+
+    def test_valid_names_still_train_in_order(self) -> None:
+        runner = _StrictRunner({"a": 0.1, "b": 0.2})
+        trials = run_model_comparison(runner, _STRICT_BASE, ["a", "b"], "r2")
+        assert runner.seen == ["a", "b"]
+        assert [t.model_arch for t in trials] == ["b", "a"]
+
+
+class _RegressionModelOnly(BaseModel):
+    """The slice of a regression config that decides which model a trial builds."""
+
+    model: RegressionModelConfig = RegressionModelConfig()
+
+
+class _BuildingRunner(_FakeRunner):
+    """A runner whose trials build their model as the regression task does."""
+
+    config_type = _RegressionModelOnly  # type: ignore[assignment]
+
+    def run(self, cfg: Any) -> RunResult:
+        RegressionModelFactory.create(cfg.model)
+        return super().run(cfg.model_dump())
+
+
+@pytest.fixture
+def probe_builds() -> Iterator[list[int]]:
+    """Register a custom model that records each build; clean the registry after."""
+    builds: list[int] = []
+
+    @register_model("probe_net")
+    def _build(num_outputs: int) -> nn.Module:
+        builds.append(num_outputs)
+        return nn.Linear(2, num_outputs)
+
+    yield builds
+    clear_registry()
+
+
+class TestComparisonRefusesAFixedModelSource:
+    """`model.custom_model` / `model.timm_model` win over `model.name` (ADR-265)."""
+
+    @pytest.mark.parametrize("field", ["custom_model", "timm_model"])
+    def test_names_the_field_and_what_to_do(self, field: str) -> None:
+        base = {**_STRICT_BASE, "model": {"name": "a", field: "mine"}}
+        with pytest.raises(ValueError) as exc_info:
+            validate_model_names(_TaskConfig, base, ["a", "b"])
+        # The catalog text of the request's language, which names the field.
+        assert str(exc_info.value) == tr(
+            "compare.model_source_fixed", field=f"model.{field}"
+        )
+        assert f"model.{field}" in str(exc_info.value)
+
+    @pytest.mark.parametrize("blank", ["", "   ", None])
+    @pytest.mark.parametrize("field", ["custom_model", "timm_model"])
+    def test_a_blank_source_means_not_set(self, field: str, blank: str | None) -> None:
+        base = {**_STRICT_BASE, "model": {"name": "a", field: blank}}
+        validate_model_names(_TaskConfig, base, ["a", "b"])
+
+    def test_the_source_is_reported_before_the_names(self) -> None:
+        base = {**_STRICT_BASE, "model": {"name": "a", "timm_model": "x"}}
+        with pytest.raises(ValueError, match=r"model\.timm_model"):
+            validate_model_names(_TaskConfig, base, ["a", "nope"])
+
+    def test_without_the_fix_every_trial_would_build_one_model(
+        self, probe_builds: list[int]
+    ) -> None:
+        base = {"model": {"name": "resnet18", "custom_model": "probe_net"}}
+        runner = _BuildingRunner({"resnet18": 0.1, "resnet50": 0.2})
+        with pytest.raises(ValueError, match=r"model\.custom_model"):
+            run_model_comparison(runner, base, ["resnet18", "resnet50"], "r2")
+        # Nothing trained and no model was built: the comparison was refused.
+        assert runner.seen == []
+        assert probe_builds == []

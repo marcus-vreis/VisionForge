@@ -37,6 +37,24 @@
       "datasets"
     ]
   },
+  "DELETE /api/custom-sources/{name}": {
+    "operationId": "delete_source_api_custom_sources__name__delete",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:name:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "UserTasksResponse"
+      },
+      "404": {},
+      "422": {}
+    },
+    "tags": [
+      "custom-tasks"
+    ]
+  },
   "DELETE /api/custom/{key}": {
     "operationId": "delete_custom_task_api_custom__key__delete",
     "parameters": [
@@ -163,6 +181,27 @@
       "runs"
     ]
   },
+  "DELETE /api/uploads/{upload_id}": {
+    "operationId": "cancel_upload_api_uploads__upload_id__delete",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:upload_id:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "UploadCancelled"
+      },
+      "404": {},
+      "409": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      }
+    },
+    "tags": [
+      "datasets"
+    ]
+  },
   "DELETE /api/wandb/token": {
     "operationId": "forget_api_wandb_token_delete",
     "parameters": [
@@ -257,6 +296,25 @@
     },
     "tags": [
       "runs"
+    ]
+  },
+  "GET /api/checkpoints/own": {
+    "operationId": "list_own_checkpoints_api_checkpoints_own_get",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "query:task:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "OwnCheckpointsResponse"
+      },
+      "422": {
+        "application/json": "HTTPValidationError"
+      }
+    },
+    "tags": [
+      "datasets"
     ]
   },
   "GET /api/code-tour": {
@@ -416,6 +474,45 @@
     },
     "tags": [
       "datasets"
+    ]
+  },
+  "GET /api/custom-sources": {
+    "operationId": "list_sources_api_custom_sources_get",
+    "parameters": [
+      "header:X-VF-Lang:optional"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "UserTasksResponse"
+      },
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      }
+    },
+    "tags": [
+      "custom-tasks"
+    ]
+  },
+  "GET /api/custom/{key}/code-tour": {
+    "operationId": "custom_task_code_tour_api_custom__key__code_tour_get",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:key:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "array[CodeSection]"
+      },
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      }
+    },
+    "tags": [
+      "custom-tasks"
     ]
   },
   "GET /api/custom/{key}/schema": {
@@ -745,6 +842,28 @@
       "explorer"
     ]
   },
+  "GET /api/github/oauth/callback": {
+    "operationId": "callback_api_github_oauth_callback_get",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "header:X-VF-Profile:optional",
+      "query:code:optional",
+      "query:error:optional",
+      "query:state:optional"
+    ],
+    "requestBody": {},
+    "responses": {
+      "303": {},
+      "400": {},
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      }
+    },
+    "tags": [
+      "integrations"
+    ]
+  },
   "GET /api/github/preview": {
     "operationId": "preview_api_github_preview_get",
     "parameters": [
@@ -975,6 +1094,29 @@
       "runs"
     ]
   },
+  "GET /api/runs/{run_id}/evidence_md": {
+    "operationId": "export_group_evidence_api_runs__run_id__evidence_md_get",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "header:X-VF-Profile:optional",
+      "path:run_id:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": null
+      },
+      "400": {},
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "500": {}
+    },
+    "tags": [
+      "runs"
+    ]
+  },
   "GET /api/runs/{run_id}/export_md": {
     "operationId": "export_run_markdown_api_runs__run_id__export_md_get",
     "parameters": [
@@ -1010,6 +1152,7 @@
       "200": {
         "application/json": "object"
       },
+      "400": {},
       "404": {},
       "422": {
         "application/json": "HTTPValidationError"
@@ -1120,6 +1263,26 @@
     },
     "tags": [
       "system"
+    ]
+  },
+  "GET /api/uploads/{upload_id}": {
+    "operationId": "upload_status_api_uploads__upload_id__get",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:upload_id:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "UploadStatus"
+      },
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      }
+    },
+    "tags": [
+      "datasets"
     ]
   },
   "GET /api/wandb/token": {
@@ -1794,6 +1957,7 @@
       "200": {
         "application/json": "CustomTaskActionResponse"
       },
+      "404": {},
       "422": {
         "application/json": "HTTPValidationError"
       }
@@ -1972,6 +2136,30 @@
     ],
     "requestBody": {
       "application/json": "ComparisonRequest"
+    },
+    "responses": {
+      "200": {
+        "application/json": "RunResponse"
+      },
+      "400": {},
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "503": {}
+    },
+    "tags": [
+      "detection"
+    ]
+  },
+  "POST /api/detection/cv": {
+    "operationId": "cv_detection_api_detection_cv_post",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "header:X-VF-Profile:optional"
+    ],
+    "requestBody": {
+      "application/json": "TaskCvRequest"
     },
     "responses": {
       "200": {
@@ -2961,6 +3149,26 @@
       "integrations"
     ]
   },
+  "POST /api/github/oauth/start": {
+    "operationId": "start_api_github_oauth_start_post",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "header:X-VF-Profile:optional"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "object"
+      },
+      "404": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      }
+    },
+    "tags": [
+      "integrations"
+    ]
+  },
   "POST /api/hub/export": {
     "operationId": "send_api_hub_export_post",
     "parameters": [
@@ -3387,6 +3595,32 @@
       "runs"
     ]
   },
+  "POST /api/runs/{run_id}/robustness": {
+    "operationId": "robustness_run_api_runs__run_id__robustness_post",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "header:X-VF-Profile:optional",
+      "path:run_id:required"
+    ],
+    "requestBody": {
+      "application/json": "RobustnessRequest"
+    },
+    "responses": {
+      "200": {
+        "application/json": "RobustnessResponse"
+      },
+      "400": {},
+      "404": {},
+      "409": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "500": {}
+    },
+    "tags": [
+      "runs"
+    ]
+  },
   "POST /api/runs/{run_id}/test": {
     "operationId": "test_run_on_dataset_api_runs__run_id__test_post",
     "parameters": [
@@ -3623,6 +3857,53 @@
       "system"
     ]
   },
+  "POST /api/uploads": {
+    "operationId": "start_upload_api_uploads_post",
+    "parameters": [
+      "header:X-VF-Lang:optional"
+    ],
+    "requestBody": {
+      "application/json": "UploadStart"
+    },
+    "responses": {
+      "200": {
+        "application/json": "UploadStatus"
+      },
+      "404": {},
+      "409": {},
+      "413": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "507": {}
+    },
+    "tags": [
+      "datasets"
+    ]
+  },
+  "POST /api/uploads/{upload_id}/complete": {
+    "operationId": "complete_upload_api_uploads__upload_id__complete_post",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:upload_id:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "OwnDataset"
+      },
+      "404": {},
+      "409": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "500": {},
+      "507": {}
+    },
+    "tags": [
+      "datasets"
+    ]
+  },
   "POST /api/wandb/runs/{run_id}/retry": {
     "operationId": "retry_api_wandb_runs__run_id__retry_post",
     "parameters": [
@@ -3691,6 +3972,26 @@
       "integrations"
     ]
   },
+  "PUT /api/custom-sources/{name}": {
+    "operationId": "put_source_api_custom_sources__name__put",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:name:required"
+    ],
+    "requestBody": {
+      "application/json": "SourceBody"
+    },
+    "responses": {
+      "200": {
+        "application/json": "UserTasksResponse"
+      },
+      "404": {},
+      "422": {}
+    },
+    "tags": [
+      "custom-tasks"
+    ]
+  },
   "PUT /api/github/token": {
     "operationId": "save_api_github_token_put",
     "parameters": [
@@ -3755,6 +4056,30 @@
     },
     "tags": [
       "profiles"
+    ]
+  },
+  "PUT /api/uploads/{upload_id}/parts/{part}": {
+    "operationId": "put_upload_part_api_uploads__upload_id__parts__part__put",
+    "parameters": [
+      "header:X-VF-Lang:optional",
+      "path:part:required",
+      "path:upload_id:required"
+    ],
+    "requestBody": {},
+    "responses": {
+      "200": {
+        "application/json": "UploadPart"
+      },
+      "400": {},
+      "404": {},
+      "409": {},
+      "422": {
+        "application/json": "HTTPValidationError"
+      },
+      "507": {}
+    },
+    "tags": [
+      "datasets"
     ]
   },
   "PUT /api/wandb/token": {

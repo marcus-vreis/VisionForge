@@ -25,6 +25,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import ipaddress
+import math
 import re
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -45,6 +46,7 @@ from visionforge.gui.api.profiles import (
     ensure_profile,
     slugify,
 )
+from visionforge.gui.api.run_queue import DEFAULT_MAX_QUEUED
 from visionforge.gui.disk_quota import GIB, DiskUsage, grows, size_text
 from visionforge.utils.messages import LANG_HEADER, message, resolve_lang
 
@@ -68,13 +70,16 @@ _DIGEST_LEN = 10
 
 Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
+# The largest .zip a person may send at once when the operator says nothing.
+DEFAULT_MAX_UPLOAD_GB = 5.0
+
 # What each person's folder holds, for the quota (ADR-225).
 USAGE = DiskUsage()
 
 # The heavy actions running now, outside the queue (ADR-226).
 SLOTS = ActionSlots()
 
-RouteClass = Literal["open", "owner", "confined", "off"]
+RouteClass = Literal["open", "owner", "confined", "code", "off"]
 """What a route needs before it may answer in server mode.
 
 - ``open``: reads nothing personal.
@@ -82,8 +87,11 @@ RouteClass = Literal["open", "owner", "confined", "off"]
   that is theirs.
 - ``confined``: takes a dataset path, which must sit inside that person's own
   dataset folder.
-- ``off``: acts on the server's own desktop, runs code a user brings, or holds
-  state every user would share; it has no place in server mode.
+- ``code``: keeps or reads code the signed-in person brought. It answers only
+  on a server whose operator allowed that (``--allow-user-code``, ADR-255), and
+  the code itself is only ever imported in a job's child process.
+- ``off``: acts on the server's own desktop, runs code a user brings outside
+  that, or holds state every user would share; it has no place in server mode.
 """
 
 ROUTE_CLASSES: dict[str, RouteClass] = {
@@ -96,6 +104,7 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "POST /api/anomaly/sweep": "owner",
     "GET /api/artifacts/{file_path:path}": "owner",
     "POST /api/checkpoint/pick": "off",
+    "GET /api/checkpoints/own": "owner",
     "POST /api/classification/replicated-comparison": "owner",
     "POST /api/classification/replicates": "owner",
     "GET /api/code-tour": "open",
@@ -121,13 +130,17 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "POST /api/credentials": "off",
     "DELETE /api/credentials/{provider}": "off",
     "DELETE /api/custom/{key}": "off",
-    "POST /api/custom/{key}/hide": "off",
-    "POST /api/custom/{key}/replicated-comparison": "off",
-    "POST /api/custom/{key}/replicates": "off",
-    "POST /api/custom/{key}/run": "off",
-    "GET /api/custom/{key}/schema": "off",
-    "POST /api/custom/{key}/sweep": "off",
-    "POST /api/custom/{key}/unhide": "off",
+    "GET /api/custom/{key}/code-tour": "code",
+    "POST /api/custom/{key}/hide": "code",
+    "POST /api/custom/{key}/replicated-comparison": "code",
+    "POST /api/custom/{key}/replicates": "code",
+    "POST /api/custom/{key}/run": "code",
+    "GET /api/custom/{key}/schema": "code",
+    "GET /api/custom-sources": "code",
+    "DELETE /api/custom-sources/{name}": "code",
+    "PUT /api/custom-sources/{name}": "code",
+    "POST /api/custom/{key}/sweep": "code",
+    "POST /api/custom/{key}/unhide": "code",
     "POST /api/dataset/audit": "confined",
     "POST /api/dataset/detect": "confined",
     "POST /api/dataset/download": "confined",
@@ -140,6 +153,7 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "POST /api/dataset/samples": "confined",
     "POST /api/dataset/stats": "confined",
     "POST /api/detection/compare": "owner",
+    "POST /api/detection/cv": "owner",
     "POST /api/detection/dataset/pick_yaml": "off",
     "POST /api/detection/dataset/samples": "confined",
     "POST /api/detection/dataset/stats": "confined",
@@ -200,6 +214,8 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "GET /api/explorer/thumb": "confined",
     "POST /api/github/export": "owner",
     "GET /api/github/preview": "owner",
+    "GET /api/github/oauth/callback": "owner",
+    "POST /api/github/oauth/start": "owner",
     "DELETE /api/github/token": "owner",
     "GET /api/github/token": "owner",
     "PUT /api/github/token": "owner",
@@ -211,7 +227,7 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "PUT /api/hub/token": "owner",
     # Lists the models of user_models/ by importing them: code a user brings.
     "GET /api/model/custom": "off",
-    "POST /api/model/defaults": "open",
+    "POST /api/model/defaults": "confined",
     "POST /api/model/learning-rate-plan": "open",
     "GET /api/profiles": "owner",
     "POST /api/profiles": "off",
@@ -235,11 +251,15 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "GET /api/runs/{run_id}/label_suspects": "owner",
     "GET /api/runs/{run_id}/bundle": "owner",
     "GET /api/runs/{run_id}/export_md": "owner",
+    "GET /api/runs/{run_id}/evidence_md": "owner",
     "POST /api/runs/{run_id}/export_onnx": "owner",
     "POST /api/runs/{run_id}/gradcam": "confined",
     "POST /api/runs/{run_id}/mlflow/retry": "off",
     "POST /api/runs/{run_id}/resume": "owner",
     "POST /api/runs/{run_id}/reveal": "off",
+    # The run's own test split, like label_suspects; not in READY until a
+    # server review decides its quota and action-slot treatment (ADR-286).
+    "POST /api/runs/{run_id}/robustness": "owner",
     "POST /api/runs/{run_id}/test": "confined",
     "POST /api/sample-dataset": "confined",
     "GET /api/schema": "open",
@@ -256,6 +276,12 @@ ROUTE_CLASSES: dict[str, RouteClass] = {
     "GET /api/tasks": "open",
     "GET /api/update": "open",
     "POST /api/update/apply": "off",
+    # A person sends a dataset of their own as a .zip, in parts (ADR-246).
+    "POST /api/uploads": "owner",
+    "GET /api/uploads/{upload_id}": "owner",
+    "DELETE /api/uploads/{upload_id}": "owner",
+    "POST /api/uploads/{upload_id}/complete": "owner",
+    "PUT /api/uploads/{upload_id}/parts/{part}": "owner",
     "POST /api/wandb/runs/{run_id}/retry": "owner",
     "DELETE /api/wandb/token": "owner",
     "GET /api/wandb/token": "owner",
@@ -292,6 +318,7 @@ READY: frozenset[str] = frozenset(
         "POST /api/classification/replicated-comparison",
         "POST /api/classification/replicates",
         "POST /api/detection/compare",
+        "POST /api/detection/cv",
         "POST /api/detection/replicated-comparison",
         "POST /api/detection/replicates",
         "POST /api/detection/sweep",
@@ -372,6 +399,16 @@ READY: frozenset[str] = frozenset(
         # a full folder gets under the quota again (ADR-227).
         "GET /api/datasets/own",
         "DELETE /api/datasets/own/{name}",
+        # The checkpoints of their own runs and datasets they may name, the
+        # server's replacement for the native file picker (ADR-258).
+        "GET /api/checkpoints/own",
+        # A .zip sent in parts, staged in the person's profile and unpacked
+        # into their own folder only (ADR-246).
+        "POST /api/uploads",
+        "GET /api/uploads/{upload_id}",
+        "DELETE /api/uploads/{upload_id}",
+        "POST /api/uploads/{upload_id}/complete",
+        "PUT /api/uploads/{upload_id}/parts/{part}",
         "GET /api/dataset/file",
         "POST /api/dataset/samples",
         "POST /api/dataset/stats",
@@ -379,6 +416,8 @@ READY: frozenset[str] = frozenset(
         "POST /api/detection/dataset/stats",
         "POST /api/regression/dataset/stats",
         "POST /api/segmentation/dataset/stats",
+        # Samples images of ``base_dir`` for the suggested size (ADR-213).
+        "POST /api/model/defaults",
         "DELETE /api/comet/token",
         "GET /api/comet/token",
         "PUT /api/comet/token",
@@ -391,6 +430,10 @@ READY: frozenset[str] = frozenset(
         "DELETE /api/github/token",
         "GET /api/github/token",
         "PUT /api/github/token",
+        # The same token through the operator's GitHub OAuth App; the callback
+        # saves it only for the signed-in person who opened the request (ADR-250).
+        "POST /api/github/oauth/start",
+        "GET /api/github/oauth/callback",
         "DELETE /api/hub/token",
         "GET /api/hub/token",
         "PUT /api/hub/token",
@@ -401,6 +444,7 @@ READY: frozenset[str] = frozenset(
         # inside that run's folder and uses its owner's own token (ADR-221).
         "GET /api/runs/{run_id}/bundle",
         "GET /api/runs/{run_id}/export_md",
+        "GET /api/runs/{run_id}/evidence_md",
         "POST /api/github/export",
         "GET /api/github/preview",
         "POST /api/hub/export",
@@ -433,6 +477,42 @@ class ServerModeError(ValueError):
     """The server-mode options cannot be used as given."""
 
 
+def _reject_options_without_server(
+    proxies: list[str],
+    shared: list[Path],
+    header: str,
+    quota_gb: float | None,
+    counts: tuple[int | None, ...],
+    max_upload_gb: float | None,
+) -> None:
+    """Raise when a server-only option was given without ``--server``."""
+    given = proxies or shared or header != DEFAULT_USER_HEADER or quota_gb
+    if given or any(c is not None for c in counts) or max_upload_gb is not None:
+        raise ServerModeError(
+            "--trusted-proxy, --user-header, --datasets-dir, --quota-gb, "
+            "--max-actions, --max-queued and --max-upload-gb need --server."
+        )
+
+
+def _above_zero(option: str, value: float | None) -> None:
+    if value is not None and (math.isnan(value) or value <= 0):
+        raise ServerModeError(f"{option} {value!r} must be above zero.")
+
+
+def _check_limits(
+    quota_gb: float | None,
+    counts: tuple[int | None, int | None],
+    max_upload_gb: float | None,
+) -> None:
+    """Raise when ``--max-actions``, ``--max-queued``, ``--quota-gb`` or
+    ``--max-upload-gb`` is out of range."""
+    for option, count in zip(("--max-actions", "--max-queued"), counts, strict=True):
+        if count is not None and count < 1:
+            raise ServerModeError(f"{option} {count!r} must be 1 or more.")
+    _above_zero("--quota-gb", quota_gb)
+    _above_zero("--max-upload-gb", max_upload_gb)
+
+
 @dataclass(frozen=True)
 class ServerMode:
     """The options of ``--server``; the default is the mode off."""
@@ -446,6 +526,13 @@ class ServerMode:
     quota_bytes: int | None = None
     # How many heavy actions run at once outside the queue (``--max-actions``).
     max_actions: int = DEFAULT_MAX_ACTIONS
+    # The largest .zip one upload may declare (``--max-upload-gb``, ADR-246).
+    max_upload_bytes: int = int(DEFAULT_MAX_UPLOAD_GB * GIB)
+    # How many jobs each person may have waiting or running (``--max-queued``).
+    max_queued: int = DEFAULT_MAX_QUEUED
+    # Whether a person may bring code of their own (``--allow-user-code``,
+    # ADR-255); it is imported and run only in a job's child process.
+    user_code: bool = False
 
     @classmethod
     def from_options(
@@ -457,6 +544,9 @@ class ServerMode:
         datasets_dirs: Iterable[str | Path] = (),
         quota_gb: float | None = None,
         max_actions: int | None = None,
+        max_upload_gb: float | None = None,
+        max_queued: int | None = None,
+        user_code: bool = False,
     ) -> ServerMode:
         """Validate what the command line gave.
 
@@ -466,23 +556,26 @@ class ServerMode:
                 is not an IP or a CIDR block; an empty header name; a
                 ``--datasets-dir`` that is not a folder; ``--quota-gb`` without
                 ``--server`` or not above zero; ``--max-actions`` without
-                ``--server`` or below one.
+                ``--server`` or below one; ``--max-queued`` likewise;
+                ``--max-upload-gb`` without ``--server`` or not above zero;
+                ``--allow-user-code`` without ``--server``.
         """
         proxies = [p.strip() for p in trusted_proxies if p.strip()]
         header = user_header.strip()
         shared = [Path(d) for d in datasets_dirs]
         if not enabled:
-            given = proxies or shared or header != DEFAULT_USER_HEADER or quota_gb
-            if given or max_actions is not None:
-                raise ServerModeError(
-                    "--trusted-proxy, --user-header, --datasets-dir, --quota-gb and "
-                    "--max-actions need --server."
-                )
+            if user_code:
+                raise ServerModeError("--allow-user-code needs --server.")
+            _reject_options_without_server(
+                proxies,
+                shared,
+                header,
+                quota_gb,
+                (max_actions, max_queued),
+                max_upload_gb,
+            )
             return cls()
-        if max_actions is not None and max_actions < 1:
-            raise ServerModeError(f"--max-actions {max_actions!r} must be 1 or more.")
-        if quota_gb is not None and not quota_gb > 0:
-            raise ServerModeError(f"--quota-gb {quota_gb!r} must be above zero.")
+        _check_limits(quota_gb, (max_actions, max_queued), max_upload_gb)
         if not proxies:
             raise ServerModeError(
                 "--server needs --trusted-proxy <address>: the address of the "
@@ -491,14 +584,7 @@ class ServerMode:
             )
         if not header or header.lower() == PROFILE_HEADER.lower():
             raise ServerModeError(f"--user-header cannot be {user_header!r}.")
-        networks: list[Network] = []
-        for proxy in proxies:
-            try:
-                networks.append(ipaddress.ip_network(proxy, strict=False))
-            except ValueError as exc:
-                raise ServerModeError(
-                    f"--trusted-proxy {proxy!r} is not an IP address or a CIDR block."
-                ) from exc
+        networks = [_parse_network(proxy) for proxy in proxies]
         for folder in shared:
             if not folder.is_dir():
                 raise ServerModeError(
@@ -511,6 +597,12 @@ class ServerMode:
             datasets=tuple(folder.resolve() for folder in shared),
             quota_bytes=None if quota_gb is None else int(quota_gb * GIB),
             max_actions=DEFAULT_MAX_ACTIONS if max_actions is None else max_actions,
+            max_upload_bytes=int(
+                (DEFAULT_MAX_UPLOAD_GB if max_upload_gb is None else max_upload_gb)
+                * GIB
+            ),
+            max_queued=DEFAULT_MAX_QUEUED if max_queued is None else max_queued,
+            user_code=user_code,
         )
 
     def trusts(self, client_host: str | None) -> bool:
@@ -528,6 +620,16 @@ class ServerMode:
             address.version == network.version and address in network
             for network in self.trusted
         )
+
+
+def _parse_network(proxy: str) -> Network:
+    """One ``--trusted-proxy`` value as a network, or a ServerModeError."""
+    try:
+        return ipaddress.ip_network(proxy, strict=False)
+    except ValueError as exc:
+        raise ServerModeError(
+            f"--trusted-proxy {proxy!r} is not an IP address or a CIDR block."
+        ) from exc
 
 
 OFF = ServerMode()
@@ -617,19 +719,46 @@ def _not_a_page(path: str) -> bool:
     return path == "/api" or path.startswith("/api/") or path in _API_DOCUMENTS
 
 
-def answers(key: str) -> bool:
-    """True when the route ``key`` answers in server mode today."""
+def answers(key: str, user_code: bool = False) -> bool:
+    """True when the route ``key`` answers in server mode today.
+
+    ``user_code`` is the operator's ``--allow-user-code``: without it no
+    ``code`` route answers.
+    """
     kind = ROUTE_CLASSES.get(key)
+    if kind == "code":
+        return user_code and key in CODE_READY
     return kind == "open" or (kind in ("owner", "confined") and key in READY)
 
 
-def closed_routes() -> list[str]:
+def closed_routes(user_code: bool = False) -> list[str]:
     """The routes that do not answer in server mode today, for the screen.
 
     The GUI reads this from ``GET /api/session`` and hides what would answer
     404, so the list of what a server offers lives here and nowhere else.
     """
-    return sorted(key for key in ROUTE_CLASSES if not answers(key))
+    return sorted(key for key in ROUTE_CLASSES if not answers(key, user_code))
+
+
+# The ``code`` routes that answer where the operator allowed a person's own
+# code (ADR-255): the task files, the form of a task they register, a run of it,
+# its sweep, replicates and paired comparison, hiding and restoring its tab, and
+# its code tour. Deleting it by key stays ``off``: a person deletes the file.
+CODE_READY: frozenset[str] = frozenset(
+    {
+        "POST /api/custom/{key}/run",
+        "POST /api/custom/{key}/sweep",
+        "POST /api/custom/{key}/replicates",
+        "POST /api/custom/{key}/replicated-comparison",
+        "GET /api/custom/{key}/schema",
+        "GET /api/custom/{key}/code-tour",
+        "POST /api/custom/{key}/hide",
+        "POST /api/custom/{key}/unhide",
+        "GET /api/custom-sources",
+        "DELETE /api/custom-sources/{name}",
+        "PUT /api/custom-sources/{name}",
+    }
+)
 
 
 class ServerModeGate:
@@ -655,9 +784,15 @@ class ServerModeGate:
             await _refuse(scope, receive, send, 404, "server.route_off")
             return
         key = route_key(scope["method"], scope["path"])
-        if key is None or not answers(key):
+        if key is None or not answers(key, mode.user_code):
             await _refuse(scope, receive, send, 404, "server.route_off")
             return
+        await self._serve(mode, key, scope, receive, send)
+
+    async def _serve(
+        self, mode: ServerMode, key: str, scope: Scope, receive: Receive, send: Send
+    ) -> None:
+        """Sign the person in and run the request inside their dataset scope."""
         raw = Headers(scope=scope).get(mode.user_header)
         if raw is None and key == HEALTH_ROUTE:
             await self.app(_with_profile(scope, None), receive, send)
@@ -693,7 +828,10 @@ class ServerModeGate:
         try:
             with dataset_scope(
                 DatasetScope(
-                    readable=(own, *mode.datasets), owner=profile.slug, own=own
+                    readable=(own, *mode.datasets),
+                    owner=profile.slug,
+                    own=own,
+                    max_queued=mode.max_queued,
                 )
             ):
                 await self.app(signed, receive, send)

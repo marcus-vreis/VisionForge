@@ -125,6 +125,10 @@ The strategies of section 4 run without the GUI too. Wrap the task config under
 ones the GUI sends, and `visionforge run --help` lists them. The job writes the
 same report as the GUI (`*_summary.json`, `*_ranking.csv` and a `*_table.tex`
 under `output.reports_dir`) and one History entry under `output.models_dir`.
+The words of the `.tex` (caption, note, column titles) follow the language of the
+run: the GUI uses the page's language, and the command line uses `VISIONFORGE_LANG=pt`
+or `en` and writes English when it is not set (ADR-116). Numbers, columns and order
+do not change with the language.
 A YAML without `strategy:` trains once, as before.
 
 Replicates (mean ± 95% CI per metric, any task):
@@ -170,7 +174,7 @@ config:
   # ...
 ```
 
-K-fold (regression and segmentation; classification uses
+K-fold (regression, segmentation and detection; classification uses
 `block: cross_validation`):
 
 ```yaml
@@ -180,6 +184,28 @@ strategy:
   fold_seed: 42
 config:
   task: regression
+  # ...
+```
+
+Model comparison (each architecture trains once, on the config's seed, ranked
+by its final evaluation metric; detection, regression, segmentation, anomaly;
+classification uses `block: model_comparison`). One seed cannot say
+one model is better: for that, use `replicated_comparison` with a `model.name`
+variant per architecture. Every name in `model_names` is checked
+against the task's architectures before the first one trains; an unknown
+name exits with status 2 and lists every name the task does not accept.
+A base config with `model.custom_model` or `model.timm_model` is refused the same
+way (status 2, nothing trains): those fields replace `model.name`, so every
+architecture would train the same model. Remove the field, or use
+`replicated_comparison` with one variant per model.
+
+```yaml
+strategy:
+  kind: model_comparison
+  model_names: [autoencoder, patchcore]
+  metric: auroc               # optional; the task's primary metric by default
+config:
+  task: anomaly
   # ...
 ```
 
@@ -339,7 +365,11 @@ da tarefa em `config:` e diga o que fazer com ela em `strategy:`; as opções s�
 as mesmas que a interface envia, e `visionforge run --help` as lista. O job
 escreve o mesmo relatório da interface (`*_summary.json`, `*_ranking.csv` e um
 `*_table.tex` em `output.reports_dir`) e uma entrada de Histórico em
-`output.models_dir`. Um YAML sem `strategy:` treina uma vez, como antes.
+`output.models_dir`. As palavras do `.tex` (legenda, nota, títulos de coluna)
+seguem o idioma da execução: a interface usa o idioma da página, e a linha de
+comando usa `VISIONFORGE_LANG=pt` ou `en` e escreve em inglês quando a variável
+não está definida (ADR-116). Números, colunas e ordem não mudam com o idioma.
+Um YAML sem `strategy:` treina uma vez, como antes.
 
 Réplicas (média ± IC 95% por métrica, qualquer tarefa):
 
@@ -384,7 +414,7 @@ config:
   # ...
 ```
 
-K-fold (regressão e segmentação; a classificação usa
+K-fold (regressão, segmentação e detecção; a classificação usa
 `block: cross_validation`):
 
 ```yaml
@@ -394,6 +424,24 @@ strategy:
   fold_seed: 42
 config:
   task: regression
+  # ...
+```
+
+Comparação de modelos (cada arquitetura treina uma vez, na seed da
+configuração, ordenada pela métrica da avaliação final; detecção, regressão,
+segmentação e anomalia; a classificação usa `block: model_comparison`). Uma
+seed não diz que um modelo é melhor: para isso, use `replicated_comparison`
+com uma variante de `model.name` por arquitetura. Cada nome de `model_names` é
+conferido com as arquiteturas da tarefa antes do primeiro treino; um nome
+desconhecido sai com código 2 e lista todos os que a tarefa não aceita.
+
+```yaml
+strategy:
+  kind: model_comparison
+  model_names: [autoencoder, patchcore]
+  metric: auroc               # opcional; por padrão, a métrica principal da tarefa
+config:
+  task: anomaly
   # ...
 ```
 

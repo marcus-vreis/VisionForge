@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 
+from visionforge.core.run_record_version import load_run_record
 from visionforge.core.run_trackers import TrackerFactory
 from visionforge.gui.api import execution, submission, training_routes
 from visionforge.gui.api.coco_routes import router as coco_router
@@ -32,11 +33,11 @@ from visionforge.gui.api.dataset_tools_routes import router as dataset_tools_rou
 from visionforge.gui.api.datasets_routes import router as datasets_router
 from visionforge.gui.api.dvc_routes import build_dvc_router
 from visionforge.gui.api.evaluation_routes import (
-    _reject_group_action,
+    _reject_unresumable,
     build_evaluation_router,
 )
 from visionforge.gui.api.evidence_routes import EvidenceExports, build_evidence_router
-from visionforge.gui.api.execution import _LANES, _run_state
+from visionforge.gui.api.execution import _LANES
 from visionforge.gui.api.execution_routes import router as execution_router
 from visionforge.gui.api.explorer_routes import router as explorer_router
 from visionforge.gui.api.folder_opener import (
@@ -47,6 +48,7 @@ from visionforge.gui.api.folder_opener import (
 )
 from visionforge.gui.api.github_routes import build_github_router
 from visionforge.gui.api.http_responses import (
+    ACCESS_DENIED_KEY,
     BAD_REQUEST_TEXT,
     CONFLICT_TEXT,
     FORBIDDEN_TEXT,
@@ -260,8 +262,8 @@ router.include_router(
     build_runs_router(
         lambda run_id, profile: _find_run_dir(run_id, profile),
         lambda header: current_profile(header),
-        _run_state,
         lambda request: _client_host(request),
+        _EVIDENCE_EXPORTS,
     )
 )
 router.include_router(
@@ -393,11 +395,9 @@ async def resume_run(run_id: str, profile: ProfileDep) -> RunResponse:
         raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
     if _EVIDENCE_EXPORTS.is_exporting(run_dir):
         raise HTTPException(409, tr("evidence.export_busy"))
-    _reject_group_action(run_dir)
+    _reject_unresumable(run_dir, profile)
     try:
-        data: dict[str, Any] = json.loads(
-            (run_dir / RUN_FILENAME).read_text(encoding="utf-8")
-        )
+        data = load_run_record(run_dir / RUN_FILENAME)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, tr(RUN_BAD_JSON_KEY, error=exc)) from exc
 
@@ -465,9 +465,8 @@ async def export_run_markdown(
     run_dir = _find_run_dir(run_id, profile)
     if run_dir is None:
         raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
-    run_json_path = run_dir / RUN_FILENAME
     try:
-        data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
+        data = load_run_record(run_dir / RUN_FILENAME)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, tr(RUN_BAD_JSON_KEY, error=exc)) from exc
 
@@ -544,13 +543,12 @@ async def serve_artifact(file_path: str) -> FileResponse:
     candidate = Path(os.path.abspath(file_path))
     outputs_root = Path(os.path.abspath("outputs"))
     if not candidate.is_relative_to(outputs_root):
-        raise HTTPException(403, tr("file.access_denied"))
-
+        raise HTTPException(403, tr(ACCESS_DENIED_KEY))
     resolved = candidate.resolve()
     outputs_dir = outputs_root.resolve()
 
     if not resolved.is_relative_to(outputs_dir):
-        raise HTTPException(403, tr("file.access_denied"))
+        raise HTTPException(403, tr(ACCESS_DENIED_KEY))
 
     # In server mode ``outputs/`` holds everybody's runs: a person is served
     # only what sits under their own profile folder (ADR-215).
@@ -558,7 +556,7 @@ async def serve_artifact(file_path: str) -> FileResponse:
     if scope is not None and scope.owner:
         own = (_PROFILES_DIR / scope.owner).resolve()
         if not resolved.is_relative_to(own):
-            raise HTTPException(403, tr("file.access_denied"))
+            raise HTTPException(403, tr(ACCESS_DENIED_KEY))
 
     if not resolved.is_file():
         raise HTTPException(404, tr("file.not_found"))

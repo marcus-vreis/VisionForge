@@ -8,6 +8,7 @@ one test trains a tiny regression model on CPU end to end.
 from __future__ import annotations
 
 import contextvars
+import csv
 import json
 import sys
 from pathlib import Path
@@ -61,6 +62,27 @@ def _task_config(tmp_path: Path, name: str = "reg") -> dict[str, Any]:
         "model": {"name": "resnet18", "num_targets": 1, "pretrained": False},
         "data": {"base_dir": str(tmp_path / "data"), "target_columns": ["target"]},
         "training": {"epochs": 1, "batch_size": 4, "learning_rate": 0.001, "seed": 0},
+        "output": {
+            "models_dir": str(tmp_path / "models"),
+            "reports_dir": str(tmp_path / "reports"),
+            "graphics_dir": str(tmp_path / "graphics"),
+            "logs_dir": str(tmp_path / "logs"),
+        },
+        "device": {"kind": "cpu"},
+    }
+
+
+MAP = "map50_95"
+
+
+def _detection_config(tmp_path: Path, name: str = "det") -> dict[str, Any]:
+    (tmp_path / "det_data").mkdir(exist_ok=True)
+    return {
+        "name": name,
+        "task": "detection",
+        "model": {"name": "yolo11n", "pretrained": False},
+        "data": {"base_dir": str(tmp_path / "det_data")},
+        "training": {"epochs": 1, "batch_size": 2},
         "output": {
             "models_dir": str(tmp_path / "models"),
             "reports_dir": str(tmp_path / "reports"),
@@ -317,26 +339,106 @@ class TestSweep:
 
 
 class TestCrossValidation:
-    def test_detection_fails_with_a_clear_message(
+    def test_anomaly_fails_saying_why(
         self,
         tmp_path: Path,
         monkeypatch: pytest.MonkeyPatch,
         capsys: pytest.CaptureFixture[str],
     ) -> None:
+        """Anomaly K-fold is out, not missing (ADR-269): the message says why."""
         monkeypatch.setenv("VISIONFORGE_LANG", "en")
         path = _write(
             tmp_path,
             {
                 "strategy": {"kind": "cv", "n_folds": 3},
-                "config": {"name": "d", "task": "detection"},
+                "config": {"name": "a", "task": "anomaly"},
             },
         )
         with pytest.raises(SystemExit) as exit_info:
             _run_main(monkeypatch, path)
         assert exit_info.value.code == 2
         err = capsys.readouterr().err
-        assert "K-fold cross-validation is not available for task 'detection'" in err
-        assert "regression, segmentation" in err
+        assert "does not apply to anomaly detection (ADR-269)" in err
+        assert "kind: replicates" in err
+
+    def test_detection_calls_the_task_kfold_and_writes_the_group(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import visionforge.blocks.detection_cv as detection_cv
+        from visionforge.blocks._cv_common import CrossValidationReport, FoldResult
+        from visionforge.utils.detection_config import DetectionConfig
+
+        calls: list[tuple[str, dict[str, Any]]] = []
+
+        def fake_cv(config: DetectionConfig, **kwargs: Any) -> CrossValidationReport:
+            calls.append((type(config).__name__, kwargs))
+            folds = [
+                FoldResult(i, "success", 6, 3, {MAP: 0.3 + 0.1 * i})
+                for i in range(kwargs["n_folds"])
+            ]
+            return CrossValidationReport(
+                n_folds=kwargs["n_folds"],
+                metric=MAP,
+                folds=folds,
+                aggregate={MAP: {"mean": 0.4, "std": 0.1, "n": 3}},
+                select_on=kwargs["select_on"],
+            )
+
+        monkeypatch.setattr(detection_cv, "run_detection_cross_validation", fake_cv)
+        report = cli.run_strategy(
+            {"kind": "cv", "n_folds": 3, "fold_seed": 5}, _detection_config(tmp_path)
+        )
+
+        assert calls == [
+            (
+                "DetectionConfig",
+                {"n_folds": 3, "shuffle": True, "seed": 5, "select_on": "best"},
+            )
+        ]
+        assert report["metric"] == MAP
+        assert report["successful_folds"] == 3
+        assert (Path(report["report_dir"]) / "cv_summary.json").is_file()
+        group = _group_json(tmp_path / "models", "det_cv")
+        assert group["group"]["kind"] == "kfold"
+        assert group["config"]["task"] == "detection"
+
+    @pytest.mark.parametrize(
+        ("change", "options", "needle"),
+        [
+            ("data_yaml", {}, "data.data_yaml"),
+            ("", {"select_on": "last"}, "patience"),
+        ],
+    )
+    def test_detection_refuses_what_its_folds_cannot_run(
+        self,
+        change: str,
+        options: dict[str, Any],
+        needle: str,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+    ) -> None:
+        """A data_yaml config, or `last` under early stopping (ADR-242, ADR-270)."""
+        import visionforge.blocks.detection_cv as detection_cv
+
+        def never(*args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("a refused K-fold must not reach the folds")
+
+        monkeypatch.setattr(detection_cv, "run_detection_cross_validation", never)
+        monkeypatch.setenv("VISIONFORGE_LANG", "en")
+        config = _detection_config(tmp_path)
+        if change == "data_yaml":
+            data_yaml = tmp_path / "data.yaml"
+            data_yaml.write_text("train: images/train\n", encoding="utf-8")
+            config["data"]["data_yaml"] = str(data_yaml)
+        path = _write(
+            tmp_path,
+            {"strategy": {"kind": "cv", "n_folds": 2, **options}, "config": config},
+        )
+        with pytest.raises(SystemExit) as exit_info:
+            _run_main(monkeypatch, path)
+        assert exit_info.value.code == 2
+        assert needle in capsys.readouterr().err
 
     def test_regression_calls_the_task_kfold_and_writes_the_group(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -362,7 +464,11 @@ class TestCrossValidation:
                 R2: {"mean": 1.0, "std": 0.5, "n": 3}
             }
             return CrossValidationReport(
-                n_folds=kwargs["n_folds"], metric=R2, folds=folds, aggregate=aggregate
+                n_folds=kwargs["n_folds"],
+                metric=R2,
+                folds=folds,
+                aggregate=aggregate,
+                select_on=kwargs["select_on"],
             )
 
         monkeypatch.setattr(regression_cv, "run_regression_cross_validation", fake_cv)
@@ -370,10 +476,327 @@ class TestCrossValidation:
             {"kind": "cv", "n_folds": 3, "fold_seed": 11}, _task_config(tmp_path)
         )
 
-        assert calls == [{"n_folds": 3, "shuffle": True, "seed": 11}]
+        assert calls == [
+            {"n_folds": 3, "shuffle": True, "seed": 11, "select_on": "best"}
+        ]
         assert report["successful_folds"] == 3
+        assert report["select_on"] == "best"
         group = _group_json(tmp_path / "models", "reg_cv")
         assert group["group"]["kind"] == "kfold"
+
+    def test_select_on_last_reaches_the_runner_and_the_report(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import visionforge.blocks.regression_cv as regression_cv
+        from visionforge.blocks._cv_common import CrossValidationReport, FoldResult
+
+        calls: list[dict[str, Any]] = []
+
+        def fake_cv(config: RegressionConfig, **kwargs: Any) -> CrossValidationReport:
+            calls.append(kwargs)
+            folds = [
+                FoldResult(
+                    fold=i,
+                    status="success",
+                    train_size=8,
+                    val_size=4,
+                    metrics={R2: 0.5},
+                    select_on=kwargs["select_on"],
+                    selected_epoch=7,
+                )
+                for i in range(kwargs["n_folds"])
+            ]
+            return CrossValidationReport(
+                n_folds=kwargs["n_folds"],
+                metric=R2,
+                folds=folds,
+                aggregate={R2: {"mean": 0.5, "std": 0.0, "n": 2}},
+                select_on=kwargs["select_on"],
+            )
+
+        monkeypatch.setattr(regression_cv, "run_regression_cross_validation", fake_cv)
+        report = cli.run_strategy(
+            {"kind": "cv", "n_folds": 2, "select_on": "last"}, _task_config(tmp_path)
+        )
+
+        assert calls[0]["select_on"] == "last"
+        assert report["select_on"] == "last"
+        assert [f["selected_epoch"] for f in report["fold_results"]] == [7, 7]
+        assert {f["select_on"] for f in report["fold_results"]} == {"last"}
+
+    def test_an_unknown_select_on_is_refused(self, tmp_path: Path) -> None:
+        config = _task_config(tmp_path)
+        with pytest.raises(ValueError, match="select_on"):
+            cli.run_strategy(
+                {"kind": "cv", "n_folds": 2, "select_on": "middle"}, config
+            )
+
+
+ARCHITECTURES = ["resnet18", "resnet34", "resnet50"]
+
+
+class ArchRunner:
+    """Trains nothing; each architecture has its own r2 and rmse."""
+
+    config_type = RegressionConfig
+    SCORES = {"resnet18": 0.6, "resnet34": 0.8, "resnet50": 0.7}
+
+    def __init__(self) -> None:
+        self.calls: list[str] = []
+
+    def run(self, cfg: Any) -> RunResult:
+        name = str(cfg.model.name)
+        self.calls.append(name)
+        r2 = self.SCORES[name]
+        return RunResult(
+            metrics={R2: r2, "rmse": 1.0 - r2},
+            selection_metrics={R2: r2},
+            status="success",
+        )
+
+    def metrics(self, result: RunResult) -> dict[str, float]:
+        return dict(result.metrics)
+
+    def primary_metric(self) -> str:
+        return R2
+
+
+@pytest.fixture
+def arch_runner(monkeypatch: pytest.MonkeyPatch) -> ArchRunner:
+    runner = ArchRunner()
+    monkeypatch.setattr(cli, "runner_for", lambda task: runner)
+    return runner
+
+
+class TestModelComparison:
+    """The single-seed comparison of ADR-044, the GUI's `/api/<task>/compare`."""
+
+    def test_each_architecture_trains_once_and_the_ranking_is_written(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        arch_runner: ArchRunner,
+    ) -> None:
+        path = _write(
+            tmp_path,
+            {
+                "strategy": {"kind": "model_comparison", "model_names": ARCHITECTURES},
+                "config": _task_config(tmp_path),
+            },
+        )
+
+        _run_main(monkeypatch, path)
+
+        assert arch_runner.calls == ARCHITECTURES
+        group = _group_json(tmp_path / "models", "reg_sweep")
+        assert group["group"]["kind"] == "sweep"
+        assert group["group"]["mode"] == "models"
+        report_dir = Path(group["group"]["report_path"]).parent
+        assert (report_dir / "comparison_summary.json").is_file()
+        with (report_dir / "comparison_ranking.csv").open(encoding="utf-8") as f:
+            ranked = [row["model_arch"] for row in csv.DictReader(f)]
+        assert ranked == ["resnet34", "resnet50", "resnet18"]
+        tex = (report_dir / "comparison_table.tex").read_text(encoding="utf-8")
+        assert r"\label{tab:model_comparison}" in tex
+        assert "1 & resnet34 & 0.8000" in tex
+        summary = json.loads(
+            (report_dir / "comparison_summary.json").read_text(encoding="utf-8")
+        )
+        assert summary["planned_trials"] == len(ARCHITECTURES)
+
+    def test_the_report_is_the_one_the_gui_route_writes(
+        self, tmp_path: Path, arch_runner: ArchRunner
+    ) -> None:
+        import asyncio
+
+        import visionforge.gui.api.execution as execution_mod
+        import visionforge.gui.api.strategies as strategies_mod
+        from tests.gui.conftest import job_run, release_queue, start_job
+        from visionforge.core.cancellation import CancellationToken
+
+        config = _task_config(tmp_path)
+        cli_report = cli.run_strategy(
+            {"kind": "model_comparison", "model_names": ARCHITECTURES}, config
+        )
+        start_job(execution_mod, "gui", cancel_token=CancellationToken())
+        try:
+            asyncio.run(
+                strategies_mod._execute_comparison(
+                    ArchRunner(),
+                    config,
+                    ARCHITECTURES,
+                    R2,
+                    "gui",
+                    models_dir=tmp_path / "models",
+                )
+            )
+            gui_report = dict(job_run(execution_mod, "gui")["report"])
+        finally:
+            release_queue(execution_mod)
+
+        def without_path(report: dict[str, Any]) -> dict[str, Any]:
+            return {k: v for k, v in report.items() if k != "report_dir"}
+
+        assert json.loads(json.dumps(without_path(cli_report))) == json.loads(
+            json.dumps(without_path(gui_report))
+        )
+        assert cli_report["stopped"] is False
+        assert cli_report["metric_direction"] == "higher"
+
+    def test_the_table_follows_the_language_of_the_run_like_the_gui(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        arch_runner: ArchRunner,
+    ) -> None:
+        """The `.tex` is worded by ``VISIONFORGE_LANG`` on the CLI and by the page's language in the GUI (ADR-116).
+
+        With the same language bound, the two routes write the same file byte for
+        byte; across languages only the words change, never the numbers, the
+        columns or the order.
+        """
+        import asyncio
+
+        import visionforge.gui.api.execution as execution_mod
+        import visionforge.gui.api.strategies as strategies_mod
+        from tests.gui.conftest import job_run, release_queue, start_job
+        from visionforge.core.cancellation import CancellationToken
+        from visionforge.utils.messages import using_lang
+
+        def cli_tex(lang: str | None) -> str:
+            def run() -> str:
+                if lang is None:
+                    monkeypatch.delenv("VISIONFORGE_LANG", raising=False)
+                else:
+                    monkeypatch.setenv("VISIONFORGE_LANG", lang)
+                main_mod._bind_language_from_env()
+                report = cli.run_strategy(
+                    {"kind": "model_comparison", "model_names": ARCHITECTURES},
+                    _task_config(tmp_path),
+                )
+                return (Path(report["report_dir"]) / "comparison_table.tex").read_text(
+                    encoding="utf-8"
+                )
+
+            return contextvars.copy_context().run(run)
+
+        def gui_tex(lang: str) -> str:
+            start_job(execution_mod, "gui", cancel_token=CancellationToken())
+            try:
+                with using_lang(lang):  # type: ignore[arg-type]
+                    asyncio.run(
+                        strategies_mod._execute_comparison(
+                            ArchRunner(),
+                            _task_config(tmp_path),
+                            ARCHITECTURES,
+                            R2,
+                            "gui",
+                            models_dir=tmp_path / "models",
+                        )
+                    )
+                report = dict(job_run(execution_mod, "gui")["report"])
+            finally:
+                release_queue(execution_mod)
+            return (Path(report["report_dir"]) / "comparison_table.tex").read_text(
+                encoding="utf-8"
+            )
+
+        def body(tex: str) -> list[str]:
+            """The data rows: numbers and order, which no language touches."""
+            return [
+                line
+                for line in tex.splitlines()
+                if line.lstrip()[:2] in ("1 ", "2 ", "3 ")
+            ]
+
+        cli_pt, gui_pt = cli_tex("pt"), gui_tex("pt")
+        cli_en, gui_en = cli_tex("en"), gui_tex("en")
+        assert cli_pt == gui_pt
+        assert cli_en == gui_en
+        assert cli_pt != cli_en
+        assert body(cli_pt) == body(cli_en)
+        assert len(body(cli_pt)) == len(ARCHITECTURES)
+        # Nobody chose a language: an artifact is English (ADR-116).
+        assert cli_tex(None) == cli_en
+
+    def test_a_lower_is_better_metric_ranks_ascending(
+        self, tmp_path: Path, arch_runner: ArchRunner
+    ) -> None:
+        report = cli.run_strategy(
+            {
+                "kind": "model_comparison",
+                "model_names": ARCHITECTURES,
+                "metric": "rmse",
+            },
+            _task_config(tmp_path),
+        )
+        assert report["metric"] == "rmse"
+        assert report["metric_direction"] == "lower"
+        assert [t["model_arch"] for t in report["trials"]] == [
+            "resnet34",
+            "resnet50",
+            "resnet18",
+        ]
+
+    def test_a_single_architecture_exits_with_status_2_before_training(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        arch_runner: ArchRunner,
+    ) -> None:
+        path = _write(
+            tmp_path,
+            {
+                "strategy": {"kind": "model_comparison", "model_names": ["resnet18"]},
+                "config": _task_config(tmp_path),
+            },
+        )
+        with pytest.raises(SystemExit) as exit_info:
+            _run_main(monkeypatch, path)
+        assert exit_info.value.code == 2
+        assert arch_runner.calls == []
+
+    def test_an_invalid_base_config_fails_before_training(
+        self, tmp_path: Path, arch_runner: ArchRunner
+    ) -> None:
+        config = _task_config(tmp_path)
+        config["training"]["epochs"] = 0
+        with pytest.raises(ValueError, match="epochs"):
+            cli.run_strategy(
+                {"kind": "model_comparison", "model_names": ARCHITECTURES}, config
+            )
+        assert arch_runner.calls == []
+
+    def test_every_architecture_failing_exits_with_status_1(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        arch_runner: ArchRunner,
+    ) -> None:
+        def failing(cfg: Any) -> RunResult:
+            return RunResult(status="failed", error="boom")
+
+        monkeypatch.setattr(arch_runner, "run", failing)
+        path = _write(
+            tmp_path,
+            {
+                "strategy": {"kind": "model_comparison", "model_names": ARCHITECTURES},
+                "config": _task_config(tmp_path),
+            },
+        )
+        with pytest.raises(SystemExit) as exit_info:
+            _run_main(monkeypatch, path)
+        assert exit_info.value.code == 1
+
+    def test_classification_points_to_the_model_comparison_block(
+        self, tmp_path: Path
+    ) -> None:
+        strategy = {"kind": "model_comparison", "model_names": ARCHITECTURES[:2]}
+        with using_lang("en"), pytest.raises(ValueError) as exc_info:
+            cli.run_strategy(strategy, {"name": "c", "task": "binary"})
+        assert str(exc_info.value) == message(
+            "en", "cli.model_comparison_classification"
+        )
 
 
 class TestEnvelope:
@@ -431,7 +854,7 @@ class TestEnvelope:
             cli.read_envelope(path)
         text = str(exc_info.value)
         assert "'bagging'" in text
-        assert "replicates, replicated_comparison, sweep, cv" in text
+        assert "replicates, replicated_comparison, sweep, cv, model_comparison" in text
 
     def test_an_invalid_option_exits_with_status_2(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

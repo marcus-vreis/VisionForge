@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -32,7 +32,7 @@ class TinyModel(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         x = self.layer1(x.flatten(1))
         x = self.layer2(x)
-        return self.fc(x)
+        return cast(torch.Tensor, self.fc(x))
 
 
 # ── fixtures ──────────────────────────────────────────────────────────────────
@@ -315,7 +315,7 @@ class TestFrozenBatchNormStillRecalibrates:
             param.requires_grad = False
         for param in model.fc.parameters():
             param.requires_grad = True
-        return model
+        return cast(nn.Module, model)
 
     @staticmethod
     def _train_a_few_batches(model: nn.Module) -> None:
@@ -664,7 +664,8 @@ class TestReport:
 
             block.run()
 
-        return block.report()
+        report: dict[str, Any] = block.report()
+        return report
 
     def test_report_has_mode(self, fe_config: ExperimentConfig) -> None:
         """report() must include the transfer learning mode."""

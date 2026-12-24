@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
 from make_paper_assets import (
     PAPER,
     SUMMARY,
@@ -158,3 +159,79 @@ class TestExploratoryMacros:
         text = (PAPER / "numbers.tex").read_text(encoding="utf-8")
         assert "\\newcommand{\\ExploratoryP}{0.0072}" in text
         assert "\\newcommand{\\NExploratoryHolm}{1}" in text
+
+
+class TestExtension:
+    """The benchmarks of Deviation 2 get files of their own."""
+
+    def _summary(self) -> dict[str, Any]:
+        summary: dict[str, Any] = json.loads(SUMMARY.read_text(encoding="utf-8"))
+        return summary
+
+    def test_the_registered_grids_hours_do_not_count_the_added_runs(self) -> None:
+        from make_paper_assets import EXTENSION, REGISTERED
+
+        both = study_wall_hours((*REGISTERED, *EXTENSION))
+        assert study_wall_hours() == study_wall_hours(REGISTERED)
+        assert both == pytest.approx(study_wall_hours() + study_wall_hours(EXTENSION))
+        assert study_wall_hours(EXTENSION) > 0
+
+    def test_counts_are_of_the_added_cells_and_of_all_cells(self) -> None:
+        from make_paper_assets import extension_macros
+
+        added = [
+            _cell("pets", "resnet18", noise=0.2, k1=0.0, k5=0.0, stable_k=1),
+            {
+                **_cell("pets", "swin_t", noise=2.0, k1=0.3, k5=0.2),
+                "ablation": "res160",
+                "significant_holm": True,
+            },
+        ]
+        extension = {
+            "cells": added,
+            "criteria": {"H1": {"verdict": "supported"}, "H2": {"verdict": "neither"}},
+            "with_registered": {
+                "H1": {"verdict": "supported"},
+                "H2": {"verdict": "supported"},
+            },
+        }
+
+        text = extension_macros(extension, CELLS, 12.34)
+
+        for line in (
+            "\\newcommand{\\NExtCells}{2}",
+            "\\newcommand{\\NExtNoiseHalf}{1}",
+            "\\newcommand{\\NExtKOneAbove}{1}",
+            "\\newcommand{\\NExtHolm}{1}",
+            "\\newcommand{\\NExtResCells}{1}",
+            "\\newcommand{\\NExtResHolm}{1}",
+            "\\newcommand{\\NExtNoAugHolm}{0}",
+            "\\newcommand{\\ExtWallHours}{12.3}",
+            "\\newcommand{\\ExtHTwo}{neither}",
+            f"\\newcommand{{\\NAllCells}}{{{len(CELLS) + 2}}}",
+        ):
+            assert line in text, line
+
+    def test_the_committed_extension_files_regenerate(self) -> None:
+        from make_paper_assets import EXTENSION, extension_macros
+
+        summary = self._summary()
+        extension = summary["extension"]
+        numbers = extension_macros(
+            extension, summary["cells"], study_wall_hours(EXTENSION)
+        )
+        assert numbers == (PAPER / "numbers_extension.tex").read_text(encoding="utf-8")
+        table = table_rows(extension["cells"])
+        assert table == (PAPER / "table_extension.tex").read_text(encoding="utf-8")
+
+    def test_every_macro_the_text_uses_is_generated(self) -> None:
+        import re
+
+        text = (PAPER / "main.tex").read_text(encoding="utf-8")
+        generated = (PAPER / "numbers.tex").read_text(encoding="utf-8") + (
+            PAPER / "numbers_extension.tex"
+        ).read_text(encoding="utf-8")
+        used = set(re.findall(r"\\((?:N?Ext|N?All)[A-Za-z]+)\{\}", text))
+        assert used
+        missing = {n for n in used if f"\\newcommand{{\\{n}}}" not in generated}
+        assert missing == set()

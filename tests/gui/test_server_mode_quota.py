@@ -34,7 +34,7 @@ MIB = 1024 * 1024
 def test_the_option_needs_server_mode_and_a_size_above_zero() -> None:
     with pytest.raises(ServerModeError, match="--quota-gb"):
         ServerMode.from_options(enabled=False, quota_gb=5)
-    for bad in (0, -1):
+    for bad in (0, -1, float("nan")):
         with pytest.raises(ServerModeError, match="above zero"):
             ServerMode.from_options(enabled=True, trusted_proxies=[PROXY], quota_gb=bad)
     mode = ServerMode.from_options(enabled=True, trusted_proxies=[PROXY], quota_gb=2.5)
@@ -51,6 +51,7 @@ def test_which_routes_write_new_data() -> None:
         "POST /api/detection/run",
         "POST /api/segmentation/sweep",
         "POST /api/regression/cv",
+        "POST /api/detection/cv",
         "POST /api/anomaly/compare",
         "POST /api/classification/replicates",
         "POST /api/detection/replicated-comparison",
@@ -68,11 +69,12 @@ def test_which_routes_write_new_data() -> None:
         "POST /api/runs/{run_id}/gradcam",
         "POST /api/runs/{run_id}/batch_predict",
         "POST /api/runs/{run_id}/export_onnx",
+        "POST /api/runs/{run_id}/label_suspects",
     ):
         assert key in growing
     # A new route that answers on a server changes this number: decide whether
     # it writes new data before changing it.
-    assert len(growing) == 37
+    assert len(growing) == 39
     # Reading, planning, cancelling, sending elsewhere and deleting never count.
     for key in (
         "GET /api/runs",
@@ -156,7 +158,10 @@ def unlimited(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestC
 
 
 def _profile(tmp_path: Path, headers: dict[str, str]) -> Path:
-    return tmp_path / "profiles" / user_slug(headers["X-Forwarded-User"])
+    # Typed here: the pre-commit mypy, without the app's dependencies, reads
+    # user_slug as Any and refuses to return it as a Path.
+    slug: str = user_slug(headers["X-Forwarded-User"])
+    return tmp_path / "profiles" / slug
 
 
 def _heavy_run(client: TestClient, tmp_path: Path, headers: dict[str, str]) -> Path:

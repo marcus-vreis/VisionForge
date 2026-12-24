@@ -8,6 +8,7 @@ import {
 import { pt, type Dict } from "../i18n/pt";
 import type { TaskDescriptor } from "../lib/custom-tasks";
 import type { AnomalyAnalysisJob, AnomalyRequest, SavedAnomalyAnalysis } from "../lib/anomaly-analysis";
+import type { DatasetUpload, UploadedDataset } from "../lib/dataset-upload";
 import type { LabelSuspectsReport, SuspectSplit } from "../lib/label-suspects";
 import type { MaskAnalysisJob, MaskRequest, SavedMaskAnalysis } from "../lib/mask-analysis";
 import type {
@@ -59,6 +60,7 @@ import {
 import { LOCAL_SESSION, parseSession, type Session } from "../lib/session";
 import type { JsonSchema } from "../types/schema";
 import type {
+  DatasetCleanup,
   DatasetInfo,
   MetricCI,
   QueueSnapshot,
@@ -438,6 +440,35 @@ export async function runReplicatedComparison(
  *  file appears on reload without restarting the server. */
 export async function fetchTasks(): Promise<{ tasks: TaskDescriptor[] }> {
   return request<{ tasks: TaskDescriptor[] }>("/tasks");
+}
+
+/** The task files a person keeps on a shared server and the tasks they register
+ *  (ADR-255). `sources` are file names without `.py`. */
+export interface CustomSources {
+  sources: string[];
+  /** Each task carries the file that registers it, as `<name>.py`, and
+   *  whether its tab is hidden (absent from an older server: not hidden). */
+  tasks: (TaskDescriptor & { source: string; hidden?: boolean })[];
+}
+
+export async function fetchCustomSources(): Promise<CustomSources> {
+  return request<CustomSources>("/custom-sources");
+}
+
+/** Keep `source` as the file `name`. The server imports it in an isolated
+ *  process first: 422 carries that import's own error as `detail`. */
+export async function putCustomSource(name: string, source: string): Promise<CustomSources> {
+  return request<CustomSources>(`/custom-sources/${encodeURIComponent(name)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source }),
+  });
+}
+
+export async function deleteCustomSource(name: string): Promise<CustomSources> {
+  return request<CustomSources>(`/custom-sources/${encodeURIComponent(name)}`, {
+    method: "DELETE",
+  });
 }
 
 /** A custom task's Config schema — drives the generic form. */
@@ -1347,6 +1378,11 @@ export async function fetchCodeTour(task: string, settings: CodeSettings): Promi
   return request<CodeSection[]>(`/code-tour/${encodeURIComponent(task)}${suffix}`);
 }
 
+/** The functions of a researcher's own task, read from its file (`GET /api/custom/{key}/code-tour`). */
+export async function fetchCustomCodeTour(key: string): Promise<CodeSection[]> {
+  return request<CodeSection[]>(`/custom/${encodeURIComponent(key)}/code-tour`);
+}
+
 /** The tasks whose training code "Como funciona" can show. */
 export async function fetchCodeTourTasks(): Promise<CodeTourTask[]> {
   return request<CodeTourTask[]>("/code-tour");
@@ -1401,6 +1437,8 @@ export interface RunDetail {
   /** On the group itself: its seeds, aggregates and, for a replicated
    *  comparison, the variants and paired tests, as the report recorded them. */
   group?: RunGroup | null;
+  /** The datasets the server deleted once the run ended (ADR-249). */
+  dataset_cleanup?: DatasetCleanup[];
   /** The task family: a built-in name, or `custom:<key>` for a researcher's own
    *  task. Absent from a server older than the comparison by task. */
   task?: string;
@@ -1455,6 +1493,8 @@ export interface OwnDataset {
   name: string;
   path: string;
   size_bytes: number;
+  /** Deleted once the next run that uses it ends (ADR-249). */
+  delete_after_run?: boolean;
 }
 
 /** The datasets of the signed-in person's own folder; empty on a local install. */
@@ -1463,9 +1503,74 @@ export async function fetchOwnDatasets(): Promise<OwnDataset[]> {
   return body.datasets;
 }
 
+/** A checkpoint file the signed-in person may name as `model.weights_path` (ADR-258). */
+export interface OwnCheckpoint {
+  path: string;
+  /** Relative to the person's folder. */
+  label: string;
+  source: "run" | "dataset";
+  size_bytes: number;
+  /** Seconds since the epoch. */
+  modified_at: number;
+}
+
+/** The checkpoints the person may name for `task`, newest first; empty on a
+ *  local install. `truncated` is true when the server cut the list. */
+export async function fetchOwnCheckpoints(
+  task: string,
+): Promise<{ checkpoints: OwnCheckpoint[]; truncated: boolean }> {
+  return request(`/checkpoints/own?task=${encodeURIComponent(task)}`);
+}
+
 /** Delete one of them for good. 409 while a training of theirs runs or waits. */
 export async function deleteOwnDataset(name: string): Promise<{ name: string; status: string }> {
   return request(`/datasets/own/${encodeURIComponent(name)}`, { method: "DELETE" });
+}
+
+/** Open the upload of a .zip that becomes `name` in the person's folder
+ *  (ADR-246). The same name, file and size answer the upload already open. */
+export async function startDatasetUpload(body: {
+  name: string;
+  filename: string;
+  size: number;
+  /** Delete the dataset once the next run that uses it ends (ADR-249). */
+  delete_after_run?: boolean;
+}): Promise<DatasetUpload> {
+  return request<DatasetUpload>("/uploads", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** Which parts of an upload arrived, to resume it. */
+export async function fetchDatasetUpload(id: string): Promise<DatasetUpload> {
+  return request<DatasetUpload>(`/uploads/${encodeURIComponent(id)}`);
+}
+
+/** Send one part; sending it again rewrites the same bytes. */
+export async function sendDatasetUploadPart(
+  id: string,
+  part: number,
+  data: Blob,
+): Promise<{ part: number; size: number }> {
+  return request(`/uploads/${encodeURIComponent(id)}/parts/${part}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/octet-stream" },
+    body: data,
+  });
+}
+
+/** Unpack a finished upload into the person's folder. */
+export async function completeDatasetUpload(id: string): Promise<UploadedDataset> {
+  return request<UploadedDataset>(`/uploads/${encodeURIComponent(id)}/complete`, {
+    method: "POST",
+  });
+}
+
+/** Drop an upload and its parts. */
+export async function cancelDatasetUpload(id: string): Promise<{ id: string; status: string }> {
+  return request(`/uploads/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export async function deleteRun(runId: string): Promise<{ run_id: string; status: string }> {
@@ -1703,6 +1808,13 @@ export async function hideCustomTask(
   key: string,
 ): Promise<CustomTaskActionResponse> {
   return request<CustomTaskActionResponse>(`/custom/${key}/hide`, {
+    method: "POST",
+  });
+}
+
+/** Bring a hidden custom task's tab back. */
+export async function unhideCustomTask(key: string): Promise<CustomTaskActionResponse> {
+  return request<CustomTaskActionResponse>(`/custom/${encodeURIComponent(key)}/unhide`, {
     method: "POST",
   });
 }
@@ -2292,6 +2404,12 @@ export async function saveGitHubToken(token: string): Promise<HubTokenStatus> {
 /** Forget this profile's GitHub token. */
 export async function deleteGitHubToken(): Promise<HubTokenStatus> {
   return request<HubTokenStatus>("/github/token", { method: "DELETE" });
+}
+
+/** Open a "Conectar com GitHub" request for this profile: the GitHub page
+ *  where the person authorizes the operator's OAuth App (ADR-250). */
+export async function startGitHubOAuth(): Promise<{ url: string }> {
+  return request<{ url: string }>("/github/oauth/start", { method: "POST" });
 }
 
 /** The folder, files and README a commit would hold, built offline (ADR-175). */

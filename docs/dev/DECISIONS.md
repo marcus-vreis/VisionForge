@@ -166,6 +166,10 @@ An accepted ADR is not rewritten. To change a decision, add a new ADR and move t
 
 **Update (2026-06-04, integ):** the `environment` block is now written by **all** trainers — classification plus detection/regression/segmentation/anomaly — so every run, regardless of task, records its library versions (reproducibility parity). Done on `integ/all-features` once `capture_environment` and the task trainers coexist; covered by an `assert "torch" in run_json["environment"]` in each task trainer's run.json test.
 
+**Update (2026-12-04, ADR-266):** an optional top-level `user_code` block records, for a run that used a file of the researcher's (`user_tasks/` task, `user_models/` custom model), its kind, name, shown path and a SHA-256 of the file's text with CRLF read as LF. Absent when the run used no such file and in every record written before; readers treat a missing block as "not recorded". `schema_version` does not change: it versions the config (ADR-039), and this is an additive field of the record like `environment`.
+
+**Update (2026-12-05, ADR-275):** the record has a version of its own, the top-level integer `record_version` (1 today; a record without it is 1), written first by every writer and checked by every reader that opens the file; a newer version is refused, not read. The fields the contract tests hold are the stability guarantee (`docs/STABILITY.md`).
+
 **Date:** 2026-03  
 **Status:** Accepted
 
@@ -555,6 +559,10 @@ or loading a checkpoint and predicting, are task-independent). Recorded as
 slice order and open questions live in `CROSS_TASK_PARITY_PLAN.md` and each
 behavior-changing slice gets its own follow-up ADR.
 
+**Amended 2026-12-04 (ADR-269):** anomaly K-fold is no longer deferred: it is out, because a fold of the normal-only training images has nothing to score AUROC or F1 on.
+
+**Amended 2026-12-04 (ADR-270):** detection K-fold is no longer deferred: each fold trains on a YOLO tree of its own, so both backends run it as a single run.
+
 ---
 
 ## ADR-042 — Distribution: Docker image + `visionforge doctor`, not orchestration
@@ -651,6 +659,8 @@ the rule ADR-061 introduced for the replicated comparison
 `metric_direction`. A unit without the metric ranks last instead of as 0.
 Backend-first per the Phase-5 norm; the GUI surface and the generic sweep/
 batch-predict are the next ADR-041 slices.
+
+**Addendum (2026-11-25): the classification block compares architectures only, and never crowns a NaN.** `ModelComparisonBlock` swaps only `model.name` per trial, but `ModelFactory` lets `model.timm_model` and `model.custom_model` win over it, `model.weights_path` loads one checkpoint into every architecture (and turns ImageNet weights off), and `classification.mode` other than `train` trains nothing: each would publish the same model under N architecture names in `ranking.csv`. The `ExperimentConfig` validator now refuses them when `block` is `model_comparison` (`config.model_comparison_fixed_model`, PT and EN, naming the field). Refused rather than cleared per trial, because clearing would run a config other than the one written and hide that the field was ignored. The same fields stay valid in every other block. The ranking maps a non-finite metric to "missing" before `rank_by_metric`, since a NaN compares False both ways and `sorted` could leave it first; the History group's `best_index` is the first trial with a finite metric, or none (this also stops crowning a trial whose metric is missing when all are).
 
 ## ADR-045 — Generic hyperparameter sweep over the TaskRunner handle
 
@@ -827,6 +837,8 @@ keeps the val fold un-augmented. Passing `n_folds/shuffle/seed` as call argument
 (not a new config field) matches the comparison/sweep precedent and needs no config
 migration. The `drop_last` guard is standard BatchNorm hygiene that CV makes
 necessary because folds shrink the training set.
+
+**Addendum (2026-11-25): the classification K-fold shares the rule.** `CrossValidationBlock._FoldDataModule.train_loader` had no `drop_last`, so at `image_size: 32` a stride-32 backbone with BatchNorm (resnet18) failed on every fold whose train size is 1 modulo the batch size, and the K-fold averaged only the surviving folds. The rule moved to `_cv_common.fold_drop_last(n_train, batch_size)` (`n_train > batch_size`) and both K-folds call it. As in the task K-fold, the trailing partial batch is dropped whatever its size; the loader shuffles each epoch, so a different remainder is left out each time. Classification K-fold numbers of folds with a remainder change slightly.
 
 ## ADR-051 — timm as an optional model source
 
@@ -1019,6 +1031,8 @@ learning is locked while it is picked, as with the multi-run blocks. The card is
 the shared `ReplicatesCard`, headline metric `accuracy`. Colab (ADR-163) trains
 one `config.block`, so its train button is off, with the reason shown, while
 Replicates is picked.
+
+**Amended 2026-11-25: repeated seeds are refused in the core.** The GUI and the CLI already refused `[42, 42, 7]`, but `run_replicates` and `run_replicated_comparison` did not: the aggregate counted one sample twice (n=3, a narrower interval by pseudo-replication) while `VariantResult.per_seed` kept one value per seed, so the same variant showed mean 0.84 in its aggregate and 0.86 in its paired test. Both now raise `ValueError` (`replicates.seeds_unique`, `compare.seeds_unique`, pt/en) before any training.
 
 ## ADR-057 — CUDA/cuDNN/GPU recorded in run.json environment
 
@@ -1274,6 +1288,11 @@ reason, because provenance must not be what fails a training run.
 **Phase D is complete.**
 
 **Amended 2026-10-16: the t interval is clipped to the metric's domain.** The n=2 example above (`[-0.70, 3.76]` for a strictly non-negative MAE) was documented but still shipped: with 3 seeds a mean-squared error showed a negative low end and an accuracy a high end above 1. `aggregate_replicates` now clips `ci95_low`/`ci95_high` to `metric_domain(name)` (errors and losses >= 0; accuracy, precision, recall, F1, IoU, Dice, AUC and mAP within [0, 1]; R2 <= 1; any other name unbounded) and reports `ci95_clipped`. Clipping was chosen over swapping in the bootstrap because `ci95` keeps one meaning (the t interval) and the bootstrap stays beside it unchanged; the domain is matched on the metric's name, so a custom metric with an unknown name is never cut on a guess.
+
+**Amended 2026-11-25: the name's domain yields to the values, and a non-finite value is not a measurement.**
+
+- *Domain.* The name is a guess. A custom task reporting accuracy in percent (84, 85, 86) had its interval cut to `[82.52, 1.0]`, inverted and excluding its own mean; a negative `delta_f1` was cut the same way. When any observed value lies outside `metric_domain(name)`, nothing is clipped (`_observed_domain`). With every value inside, the mean is inside too, so a clipped interval still holds it and is never inverted. `reproduce.py` still clips its prediction interval on the name alone (backlog).
+- *NaN and inf.* A test split with a NaN target gives a finished run with `rmse = nan`. That crashed `aggregate_replicates` (`statistics.stdev`) after every seed had trained, and in the helpers a NaN led the ranking (`sorted` leaves it where it is) and stopped the Holm step-down. **Decision: the seed leaves that metric, it does not fail the job.** `aggregate_replicates` leaves it out like a null and counts it in `n_non_finite` (a metric with no finite value keeps an entry with `n = 0` and null statistics); `VariantResult.per_seed` leaves it out of the variant's tests and of the ranking, the report names it in `non_finite_seeds` (`{variant: [seeds]}`, empty when clean) and the log warns; `paired_comparison` treats a non-finite value as a missing seed on that side; `holm_correct` orders a NaN p last, never flags it and keeps it in the family size; `_effect_label` returns `undefined` for a NaN `d_z`. Failing the whole comparison was rejected because one bad secondary metric would discard every other measured number, which is the same outcome the crash had; dropping the seed silently was rejected because a diverged seed is evidence about the variant, so the count stays in the artifact. A seed lost this way is like a failed one (ADR-182 already fails a run whose validation goes non-finite): the comparison is paired on the seeds that remain.
 
 ---
 
@@ -1982,6 +2001,8 @@ calibrated rather than merely self-consistent. Rendering was confirmed in the
 browser against that run (five intervals under the right labels, no console
 errors).
 
+**Addendum (2026-11-25): binary keeps class 1 as the positive class without probabilities.** With `y_proba_full` absent, `n_classes` came from the largest label, so a binary split with only class 0 gave `n_classes = 1` and precision/recall/F1 scored class 0 (`1.0 [1.0, 1.0]`) where the Evaluator (sklearn `average="binary"`) reports `0.0`. `bootstrap_classification_cis` now takes at least 2 classes for `task="binary"`, as `bootstrap_anomaly_cis` already did.
+
 ---
 
 ## ADR-075 — Submissions queue instead of being refused
@@ -2151,6 +2172,8 @@ score) beside `test_*`, while the History card's `miou` was the *test* score, so
 meant two splits. New runs write `val_miou`, `val_dice` and `val_pixel_acc`; the card
 projection and the comparison table read `val_<name>` first and fall back to the bare
 name, so a run written earlier lists as before. The bare names are no longer written.
+
+**Addendum (2026-11-25): a non-finite target is refused at reading, and R² is never invented.** `float()` accepts `nan` and `inf`, so one such cell in a regression CSV reached the metrics. The constant-target guard (`ss_tot > 1e-12`, else 0.0) read a NaN `ss_tot` as "no variance": the test R² came out `0.0` and its interval `[0.0, 1.0]` while MSE was NaN. Both `_regression_metrics` and `_MetricAccumulator` now return NaN R² when `ss_tot` is not finite (parity kept, and NaN predictions already gave NaN), and `RegressionCsvDataset` refuses a non-finite target naming the file, line and column (`regdata.non_finite_target`, PT and EN). Refusing inside `bootstrap_regression_cis` was rejected: it runs after training, so it would fail a finished run instead of reporting the NaN that the accumulator reports.
 
 ## ADR-077 — The post-training surface stops being classification-shaped
 
@@ -7652,6 +7675,8 @@ differently now. Each fix has a test that failed before it
 `TestFoldStatisticsOnMixedSizes`, `test_the_full_rate_group_is_exactly_the_final_linear`,
 `TestFloorWithTiedPairs`).
 
+**Amended 2026-11-25: the power note says the same thing as the floor.** `_power_note` quoted `n_pairs` (ties included) and always asked for "6+ for alpha=0.05": eight seeds with four ties read "with 8 paired seeds ... increase to 6+", and seven untied seeds at alpha=0.01 were told 6 suffice. `PairedComparison` now records `n_tested` (the pairs the test used); the note, through `tr("replicated.power_note")` in pt/en, quotes it, the tied count and the minimum `ceil(1 - log2(alpha))` untied pairs for the configured alpha (6 at 0.05, 8 at 0.01).
+
 ---
 
 ## ADR-178 — The GUI answers only to its own names (Host and Origin guard)
@@ -7975,7 +8000,7 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 ## ADR-186 — The pytest hook runs on `git push`, not on every commit
 
 **Date:** 2026-11-11
-**Status:** Accepted
+**Status:** Amended by ADR-272
 **Relates to:** ADR-060 (the `slow` marker and the fast suite kept "seconds-fast" for the pre-commit hook)
 
 **Context:** The local `pytest` hook in `.pre-commit-config.yaml` has `always_run: true` and no `stages`, so every `git commit`, including a docs-only one, ran the whole fast suite: 329 s in the 2026-11-09 audit, 5 to 8 minutes in practice. ADR-060 assumed that suite stayed seconds-fast. The cost pushes contributors to `--no-verify`, which skips ruff, codespell and mypy as well. CI already skips the hook (`SKIP: pytest`) and runs the suite in its own job.
@@ -8004,6 +8029,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 - *BCa or bootstrap-t for every test.* Better coverage than the percentile bootstrap, but still not the dual of the test: the disagreement shrinks without disappearing, and it remains stochastic.
 - *Keep the bootstrap with an under-coverage warning below 20 pairs.* Leaves the contradiction on screen for every realistic seed count.
+
+**Amended 2026-11-25: the interval follows the comparison's alpha.** "At 95% (the comparison's alpha = 0.05)" was implemented as a fixed 95%, so with `alpha=0.01` a paired t of `[2, 3, 4]` vs zeros gave p = 0.035 (not significant) beside `[0.52, 5.48]`, which excludes zero. `paired_comparison` (and so `comparison_matrix` and the replicated comparison) now builds the interval at `1 - alpha` (`[-2.73, 8.73]` there) and `ci_confidence` records that coverage (at least `1 - alpha` for Hodges-Lehmann). `underpowered` already compared the floor with the same alpha; with six pairs at alpha = 0.01 both the test and the 99% Hodges-Lehmann interval are out of reach, so the ends are `null`.
 ## ADR-188 — A public bundle leaves out `weights/*.pt` and rewrites `config.*`
 
 **Date:** 2026-11-11
@@ -8380,6 +8407,18 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Amended 2026-11-18: four gaps found in review.** A metric the reproduction reports as NaN or infinite, where the group has a `pi95`, counts as outside (exit 1); before, it left the verdict at `no_interval` and exit 0. A replicate group whose reproduction has no test split exits 2: the group's aggregates are test scores and cannot judge validation ones. The recorded value and the delta are reported only for the seed's own finished run: a single run re-trained with `--seed` other than its recorded seed, or a replicate that stopped or failed, gets `recorded: null`. A `--output` that is a file, or a config whose `training` or `output` is not a mapping, exits 2 instead of a traceback.
 
+**Amended 2026-12-02 (ADR-259):** a researcher-defined task is no longer refused: its single run and its replicate group are reproduced with the task's code from the local `user_tasks/`.
+
+**Amended 2026-12-02 (ADR-260):** a `replicated_comparison` bundle is no longer refused: every variant is re-trained on one seed they all finished, and the verdict is the prediction interval of one paired difference (Bonferroni over the pairs). K-fold and sweep bundles still exit 2.
+
+**Amended 2026-12-04 (ADR-266):** the report gains `user_code`, the hash of the researcher's own code compared with the record's. It is information only: the verdict and the exit code do not depend on it.
+
+**Amended 2026-12-04 (ADR-267):** a sweep bundle is no longer refused: its winner is re-trained on its seed and the delta of the ranked metrics is reported without a verdict (`no_interval`, exit 0). K-fold bundles still exit 2.
+
+**Amended 2026-12-04 (ADR-268):** a regression, segmentation or detection K-fold bundle is no longer refused: the whole K-fold runs again on its recorded folds (`select_on`, `shuffle` and `fold_seed`, now in the group) and its mean is judged by a Nadeau–Bengio corrected prediction interval marked provisional. A K-fold bundle written before ADR-268 exits 2; a classification K-fold still does.
+
+**Amended 2026-12-04 (ADR-271):** a classification K-fold (block `cross_validation`) is no longer refused: it is re-run and judged by ADR-268's rule. The other classification blocks (`grid_search`, `random_search`, `model_comparison`) still exit 2.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18
@@ -8407,7 +8446,7 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 ## ADR-212 — A multi-user server mode in this repository: threat model, route inventory and phases (proposal)
 
 **Date:** 2026-11-18
-**Status:** Proposed. Nothing here is built; this ADR fixes what has to be true before the first line of server code, and each phase gets its own ADR when it lands.
+**Status:** Amended by ADR-274 (phase 0 and most of phase 1 are built, in the ADRs that extend this one; the audience and the 1.0.0 scope are fixed there)
 **Extends:** ADR-075 (one run queue per server), ADR-114 (profiles are output folders, not access control), ADR-179 (security headers)
 
 **Context:** VisionForge is a local tool: the browser and the Python process are on the same machine and belong to the same person. ADR-114 let a lab share one `visionforge gui --host` and said in its title what it was not: access control. Issue 352 asks for the other thing: one server for many people, each signing in, each seeing only their own runs and datasets, a queue that says how many jobs are ahead and not whose, datasets that arrive by upload and are deleted after use, and sign-in with GitHub and other accounts to publish weights and runs.
@@ -8497,6 +8536,10 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *Open every `owner` route now, since each already resolves a profile.* The training routes take dataset paths in their body, and a route that resolves a profile can still read outside it. Reading first is the point.
 - *The readable slug alone as the folder.* Two accounts that fold to the same slug would share runs and tokens.
 
+**Addendum (2026-11-24): `POST /api/model/defaults` is `confined`.** It was `open` because it suggests settings for an architecture, but its optional `base_dir` is walked and up to 200 images of it are opened for the suggested size: on a server that read any folder the server account could. `ModelDefaultsRequest.base_dir` is now `DatasetDir | None` and the route is listed in `READY`; without `base_dir` it answers as before. The walk runs in a worker thread (`asyncio.to_thread`), and an `OSError` from it leaves the size unsuggested instead of answering 500.
+
+**Addendum (2026-11-25): the proxy is the peer, never a forwarded address.** uvicorn's default `proxy_headers=True` trusts `X-Forwarded-For` from 127.0.0.1 and puts that address in the request's `client`. The gate reads `client` to recognise the login proxy, so two things went wrong: a proxy on the same machine (`--trusted-proxy 127.0.0.1`, the example in `docs/gui/servidor.md`) sends the browser's address and every request was refused with 403; and any local process could send `X-Forwarded-For: <proxy address>` and be taken for a remote proxy, naming any account. In server mode `start_server` now passes `proxy_headers=False`; a local install keeps uvicorn's default. Tests: `tests/gui/test_server_mode_proxy_headers.py` builds the app exactly as uvicorn serves it.
+
 ## ADR-214 — In server mode a request reads datasets only from the person's own folder and the folders the operator shares
 
 **Date:** 2026-11-18
@@ -8528,6 +8571,8 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *Check the path in each handler.* Nine handlers today and 45 in the end, each a place to forget; the type is checked by a test.
 - *Inspect the JSON body in the gate.* The gate would have to know which strings are paths, and it would check a path the handler then reads again in another spelling.
 - *A fixed list of dataset names instead of paths.* Cleaner for a server, and it would fork the request models and the forms from the local tool, which names folders.
+
+**Addendum (2026-11-24): outside the scope, one answer whether the path exists or not.** `/api/dataset/file` and `/api/explorer/thumb` resolved the path strictly (404 when missing), and `/api/dataset/file` checked the extension (400) before asking the scope (403), so the status told whether a file of another profile existed. Both now resolve without `strict`, ask the scope first, and only then check the extension and that the file or folder exists. `DatasetAuditRequest.splits` became `dict[str, DatasetPart]`: with `layout: yolo` a climbing split was looked up on the disk and the error named the folder found or not found.
 
 ## ADR-215 — In server mode a run, its progress and the queue belong to who started it, and a config names only what its owner may reach
 
@@ -8657,6 +8702,9 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *Open the two classification blocks instead.* They name a checkpoint and an output file as config paths; confining them would repeat what the run routes already guarantee by taking a run id.
 - *Put the evaluation actions in the queue.* It would settle the shared-GPU limit, and it changes how the page waits for their result (a request today, a job then); it belongs with a decision about fairness, not with opening the routes.
 
+**Update (2026-11-24):** a regression test reads images named by the rows of the chosen CSV, not only the CSV itself. On a server each row's image must resolve inside the scope before the checkpoint is loaded (`_confine_manifest_images`); a row with an absolute path or `..` that leaves it answers 400 naming the line, never the path, so the answer does not tell whether that file exists.
+**Addendum (2026-11-24): an anomaly test calibrates inside the scope.** Testing an anomaly run on a folder sets `base_dir` to that folder's parent and keeps the run's `train_dir/normal_dir`, the split the threshold is calibrated on. Choosing a shared folder itself put that parent, and the split, one level above it. `_evaluate_anomaly_checkpoint` now refuses (400, `testrun.anomaly_train_outside`) a training split the scope does not hold, before checking whether it exists, so the answer says nothing about the disk outside.
+
 ## ADR-219 — In server mode a person writes a dataset into their own folder only, with their own key
 
 **Date:** 2026-11-19
@@ -8687,6 +8735,8 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *Per-person saved keys.* The right end state for convenience, and it needs the credential store moved under the profile (it is one file per machine today); typing the key per download is safe now.
 - *Set and unset `KAGGLE_API_TOKEN` around a Kaggle download.* The client authenticates at import, once per process, and two downloads at once would race on the variable; a lock would serialize every Kaggle download and still leave the first key authenticated.
 
+**Addendum (2026-11-24): split and class names stay inside the target.** `DatasetDownloadRequest.splits` was `list[str]`, so a split with `..` or an absolute path wrote outside `out_dir`, into another person's folder among others. It is now `list[DatasetPart]` (422 before anything is fetched), and `dataset_download._child` refuses, in any mode, a split or class folder that does not resolve strictly below its parent (message `download.name_outside`): a Hugging Face dataset names its own splits and labels, and a `..` or, on Windows, a `\` in one of them climbed the same way. The Hub's split names are all checked before the first image is written. The test that every path of a confined route is typed now also fails on a `list` or `dict` of plain `str`.
+
 ## ADR-220 — In server mode the dataset Laboratory reads the scope, its jobs have an owner, and what it writes lands in the person's folder
 
 **Date:** 2026-11-19
@@ -8715,6 +8765,8 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *Hard-link into the person's folder.* Free on disk, and it ties a person's dataset to files the operator may replace or remove in place; a copy is theirs.
 - *Keep one job at a time for the whole server.* It protects the disk, and one person's long analysis would answer "busy" to everyone else with no way to see why.
 - *Per-owner registries.* A dictionary of registries keyed by owner; the owner on the job does the same with one lock and one place to look a job up.
+
+**Update (2026-11-24):** `placement(source_root, *other_roots)` takes every source of the result. A merge passes both datasets: when dataset A is the person's own and B is shared, the result is still written next to A, and with `link=copy_only`, so it shares no inode with B. Incorporating images needed no change: it hard-links only the base dataset's files and always copies the new images.
 
 ## ADR-221 — In server mode a run leaves the server through its owner: download, and publish with the owner's token
 
@@ -9168,6 +9220,8 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *Depend on cleanlab.* A new dependency for twenty lines of arithmetic that are tested here by hand.
 - *List every misclassification.* That is the confusion matrix already in the run; the thresholds keep only the images the model is confidently sure about.
 
+**Addendum (2026-11-24): on a server.** `POST /api/runs/{id}/label_suspects` reads the run's stored dataset like `/resume` (ADR-218): `confine_stored_config` validates the stored config, scopes its outputs and calls `confine_config`, so a dataset that left the shared folders is refused with 422 before any prediction. The action writes CSVs and `report.json` into the run and runs inference in the request, so it counts for the quota (`disk_quota._GROWING`, 507) and for the action limit (`HEAVY_ROUTES`, 429). A run without `data.base_dir` and a damaged `report.json` answer 400 with a message (`suspects.no_base_dir`, `suspects.report_unreadable`) instead of 500.
+
 ## ADR-238 — The integrity scan measures brightness, contrast and sharpness
 
 **Date:** 2026-11-22
@@ -9295,6 +9349,12 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *Save `last_model.pth` and reload it.* Same score, one more file per fold, and a second checkpoint path to keep in step with the trainer. The weights are already in memory when the fold is scored.
 - *Turn off early stopping under `last`.* It would change a training setting the config states; documenting it leaves the choice to the researcher.
 - *Add the field without a version bump.* An older build would ignore it and score the best epoch while the config says `last`.
+
+**Addendum (2026-11-24): regression and segmentation.** The first Decision bullet kept these two K-folds on the best epoch; that no longer holds. `TaskCvRequest.select_on: Literal["best", "last"] = "best"` is a field of the request, not of the task config, because these K-folds take their options from the request (API body, CLI `strategy` block, GUI card) and never had a `cross_validation` section. The runners (`run_regression_cross_validation`, `run_segmentation_cross_validation`) take `select_on` and hand it to `_cv_common.run_folds`; `last` scores the model as `fit` left it and skips the `best_model.pth` reload, and each `FoldResult` carries `select_on` and `selected_epoch` (`best_epoch` or `total_epochs`; `null` for a fold that scored nothing). The group report and `cv_summary.json` carry `select_on` at the top, so the LaTeX caption rule above applies to them. No `schema_version` bump: no config or `run.json` shape the older builds read changes, and an older server ignores an unknown request field, so a client that sends `select_on: last` to one gets a best-epoch score without a warning; the report of that server has no `select_on`, which the caption reads as `best`. The Consequences above hold for these tasks too.
+
+**Addendum (2026-11-24): `last` with early stopping is refused.** The maintainer decided that `select_on: last` with `early_stopping_patience > 0` is an error, not a warning: early stopping picks the final epoch from the fold's own validation split, so the fold would still be scored at an epoch that split chose. `utils.config.check_select_on_early_stopping` raises it (message `config.select_on_last_early_stopping`, PT and EN) from three places: the `ExperimentConfig` validator (classification K-fold), the `TaskCvRequest` validator (regression and segmentation through the API and the CLI, a 422 before anything is queued), and `_cv_common.run_folds` (a direct Python call). `best` with early stopping and `last` without it are unchanged. The `plateau` scheduler also reads the fold's validation loss to lower the learning rate; it was not part of the decision and is still accepted with `last`, which the caption does not mention.
+
+**Addendum (2026-11-24): `last` with the plateau scheduler is refused too.** The maintainer extended the refusal to `scheduler.kind: plateau`: `ReduceLROnPlateau` lowers the learning rate from the fold's own validation loss, so the last epoch's weights still depend on that split. The helper became `utils.config.check_select_on_last(select_on, *, patience, scheduler_kind)` (new message `config.select_on_last_plateau`, PT and EN), called from the same three places. `cosine`, `step` and `none` stay accepted with `last`: they follow the epoch count only.
 ## ADR-243 — Ultralytics is a required dependency again (amends ADR-195)
 
 **Date:** 2026-11-24
@@ -9345,3 +9405,1271 @@ ships with the next release.
 - *Drop the `detection` extra.* The empty names exist so an install line saved
   in a requirements file or a README elsewhere keeps resolving (ADR-106); the
   same holds for `[detection]`.
+
+## ADR-244 — Third-party run exporters through the `visionforge.exporters` entry-point
+
+**Date:** 2026-11-24
+**Status:** Accepted
+**Relates to:** ADR-005 (trust boundary is the user's filesystem), ADR-058 (researcher tasks), ADR-170 (MLflow export)
+
+**Context:** the AUDIT-2026-11-09 section 6 listed an entry-point for third-party exporters as a larger bet without a task. The seven built-in exporters (MLflow, W&B, Comet, Zenodo, GitHub, DVC, Hugging Face Hub) each have a GUI route and a page in `docs/gui/`; a lab that wants an internal registry or a format of its own has to fork the package. The review `product-competitive` also warned that each integration inside the package adds maintenance against a third party's API, so the way out for the next ones is to live outside it.
+
+**Decision:**
+
+- A package declares an object under `[project.entry-points."visionforge.exporters"]`: a class (instantiated with no arguments) or an instance with `name: str`, `description: str` and `export(run_dir, options) -> ExportResult`. `ExportResult` is a frozen dataclass with `destination` (URL or path) and `notes`. Both live in `core/exporter_plugins.py`, with `discover_exporters()` and `run_exporter()`.
+- An entry-point that fails to load or instantiate, or does not follow the protocol (empty `name`, no `description`, no callable `export`), is logged as a warning and skipped. On a duplicate `name` the first one found stays. Discovery never raises, so a broken plugin cannot stop the CLI.
+- `run_exporter` refuses a `run_dir` without `run.json` with a `ValueError` before calling the plugin.
+- `visionforge export --list` prints name and description; `visionforge export RUN_DIR --to NAME [--option key=value ...]` prints the destination on stdout and the notes on stderr. An unknown name, a bad option or an error the plugin raises as `ValueError`/`OSError` exits with code 2. The handler is in `cli_export.py`, not in `__main__.py`.
+- The built-in exporters are not migrated and keep their routes. The GUI does not list plugins. Messages go through `tr()` (`exporters.*`, pt/en). `docs/custom/EXPORTERS.md` is the guide.
+
+**Consequences:**
+
+- Installing a package that declares the group is enough to run its code under `visionforge export`; the trust is the one of any installed package (ADR-005). VisionForge passes no credential and the guide says to read tokens from the environment, not from `--option`.
+- `RunExporter`, `ExportResult` and the group name become public API: they change only in a minor release below 1.0, with a CHANGELOG note. The shape of `run.json` is not promised to plugins.
+- The options are strings only, so a plugin that wants a typed option parses it itself.
+- A plugin raising any other exception from `export` shows a traceback; only `ValueError` and `OSError` are treated as errors the user can fix.
+- Discovery runs on every `export` call and loads every declared entry-point, including ones for other names than `--to`. Acceptable for a CLI that runs once per export.
+
+**Alternatives considered:**
+
+- *Migrate the built-in exporters to the protocol.* Out of scope: their routes carry GUI state (credentials, progress) the protocol does not model.
+- *A GUI listing for plugins.* Would need a form schema for the options; the CLI is enough for the first version.
+- *Load plugins from an `user_exporters/` folder, like models and tasks.* The entry-point lets a plugin be versioned and installed with `pip`; the folder remains possible later.
+
+## ADR-247 — CI runs server mode behind oauth2-proxy and a mock OpenID Connect provider
+
+**Date:** 2026-11-25
+**Status:** Accepted
+**Extends:** ADR-213 (the gate and `--trusted-proxy`), ADR-224 (the e2e suite plays the proxy)
+
+**Context:** phase 0 of server mode (ADR-212, issue #352) rests on one hand-off: an authenticating proxy names the user in `X-Forwarded-User` and deletes a value the client sent. Every check so far set that header itself, in pytest, in the e2e suite (ADR-224) and by hand, so nothing showed that a real proxy does either half.
+
+**Decision:**
+
+- `deploy/server/docker-compose.yml` runs three services on a private network with a fixed subnet: `ghcr.io/navikt/mock-oauth2-server:6.1.5` (interactive login, any user name becomes `sub`), `quay.io/oauth2-proxy/oauth2-proxy:v7.15.6` at the fixed address `172.30.42.10`, and VisionForge from the repository's `Dockerfile` (CPU variant) with `gui --server --trusted-proxy 172.30.42.10 --datasets-dir /work/datasets`. VisionForge's port is not published.
+- oauth2-proxy skips OIDC discovery and names each endpoint where it is used: the browser reaches the login page at `localhost:9080`, the proxy reaches the token and JWKS endpoints as `mock-oauth2:8080`, and the issuer is that internal name because the mock writes the caller's host into `iss`. `--pass-user-headers` and `--skip-auth-strip-headers` (both the defaults, written out) put `sub` in `X-Forwarded-User` after deleting the client's; `GET /api/health` is the only route without a login. The cookie and client secrets come from the environment and are generated per CI run.
+- A separate workflow, `server-proxy.yml`, builds the image with the Actions cache, starts the stack and runs `scripts/check_server_proxy.py` (standard library only): two accounts sign in through the provider's form with a cookie jar; anonymous and forged-header requests stop at the proxy; each `/api/session` names its own account with a forged header for the other; one account trains one epoch and the other sees neither the run (history and 404) nor the sample dataset; the port is not reachable from the host. A last step asks VisionForge from inside the network, from an address that is not the proxy's, and expects 403.
+- The workflow runs on changes to `src/visionforge/gui/`, `__main__.py`, `pyproject.toml`, the `Dockerfile`, `deploy/server/`, the script and itself, and on demand.
+
+**Consequences:** the hand-off ADR-213 assumed is now exercised with the proxy most deployments would use, on every change to the server. A failure here and not in the e2e suite points at the proxy's configuration or the network, not at the gate. The compose file doubles as the example in `docs/gui/servidor.md`.
+
+**Known limits:** the provider is a mock, over plain HTTP; a real provider's claims (GitHub login, Google `email`) are not exercised. One topology only: the proxy in its own container. With the proxy on the same machine (`--trusted-proxy 127.0.0.1`), uvicorn's own proxy-header handling trusts `127.0.0.1` by default and replaces the client address with the first `X-Forwarded-For` value, which oauth2-proxy sends; that setup is not covered here. Authelia is not covered. The image's dependencies are resolved at build time, not from `uv.lock`, as in the root `docker-compose.yml`.
+
+**Alternatives considered:**
+
+- *A job inside `ci.yml`'s e2e job.* Every pull request would pay a Docker build, including those that do not touch the server; a separate workflow with path filters runs only when it can fail.
+- *Keycloak or Dex as the provider.* Real identity servers, and minutes of start-up and a realm to configure; the mock's login form is enough to drive the authorization-code flow oauth2-proxy uses.
+- *Playwright in a browser.* Closer to a person, and a browser install for a flow of four requests that a cookie jar replays.
+## ADR-246 — In server mode a person sends a dataset of their own as a .zip, in resumable parts
+
+**Date:** 2026-11-25
+**Status:** Accepted
+**Extends:** ADR-212 (phase 1: "upload of datasets in resumable parts with a per-user quota and archive limits"), ADR-219 (a person writes datasets only into their own folder), ADR-225 (the disk quota), ADR-227 (the person's own datasets)
+
+**Context:** on a server a person could get data there only through a provider download or the sample dataset (ADR-219), or by asking the operator to share a folder. A dataset on their own computer had no way in. An archive from a browser is also the first thing a signed-in person hands the server that the server unpacks itself: its names, sizes and file types are whatever its maker wrote, and ADR-212's threat model already listed "fill the disk with an archive".
+
+**Decision:**
+
+- `gui/api/upload_routes.py` adds five routes, all `owner` and open on a server: `POST /api/uploads` (folder name, file name, size) opens an upload; `PUT /api/uploads/{id}/parts/{n}` writes part `n`; `GET /api/uploads/{id}` lists the parts that arrived; `POST /api/uploads/{id}/complete` checks and unpacks; `DELETE /api/uploads/{id}` drops it. They sit in their own router, included next to the own-datasets one; `routes.py` does not grow.
+- Parts are 8 MiB, fixed by the server and given in the answer to the start; the last is shorter. A part must have exactly its length (400 otherwise) and is written at its place in one archive file the size of the upload, so sending a part again rewrites the same bytes: a broken connection is resumed by asking which parts arrived and sending the rest. Starting again with the same folder name, file name and size answers the upload already open, so a reloaded page resumes too.
+- The upload lives in the person's profile folder (`uploads/<id>/`), beside their dataset folder and outside it, so it is not listed as a dataset and counts against their quota. The id is 32 random hex characters looked up only in that folder: another account's id, a made-up one and one that expired all answer 404. An upload untouched for 24 h is removed the next time that person starts one. A person has at most three open.
+- The folder name is one plain name (no `/ \ : * ? " < > |`, no leading or trailing dot or space, at most 120 characters); the file must end in `.zip`. A name that is already a folder of theirs, or that another open upload of theirs goes to, is 409.
+- Limits: `--max-upload-gb` (default 5, needs `--server`) caps the declared size, 413 above it. With `--quota-gb`, the start is refused (507) when the folder plus the declared size passes the ceiling; the archive file is made at the declared size at once, so the size counts from the start, and a part is refused (507) when the folder went over the ceiling meanwhile. Before unpacking, the folder plus the unpacked size must fit (507, and the parts are kept to finish after freeing space). These checks are in the handlers, which know the sizes; the gate's own check (ADR-225) does not count these routes.
+- `gui/upload_archive.py` checks the archive before writing a byte. The central directory is located from the end record (ZIP64 included) and walked without being loaded: more than 200,000 entries or an index above 64 MiB is refused before `zipfile` reads it, since `zipfile` loads the whole index into memory. Then each entry: an absolute name, `..`, `.`, an empty segment, `:` (a drive or a stream) or `\` is refused, and so are symbolic links, devices and pipes (by the Unix mode in the entry), password-protected entries, a name used both as a file and as a folder, an entry above 1 MiB that expands more than 100 times, an unpacked total above four times `--max-upload-gb`, and an archive with no file. Any of these answers 422 with the entry's name and drops the upload: those bytes can never make a dataset. `__MACOSX/` is skipped.
+- Unpacking writes into a folder inside the upload, never over an existing file (`open(..., "xb")`), checks that every resolved path stays inside it, and counts each entry's bytes again against its declared size. When the archive holds one top folder (a zipped dataset folder), that folder is the dataset. It is then renamed into the person's dataset folder under the declared name, and refused (409) if something got there meanwhile: an existing dataset is never replaced.
+- The page: "Meus datasets" gains a folder-name field (empty: the file's name without `.zip`) and "Enviar .zip". The file is sliced in the parts the server gives and sent one after another with a progress bar; a failure leaves "Retomar envio", which asks the server what arrived and sends only the rest, and "Cancelar envio". When the dataset arrives the list and the session's disk figure are read again. The button hides when the server lists `POST /api/uploads` as closed.
+
+**Consequences:** a person brings a dataset of their own to a server without the operator, into their own folder only, and a dropped connection costs at most one part. A hostile archive is refused before anything is written. The local tool is unchanged: nobody has an own folder there and every upload route answers 404.
+
+**Known limits:** the "deletion at the end of the run" item of ADR-212's phase 1 (deleting an uploaded dataset after its training, logged and written to `run.json`) is not in this decision and stays pending; an uploaded dataset stays until its owner deletes it. Unpacking runs inside the `complete` request and is not counted in `--max-actions`; a reverse proxy with a short timeout may cut the answer of a large archive while the server finishes. The quota figure the parts check may be up to 15 s old (ADR-225). Only `.zip` is taken, not `.tar` or `.7z`. On Windows, `zipfile` reads a `\` in an entry name as `/`, so such an entry unpacks into a subfolder instead of being refused. A sparse archive file (Linux) counts at its declared size in the quota, though the disk holds only what arrived.
+
+**Not verified:** nothing ran behind a real login proxy. The end-to-end suite sent a small archive through the browser, with a dropped first part, against a server in this mode on Windows; an upload of several gigabytes was not timed, nor its unpacking. The link, device and ZIP64 checks ran on Windows only.
+
+**Alternatives considered:**
+
+- *One request with the whole file (multipart form).* Simple, and a dropped connection at 90 % of 5 GB starts over; the proxy's body limit would also have to be raised to the whole size.
+- *The tus protocol.* A standard for resumable uploads, with a client library; a dependency on each side for what five small routes do.
+- *A separate file per part, joined at the end.* Joining copies the whole archive once more and needs twice its size on disk at the end; writing at the offset needs neither.
+- *`ZipFile.extractall`.* It strips `..` and drive letters instead of refusing them and has no limit on size or ratio; checking every entry first keeps "nothing was unpacked" true.
+## ADR-245 — In server mode each person has at most `--max-queued` jobs in the queue, and the queue takes turns between people
+
+**Date:** 2026-11-25
+**Status:** Accepted
+**Extends:** ADR-075 (one run queue per server), ADR-212 (phase 1: per-user limits in the queue), ADR-215 (the queue belongs to who started each job), ADR-226 (a bound and a 429 for the actions outside the queue)
+
+**Context:** in server mode every training of every person goes into one queue, drained in submission order. ADR-212 listed "starve the others" among the threats, with "one queue, no limits" as what existed. One account could line up fifty jobs, and the next person waited behind all fifty; ADR-215 only let them see how many were ahead.
+
+**Decision:**
+
+- `visionforge gui --server --max-queued N` (default 3, `DEFAULT_MAX_QUEUED` in `run_queue.py`) is how many jobs one person may have waiting or running, over every lane. The option needs `--server` and a value of 1 or more.
+- The gate binds the limit in the request scope (`DatasetScope.max_queued`, beside its `owner`). `_submit_job`, the one place every run route, strategy and resume goes through to queue a job, counts the person's jobs (`RunLanes.count_of`) and answers 429 with `server.queue_full` (pt/en) when they already have N. The count and the submit have no `await` between them, so two requests of the same person cannot both pass the last free place. Nothing is queued and nothing is written by the refusal itself.
+- A submission made in server mode marks its lane fair (`RunQueue.make_fair`). In a fair lane, when the GPU frees, the next job is the oldest one of the profile whose job started least recently; a profile that never started a job in this process comes first, and between those the oldest job wins. A1, A2, A3 then B1 run as A1, B1, A2, A3. The pending list stays in arrival order; `run_order()` simulates the turns from the starts so far, and the snapshot behind `GET /api/queue` lists the jobs in that order, so `others_ahead` and a person's own order match what will run.
+- A local install never binds an owner: no count, no 429, FIFO as before, also between local profiles (ADR-114).
+- `GET /api/session` gains `max_queued` (null on a local install). The page shows nothing new: a refused submission shows the server's message where the training was asked, as for the other 429.
+
+**Consequences:** one person's batch no longer holds everybody behind it, and nobody can take more than N places in the line. Someone who wants to line up a long night of experiments on a server sends N at a time, or the operator raises N. The order a person sees can change after they look: a job of someone who has not run yet goes before the jobs of someone who has.
+
+**Known limits:** the turns are per process: a restart forgets who ran last, as it forgets the queue. Turns count jobs, not GPU time: a person whose jobs take hours has the same turn as one whose jobs take minutes. A strategy (a sweep, replicates, a K-fold) is one job however many trainings it runs. The limit is the same for everybody; there is none per account. `status.queued` still counts every waiting job on the server.
+
+**Not verified:** nothing ran behind a real login proxy, and no real training was queued: the tests submit through the real app and routes with the classification executor replaced by one that holds until released. No GPU.
+
+**Alternatives considered:**
+
+- *Check the limit in the gate, like `--max-actions`.* The gate would need its own list of the routes that queue (the run routes, the strategies, resume), and it would refuse before the body is read; `_submit_job` is already the one door every job goes through.
+- *Weighted fair queueing by GPU time.* Fairer for unequal jobs, and it needs a job's cost before it runs, which nobody knows. Turns by job are simple to explain in one sentence.
+- *Strict FIFO with only the limit.* With N = 3 and five people, the last one still waits behind fourteen jobs; the turns put them second.
+- *One queue per person, served in turn.* The same order with more state; one list with a computed order keeps cancel, `is_writing` and the snapshot as they were.
+
+## ADR-249 — In server mode a dataset sent as a .zip may be deleted once the run that uses it ends
+
+**Date:** 2026-11-25
+**Status:** Accepted
+**Extends:** ADR-212 (phase 1: "uploaded datasets deleted at the end of the run, the deletion logged and written to `run.json`"), ADR-246 (the upload), ADR-227 (deleting an own dataset)
+
+**Context:** ADR-246 left one item of ADR-212's phase 1 pending: an uploaded dataset stays in the person's folder until they delete it, and it holds their quota (ADR-225) meanwhile. A person who sends a dataset for one training should not have to come back for it. Deleting every upload after its first run would be wrong the other way: a dataset is often trained on several times (a sweep and then the replicates, a fix to the config and a second run), and sending gigabytes again costs far more than the space.
+
+**Decision:**
+
+- `POST /api/uploads` takes `delete_after_run` (default `false`), kept in the upload's record and in its status. A start that resumes an open upload keeps the choice of the request that resumes it. When the upload completes, a marker is written at `<profile>/delete_after_run/<name>`: beside the dataset folder, never inside it, so no loader reads it as data and the dataset the person sent is byte for byte what they zipped. Completing without the choice clears a marker an earlier dataset of that name left; deleting the dataset by hand (`DELETE /api/datasets/own/{name}`) clears it too. `GET /api/datasets/own` gains `delete_after_run` per dataset.
+- Which datasets a job uses: every config a server runs passes `confine_config` (ADR-215), so that walk also notes, in a request-scoped context variable, the resolved paths the config *reads* (every path field that is not an output; a relative file the loader resolves inside the dataset, such as a group manifest, adds nothing). `_submit_job` takes them (`config_scope.take_reads`) and the queued job carries the folders directly inside the person's dataset folder that those paths lie in (`QueuedJob.datasets`), plus the profile's models folder. Reading the gate instead of a list of fields covers the five tasks at once (`data.base_dir`, detection's `data.data_yaml`, a checkpoint kept inside a dataset), and a new run route that runs on a server must call `confine_config` anyway. `routes.py` does not change.
+- When: `RunQueue` gains an `on_end` step, awaited once a job ended, completed, failed or stopped, while it is still the lane's active job and before its record is kept. Both the thread path and a child process path (ADR-248) end through the queue, so the trainer knows nothing of this. A strategy (K-fold, search, comparison, replicates) is one queued job, so its dataset goes when the whole strategy ends. `execution._end_job` hands the job and every other running or waiting job to `upload_cleanup.clean_after`, which deletes each marked folder the job read that no other job names; one still named is kept, marked, and goes after the last of them.
+- How: the folder is first renamed to `.<name>.deleting-<hex>` in the same folder, then removed. From the rename on no new run can name it (a run submitted at that moment is refused because its folder does not exist), and a removal cut halfway leaves no half dataset under the old name, only a hidden-named folder the person sees in "Meus datasets" and can delete. A rename the OS refuses leaves the dataset intact and marked; the next run that uses it tries again.
+- Record: each deletion is an entry `{dataset, path (relative to the profile, e.g. datasets/beans), size_bytes, at, status: deleted|failed, error}`, logged with loguru and written under the top-level key `dataset_cleanup` (a list) of the run's `run.json` with `dumps_strict`, through a temporary file and a rename. The run's `run.json` is the one its run folder names (believed only inside the profile's models folder: on a server the job's child process names that folder, ADR-248), else the newest one written under the profile's models folder since the job started (a failed run, a group's `run.json`). A failure is an entry with `status: failed`; nothing raises into the job, and a job with no `run.json` keeps the entry in its run dict and the log.
+- The job's status stays `running` from its start until the deletion is done when it read a marked dataset (`JobState.settling`), so the page that polls it reads the outcome with the result. `GET /api/experiment/status`, `GET /api/experiment/result/{id}` and `GET /api/runs/{id}` gain `dataset_cleanup`.
+- The page: "Apagar depois do próximo treino" (off by default) under the upload's folder name, with a line that says what it does when on; a badge on such a dataset in "Meus datasets"; the results view and the run's History entry show one line per deleted dataset, or the reason a deletion failed.
+
+**Consequences:** a person sends a dataset for one training and gets their space back when it ends, with the run saying so; a dataset sent without the choice behaves as before. The local tool is unchanged: there is no own folder, no job carries datasets, and `on_end` returns at once.
+
+**Known limits:** the run's `run.json` is found by time when the job names no run folder; a job of the same person in another lane writing a `run.json` at the same moment could take the entry (on a server every job runs in the local lane, Colab is off). A deleted dataset leaves the runs trained on it in History, but the actions that read it again (continuing the training, for one) stop working, as with a dataset deleted by hand (ADR-227). A job queued after the deletion started that names the dataset fails at submission (its folder is gone); one queued before is counted and keeps it.
+
+**Not verified:** the tests run the real app with a stand-in trainer (completed, failed, a second job of the same person waiting, no choice, a rename the OS refuses, another person's dataset of the same name); no real training, no strategy end to end, nothing behind a real login proxy, Windows only.
+
+**Alternatives considered:**
+
+- *Delete after the run by default.* A dataset is often reused across runs; sending it again costs more than the space it holds, and a surprise deletion cannot be undone.
+- *A marker file inside the dataset folder.* Simple to find, and a loader that lists the folder (an image folder, a CSV dataset) would read it as data or as a class.
+- *Hook the deletion into the trainers.* Five tasks, the strategies and the child-process path of ADR-248 would each need it; the queue's end is the one place every job passes.
+- *Name the dataset by `data.base_dir` only.* Detection may name `data.data_yaml` and no `base_dir`, and a checkpoint can sit inside a dataset; the gate's walk already reads every path.
+## ADR-248 — In server mode a training runs in a child process with a scrubbed environment and a folder of its own
+
+**Date:** 2026-11-25
+**Status:** Accepted
+**Extends:** ADR-212 (phase 1, first item: one process per job), ADR-075 (the run queue), ADR-111 (stop points), ADR-159 (the run's event log), ADR-163 (the Colab lane's event protocol), ADR-197 (task runs exported once they end), ADR-245 (a server's submissions)
+
+**Context:** ADR-212 put "each job in its own process with its own working folder and no read access to the config folder" first in phase 1, and keeps custom tasks and user-supplied checkpoints off until it exists. On `development` (77671ce9) every training, local or on a server, is `asyncio.to_thread(block.run)` in `execution._execute_experiment` or `training_routes._execute_block`: a thread of the server. It shares the server's memory (other people's datasets and reports in RAM), its environment (the Kaggle download even writes `KAGGLE_API_TOKEN` into `os.environ`), its Python state (a monkeypatch made by one run is seen by the next), its working folder, and its fate: a segfault in a CUDA kernel or an out-of-memory kill takes the whole server and every queued job with it.
+
+**Decision:**
+
+- **Which jobs.** A job submitted in server mode to the local lane carries `isolated=True` (`QueuedJob`, copied to `JobState`). `_submit_job` sets it from the same test that makes the lane fair (ADR-245): a scope with an owner, which the gate binds only with `--server`. There is no new flag. Server mode exists for people who do not share a machine; an opt-out would be the unsafe default someone forgets to turn back on. A local install, which has nobody to isolate from, is untouched: no child, same thread, same timing.
+- **What runs in the child in this slice:** one training of one model, for the five built-in tasks: classification with `block` `classification` or `transfer_learning` (and any other value that falls back to classification), detection, regression, segmentation and anomaly, a resumed run included. The jobs that train several models in one job stay in the thread and are the next step: classification's `cross_validation`, `grid_search`, `random_search` and `model_comparison` (`execution._IN_THREAD_BLOCKS`), the strategies of `strategies.py` (sweeps, replicates, the tasks' K-fold) and the custom tasks (still off on a server). Nothing in the protocol stops them from moving; each needs its own report check and test.
+- **`subprocess`, not `multiprocessing`.** The child is `sys.executable -m visionforge.gui.api.job_worker`, started with `subprocess.Popen(env=..., cwd=...)`. `multiprocessing` with `spawn` (the only start method on Windows) would inherit the server's environment and working folder (a `Process` takes neither), import the server's `__main__` again, and need every argument picklable. A module entry point gets an environment built from nothing and a folder the server chose, and its argument is one JSON line. The worker module runs nothing at import, so the DataLoader's own `spawn` workers can import it again (ADR-030).
+- **The protocol, as the Colab lane's (ADR-163):** one JSON object per line. Server to child, on stdin: the spec first (block and config class as `module:QualName`, the config, the resume folder, the report section that names the run folder, the language), then `{"type": "stop"}`. Child to server: `{"type": "event", ...}` per progress event and a last `{"type": "job_end", "status": "ok"|"error", ...}` with the report and run folder, or the error worded as the thread worded it (`Cls: message`, with the paging-file hint for classification). Unlike Colab's, the events do not share stdout with libraries: the child keeps a private copy of fd 1 for the protocol and points fd 1 and `sys.stdout` at stderr before anything else runs, so an Ultralytics print cannot be read as an event. The child's stderr is the server's, so its log lines appear in the server's console. A reader thread in the server hands each event to the run's log through `run_coroutine_threadsafe`, in order, as the trainer thread did; the run dict is stored before the log is closed, so a page that sees the end of the stream finds the run finished. Once the server has read `job_end` it closes the child's stdin, which is how the child knows it may exit. On Windows the child never leaves a read of stdin pending: it peeks the pipe (`PeekNamedPipe`) and reads only the bytes waiting. The first version read stdin in a thread, and a real training never started: while one thread is blocked reading a pipe, every other call on that handle waits, and the start-up code of a DLL with its own C runtime (numpy's OpenBLAS, loaded by `import torch`) asks for the type of the standard handles under the loader lock. The child sat at 0.7 s of CPU with the run "running"; the fake block of the first tests loaded no such DLL. A test now loads numpy in the middle of the run, and a slow one trains a real classifier in a child. The page, `/experiment/status`, `/experiment/result` and `run.json` see what they saw before.
+- **Stop, then kill.** `DELETE /api/queue/{id}` still sets the job's token. The server forwards it as a `stop` line; the child sets its own token and the block stops at its stop point (ADR-111) with the checkpoint, metrics and plots it earned. A child still alive `STOP_GRACE_S` (600 s) after the stop is killed and the run is failed with `job.child_killed`. The grace is long on purpose: a stop is honoured at the end of an epoch, and killing at once would discard what ADR-111 promises to keep; the kill is the backstop for a job that does not stop (a stuck loader, or, once custom tasks open, code that ignores the token). If the server task awaiting the child is cancelled (the queue is reset, the server shuts down), the child is killed at once. If the server process dies, the child reads end of input on stdin, stops at its stop point and exits by itself after the grace.
+- **A crash is the run's, not the server's.** A child that exits without `job_end` (a segfault, `os._exit`, the OOM killer) fails its run with `job.child_died` and its exit code, and the queue starts the next job. A child that cannot be started fails with `job.child_start`.
+- **Environment: an allow-list, then a deny-list.** The child gets the variables a training needs by name (`PATH`, the Windows system and profile folders, `HOME`, `TEMP`, locale, `VIRTUAL_ENV`, the CA bundles, the proxies, the Hugging Face, Ultralytics and Matplotlib cache folders, `VISIONFORGE_LANG`, `VISIONFORGE_OFFLINE`, `VISIONFORGE_CONTAINER`) and by family (`PYTHON*`, `CUDA_*`, `CUDNN_*`, `CUBLAS_*`, `NVIDIA_*`, `NCCL_*`, `PYTORCH_*`, `TORCH_*`, `OMP_*`, `MKL_*`, `KMP_*`, `LC_*`). Then any name containing `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `KEY`, `CREDENTIAL` or `AUTH` is dropped, and so is a proxy whose address carries a user and password. `HF_TOKEN`, `GITHUB_TOKEN`, `KAGGLE_API_TOKEN`, `WANDB_API_KEY` and anything unknown do not cross. `VISIONFORGE_HOME` points at an empty folder, so code in the child that looks up the profile tokens or the providers' keys (`credentials.config_dir`) finds nothing.
+- **Working folder.** Each job gets a fresh temporary folder (`vf-job-*`) as its working folder, removed when the job ends. Not the run folder: that one is created by the trainer, inside the child, and is not known before. Every `Path` field of the config is made absolute against the server's folder before it crosses (`pinned_config`), so a relative path means what `confine_config` checked (ADR-217); `cross_validation.group_manifest`, which the loader resolves against the dataset, stays relative.
+- **Trackers stay in the server.** A classification run fed W&B and Comet epoch by epoch through tracker factories that hold the person's token. An isolated run does not hand them to the child: the finished `run.json` is sent from the server once the run completed, as the other tasks' is (ADR-197).
+
+**What "no read access to the config folder" can and cannot mean here.** A child process of the same OS user can open every file that user can: the config folder with the tokens, the other profiles' folders, the server's code. Scrubbing the environment and moving `VISIONFORGE_HOME` stops the training code path from finding tokens by the usual routes; it does not stop code that goes looking for them by path. Real denial needs the child to run as another account (a user without read permission on the config folder, on Linux or Windows) or in a container with only the datasets and the run folder mounted. Neither is in this slice. What this slice buys: crash and memory isolation (a segfault or an OOM kill ends one run, and the server's memory, with other people's data, is not in the child's address space), an environment without tokens, no Python state shared between runs or with the server, and a kill that works on a job that will not stop.
+
+**Consequences:** a server job pays a Python start and the import of the training stack (about 3 s with torch, #258) every time, and jobs no longer share one warm CUDA context. A detection model named without a path (`yolo11n.pt`) is downloaded by Ultralytics into the working folder unless its weights folder already has it, so it may be downloaded once per job. A server run's `run.json` records the config's paths as absolute. W&B and Comet get a server classification run at its end, not live. The child's log lines reach the server's console but not a log file the server set up with `setup_logger`. Custom tasks and user-supplied checkpoints stay off: what still blocks them is the same-user file access above.
+
+**Known limits:** the child is ended with `Popen.kill` alone. On Windows a DataLoader worker of a killed child is orphaned until PyTorch's watchdog sees its parent gone; on Linux a forked worker can hold the pipe open for a few seconds (the reader waits `_DRAIN_S`). The child's memory and GPU are not capped (no job object, cgroup or `ulimit`). The block and config classes are imported by the names the server sends; the spec only ever comes from the server's own pipe, never from a request.
+
+**Not verified:** the tests start real children on Windows with a fake block on the CPU (events in order, a stop honoured, a stop ignored and killed after a grace of 1 s, a crash, an exception, prints on stdout, numpy loaded mid-run, the environment and the folder, the cancellation of the awaiting task) and run both executors and `_submit_job` with them; one test marked `slow` trains a real ResNet-18 classifier on the sample dataset in a child on the CPU. By hand, a server started with `--server` behind a stand-in proxy header trained the sample classification in a child to `completed` (about 14 s), with its epochs on the SSE stream, its result and its row in `/api/runs`, and another user saw none of it. The other four tasks were not trained in a child, no GPU, nothing on Linux or macOS, nothing behind a real login proxy, and the page was not opened against an isolated run.
+
+**Alternatives considered:**
+
+- *`multiprocessing` with `spawn`.* Picklable arguments, the server's environment and folder inherited, the server's `__main__` imported again; rejected above.
+- *A flag `--isolate-jobs`, on by default with `--server`.* One more option whose only safe value is the default; whoever needs a training in the server's thread for a debugging session can start without `--server`.
+- *Kill at once on stop.* Simple and certain, and it throws away the epoch in flight and risks a half-written checkpoint, which ADR-111 was written to avoid.
+- *The run folder as the working folder.* Not known until the trainer creates it, and the trainer creates it in the child.
+- *A container or another account per job now.* The real answer for the config folder, and an operator's setup (image, mounts, user, GPU passthrough) that differs by host; it can wrap this same child command later without changing the protocol.
+## ADR-250 — "Conectar com GitHub": the operator's GitHub OAuth App fills the profile's GitHub token
+
+**Date:** 2026-11-25
+**Status:** Accepted
+**Extends:** ADR-212 (phase 1: "OAuth with GitHub for publishing"), ADR-175 (the GitHub export and its profile token), ADR-221 (on a server a run is published with its owner's token), ADR-223 (each person uses their own keys)
+
+**Context:** on a server a person who wanted to publish a run to GitHub had to create a fine-grained token on github.com and paste it in the panel (ADR-175, ADR-221). ADR-212 listed OAuth with GitHub as a phase 1 item: the person authorizes an app the operator registered and never handles a token. The export reads the token from the profile's file (`read_token("github", profile)`), so the flow only has to end by writing that file. Two things the server cannot know by itself: its public address behind the proxy (the scheme is lost, the `Host` is the proxy's, and uvicorn's forwarded headers are off in server mode, ADR-213), and, on a local install, which profile a browser navigation belongs to (the profile travels in `X-VF-Profile`, which only a `fetch` sends).
+
+**Decision:**
+
+- `gui/api/github_oauth.py`, mounted on the GitHub router (so `routes.py` does not grow), adds `POST /api/github/oauth/start` and `GET /api/github/oauth/callback`, both `owner` and open on a server.
+- The operator configures it through the environment only: `VISIONFORGE_GITHUB_CLIENT_ID` and `VISIONFORGE_GITHUB_CLIENT_SECRET`, read on each request. No command-line option: other users of the machine can list a process's arguments. Without both, the routes answer 404 (`github.oauth_off`) and `GET /api/session` says `github_oauth: false`, which hides the button. The secret is never logged, never sent to the page and kept out of the dataclass `repr`.
+- `VISIONFORGE_PUBLIC_URL` (optional, `http(s)://` without query or fragment) builds `redirect_uri` as `<public>/api/github/oauth/callback` and the address the person returns to. Without it no `redirect_uri` is sent and GitHub uses the callback registered in the app, which is the operator's one place to name it; the server never builds an address from the request's `Host` or scheme. An unusable value turns the feature off with one warning.
+- The start is a POST read with `fetch`, not a GET answered with a redirect: a `fetch` carries the profile header on a local install, and a POST is refused by the Host and Origin guard when another site sends it. It keeps, in the process, a `state` of 32 random bytes and a PKCE verifier (RFC 7636, `S256`, which GitHub's web flow accepts) bound to the profile, for ten minutes (GitHub's code also lives ten minutes); a profile has at most five open, and a new one drops the oldest. It answers `{"url": "https://github.com/login/oauth/authorize?client_id&scope&state&code_challenge&code_challenge_method[&redirect_uri]"}` and the page goes there, after checking that the address is exactly GitHub's authorization page.
+- The callback spends the `state` on first sight. Unknown, already used or expired: 400 (`github.oauth_state_invalid`). On a server the gate has signed the person in, and a `state` opened by another profile is 400 too, with nothing exchanged and nothing saved. On a local install there is nobody signed in and the navigation carries no profile header, so the request's own profile is the one it was opened for. A refusal on GitHub (`error=…`, or no code) sends the browser back with `?github_oauth=denied`, and a code that does not become a usable token (GitHub's `error`, an empty token or one with spaces, an unreachable GitHub) with `?github_oauth=failed`; success writes the token with the same `write_token` the paste uses (`profile_tokens.py`, now shared) and sends `?github_oauth=connected`. The answer is a 303 with `Cache-Control: no-store`; neither the code nor the token is in that address or in the log, which records only the kind of failure and GitHub's error code.
+- The exchange is one POST to `https://github.com/login/oauth/access_token` with `Accept: application/json`, through `urllib.request` like the export (no new dependency), with the client id and secret, the code, the PKCE verifier and the same `redirect_uri`.
+- Scope `repo`, fixed. The export writes only to a private repository and refuses a public one (ADR-175), and GitHub's `public_repo` reaches public repositories only, so a token with it could never export. No environment variable chooses the scope: the only other choice would be a configuration that cannot work.
+- Disconnecting is the existing `DELETE /api/github/token`. The paste stays.
+- The page: in the GitHub panel, beside the token field, **Conectar com GitHub** with one line on what it grants, when the session says `github_oauth` and the route is open. At load the page reads `?github_oauth=`, takes it out of the address with `history.replaceState` (a reload does not say it again) and shows the outcome in the one-line notice above the bottom bar that already says what became of a queued submission, for five seconds: "GitHub conectado: publicar um run usa essa conta", or why it did not connect (refused on GitHub, or GitHub returned no token).
+- A local install and a server behave the same. A local operator who registers an app for `http://127.0.0.1:<port>/api/github/oauth/callback` gets the button too; nothing in the flow depends on the mode except whom the callback compares against.
+
+**Consequences:** a person on a server connects GitHub in two clicks, without creating a token, and the token is theirs only: another account that gets hold of their `state` is refused, and the code alone is useless without the verifier kept on the server. The export, the token routes and the storage are unchanged; a token from the flow and a pasted one are the same file.
+
+**Known limits:** `repo` gives the token write access to every repository the person can reach, organizations included, far more than the export needs; the fine-grained token stays the narrow option, and the panel says so. The open requests live in the process: a restart forgets them, and a request started before it answers 400. A GitHub App would allow per-repository access and expiring tokens; this uses an OAuth App, whose tokens do not expire unless the operator turns that on, and refresh tokens are not handled. The return lands on the page's start, not on the run the person was looking at. Tokens are still plain files readable by whoever operates the server (ADR-221); encryption at rest, the other half of ADR-212's item, is not part of this decision.
+
+**Not verified:** no real OAuth App was authorized and no real code was exchanged; the tests use the real app and routes with GitHub's token endpoint replaced at `urlopen`. Nothing ran behind a real oauth2-proxy or Authelia, so the session cookie on GitHub's redirect back was not observed. The panel and the notice were checked by unit tests of their parts, not in a browser.
+
+**Alternatives considered:**
+
+- *`GET /oauth/start` answering 302.* One link and no script, but on a local install the navigation does not carry the profile header, so a named profile could not be bound; a GET is also not checked for `Origin`.
+- *Building the callback from the request's `Host` and scheme.* Wrong behind TLS termination (the scheme is lost), and it would trust a header to name an address sent to GitHub; the registered callback or an explicit `VISIONFORGE_PUBLIC_URL` is the operator's statement.
+- *A GitHub App instead of an OAuth App.* Narrower and per repository, with an installation on each repository and expiring user tokens to refresh: more for the operator to set up and more for the server to keep. A later decision can add it.
+- *Keeping the `state` in a cookie.* No server memory, but a cookie the proxy and the browser must carry across GitHub's redirect; keeping it server-side binds it to the profile without a signing key to manage.
+## ADR-251 — In server mode classification's K-fold, searches and model comparison run in the child process too
+
+**Date:** 2026-11-25
+**Status:** Accepted
+**Extends:** ADR-248 (a server job's training in a child process), ADR-212 (phase 1, first item: one process per job), ADR-111 (stop points), ADR-197 (task runs exported once they end)
+
+**Context:** ADR-248 moved one training of one model into a child Python and left classification's four blocks that train several models in one job in the server's thread (`execution._IN_THREAD_BLOCKS`: `cross_validation`, `grid_search`, `random_search`, `model_comparison`), saying each needed its own report check and test. Until they move, the same server job runs isolated or not depending on the `block` field, and the jobs that run longest (a K-fold, a sweep) share the server's memory, environment and fate.
+
+**Decision:**
+
+- In server mode (`JobState.isolated`, ADR-248) every classification job runs in the child, whatever `config.block` names. `_IN_THREAD_BLOCKS` is gone; a local install still runs every block in the thread.
+- What the thread does with these four besides `block.run()` and `block.report()`, and how the child keeps it:
+  - *Run folder.* The thread reads none (`_run_dir_of` answers only for `ClassificationBlock` and `TransferLearningBlock`): each fold, trial or architecture has its own, named in the report, and the group's `run.json` is written by the block. The spec gains `single_model` (`child_spec(..., single_model=False)`), set from `execution._MULTI_MODEL_BLOCKS`; the child then reports no folder even when the block keeps a last training result, so the run dict says `run_dir: null` as before and ADR-249's cleanup finds the `run.json` by time, as it did in the thread.
+  - *Report.* `block.report()` crosses as JSON. The four reports hold strings, numbers, booleans, None, lists and string-keyed dicts (fold, trial and architecture records), which JSON carries unchanged; a NaN crosses as `NaN` and back. The page reads the same `/experiment/result`.
+  - *Events.* The child pumps every event the block emits (`trial_start`, the inner epochs annotated with the unit, `trial_end`, the one terminal `end`) in order, as the thread did; the protocol did not change.
+  - *Stop.* A stop crosses as ADR-248's `stop` line; the block stops where it does in the thread (`fold`, `trial`, `model` in `_STOP_POINTS`): the unit in flight stops at its epoch boundary and no other starts. The grace and the kill are ADR-248's.
+  - *Trackers.* The thread hands tracker factories only to `ClassificationBlock`, so these four never fed W&B or Comet. The child path exports the finished `run.json` only for a single training (`single` in `_execute_in_child`), so they still do not.
+  - *Resume.* The thread sets `_resume_dir` on every block and these four never read it; the child sets it the same way, so nothing changes.
+  - *Errors.* A block that raises, including `report()` when every unit failed, is worded `Cls: message` with the paging-file hint, as in the thread (`spawn_hint=True` for every classification block).
+
+**Consequences:** on a server, no classification training runs in the server's thread any more; a crash or an OOM kill in the middle of a sweep fails that sweep only, and its memory is not the server's. The whole job is one child: one Python start and one import of the training stack per job, not per unit, and the units share the child's CUDA context as they shared the server's. The strategies of `strategies.py`, the standalone tasks' K-fold and the custom tasks still run in the thread.
+
+**Known limits:** a stop that arrives while a unit is starting (building its model, computing a fold's statistics) waits for that unit's first epoch boundary, as in the thread. A child killed past the grace takes the units it finished with it from the report (the run fails with `job.child_killed`), though their folders and `run.json` files stay on disk; in the thread a sweep that never stopped could not be killed at all.
+
+**Not verified:** the tests run each of the four kinds through `_execute_experiment` in a real child on Windows with fake blocks that subclass the real ones and train nothing (events, report, `run_dir`, files and no tracker export equal to the thread's; a stop honoured after the unit in flight; a child that dies mid-job), the same kinds locally in the thread, and the real block classes with a real `ExperimentConfig` whose missing section makes `setup` fail with the same error in the child and in the thread. No real K-fold, search or comparison trained in a child, no GPU, nothing on Linux or macOS, the page was not opened against such a run, and nothing ran behind a real login proxy.
+
+**Alternatives considered:**
+
+- *A child per fold, trial or architecture.* A crash would cost one unit instead of the job, but the block's loop, its stop between units and its group `run.json` would move into the server, and every unit would pay the Python start and the training stack import.
+- *Keep reading `_train_result` in the child and rely on these blocks not having one.* It holds today, and the first block that keeps its last training result would report that model's folder as the job's, which the thread never did; an explicit flag costs one field.
+- *Move them with the strategies of `strategies.py` in one change.* Those run through other executors and their own report sections; one slice each keeps the diffs reviewable.
+## ADR-252 — In server mode the group strategies of every task run in the child process too
+
+**Date:** 2026-11-25
+**Status:** Accepted
+**Extends:** ADR-248 (a server job's training in a child process), ADR-251 (classification's blocks of several models in the child), ADR-212 (phase 1, first item: one process per job), ADR-111 (stop points), ADR-249 (an upload deleted after the run that read it)
+
+**Context:** after ADR-251 the jobs of `strategies.py` were the last built-in trainings of a server job still in the server's thread: model comparison, sweep, the regression and segmentation K-fold, replicates and the paired comparison, for every task. They do not run a Block: each `_execute_*` calls one orchestrator function (`run_model_comparison`, `run_sweep`, the task's K-fold front, `run_replicates`, `run_replicated_comparison`) through `asyncio.to_thread`, with a runner or a config object, the job's event pump and its stop token, then turns the result into a report, summary files and a History group. ADR-248's protocol names a Block and its config; none of these arguments is JSON as it stands.
+
+**Decision:**
+
+- A second kind of spec, `{"kind": "call", "function": "module:QualName", "args": [...], "kwargs": {...}, "lang", "grace"}`. The child (`job_worker._call`) imports the function, reads the arguments, calls it with its own event pump and token, and ends with `job_end` carrying `result`. Everything else is ADR-248's, unchanged: the scrubbed environment and `VISIONFORGE_HOME`, the temporary working folder, events as JSON lines on the private pipe, the `stop` line, the kill past `STOP_GRACE_S`, `job.child_died` for a child that exits without `job_end`, the kill when the awaiting task is cancelled.
+- `job_call.call_in_job(run_id, fn, *args, decode=..., **kwargs)` replaces the five `asyncio.to_thread` calls. For a job whose `JobState.isolated` is false it is `asyncio.to_thread(fn, *args, **kwargs)` with the same objects, so a local install and a local job do not change. For a server job it builds the spec, runs it with `job_process.run_in_child`, feeds the child's events to the job's own pump in order, and rebuilds the result with `decode`. A failure in the child raises `ChildCallFailed` carrying the run's error; `_run_group_job` records that text as it is. The child words an exception exactly as `_run_group_job` does (`f"{type(e).__name__}: {e or tr('run.no_message')}"`), so an error reads the same in both paths.
+- **The crossing** (`job_wire`, standard library only, used on both sides). Plain JSON values cross as themselves, NaN and infinities as `json`'s `NaN`/`Infinity`. The rest is a one-key object: `$path` (a `Path`, made absolute where it is written), `$tuple`, `$items` (a dict whose keys are not all plain strings: the int seeds of a paired comparison's `per_seed`, or a key starting with `$`). Argument-only tags, written by `job_call` and read by `job_wire.child_arguments`: `$config` (a runner's config dict, wrapped by the call site as `RawConfig`, validated against the runner's `config_type` and dumped with `pinned_config`, so its paths mean what they meant in the server's folder), `$model` (a config object, the K-fold's, with its class and `pinned_config`), `$runner` (a runner rebuilt in the child from its class and handed the child's token, as `give_cancel_token` hands the server's), `$token`, `$progress`. A dataclass crosses as its fields and the call site's decoder rebuilds it (`trials_of(ComparisonTrial | SweepTrial | ReplicateTrial)`, `kfold_report`). A numpy scalar becomes its number. Anything else (a callable other than the pump, an array, an unknown object, a runner that holds state of its own) is a `TypeError` before the child starts, and the run fails with it. Nothing is pickled.
+- **Where the names come from.** The function, the runner class and a config class are read by `import_path` off objects in the server's memory: the module attributes `strategies.py` looks up, the runner `strategy_routes` built, the config `_start_task_cv` validated. A value from a request is data: a dict of it that looks like a tag is written as `$items` and read back as the same dict, so a request can never name something for the child to import. `job_call` says so where it builds the spec.
+- **What runs where after the call.** Every step after the orchestrator returns stays in the server, in the order the thread ran it: `job_was_stopped`, the "all failed" check, `_comparison_report`, `finish_sweep`, `finish_kfold`, `finish_replicates`, `finish_replicated_comparison`, `_record_comparison_group`, `write_group_summary`, the History group, `_ended_run` and the log message. They train nothing and are short; they need the server's token (a stop is read from it), the runner the server holds (`runner_metric_direction`, `config_type`) and the profile's `models_dir`; and keeping them in one place means one code path for both modes. `_ended_run` still names no run folder (`run_dir: None`), so ADR-249's cleanup finds the group's `run.json` by time, written by the server after the child ended, as it did in the thread. These strategies export nothing to the trackers, in either path.
+- **The K-fold fronts** (`run_regression_cross_validation`, `run_segmentation_cross_validation`) move from `strategies.py` to `task_kfold.py`, re-exported by `strategies` so `strategy_routes` and the tests still find and replace them there. The child imports the front by that small module's name instead of importing `strategies.py` and with it the server's routes.
+- **Stop.** The orchestrators read the runner's token between units and the runners hand it to the training in flight; the K-fold front takes the token itself. In the child those are the child's token, set by the `stop` line, so the job stops where `_STOP_POINTS` says (`model`, `trial`, `fold`, `replicate`), and the server's own token, already cancelled, makes `job_was_stopped` read the job as stopped.
+
+**Consequences:** in server mode no built-in training of any job runs in the server's thread any more: a crash or an OOM kill in a sweep, a K-fold or a replicate set fails that job only. The whole strategy is one child: one Python start and one import of the training stack per job. A config dict crosses validated and dumped: the units see every default filled in and absolute paths, which they saw after their own validation anyway; the server keeps the dict it was given for the report and the History group. A paired comparison's report comes back with its int seed keys; tuples come back as tuples.
+
+**Known limits:** a runner crosses only when it holds no state of its own besides the stop token and the event pump; a custom task's runner holds its task and is refused with a `TypeError` (custom tasks are still off on a server, ADR-212). A child killed past the grace takes the units it finished with it from the report (the run fails with `job.child_killed`), though their folders and `run.json` files stay on disk, and no summary or History group is written. A result type the crossing does not know fails the job in the child instead of running in the thread.
+
+**Not verified:** the tests run each of the five through its `strategies._execute_*` in a real child Python on Windows, the four with a runner through their real orchestrators over a stand-in runner that trains nothing, the K-fold with a stand-in front: events, run dict, report and every file written (units, summaries, History group) equal to the thread's, the int keys of a paired comparison kept; a stop honoured at the unit in flight; a child that dies mid-job; an error worded as the thread words it (sweep, K-fold); the same kinds locally in the thread; a runner that cannot cross. The crossing has unit tests (NaN, infinities, paths, tuples, int keys, a request dict that looks like a tag, dataclasses, numpy scalars, the refusals). No real training of any strategy ran in a child, no GPU, nothing on Linux or macOS, the kill past the grace was not run per strategy (ADR-248's tests cover it), the page was not opened against such a run, and nothing ran behind a real login proxy.
+
+**Alternatives considered:**
+
+- *Run the whole body in the child, report and History group included.* The child would need the profile's models folder and the runner's metric direction, the report would be written by a process that may be killed after writing half of it, and the stop would have to be read from the child's token alone; the steps after the call are bookkeeping and gain nothing from the isolation.
+- *Pickle the arguments and the result.* One line of code, and a pickle from the child would run code in the server when read, and one from the server would let anything that reaches the pipe name what the child runs; JSON with a closed set of tags cannot.
+- *Name the function by a key in a fixed table instead of `module:QualName`.* Safer against a forged spec, but the spec only ever comes from the server's own pipe (ADR-248), and the tests replace the orchestrators the way the routes look them up.
+- *Leave the K-fold fronts in `strategies.py`.* The child would import `strategies.py`, and with it FastAPI and the server's routes, for every K-fold job.
+
+## ADR-253 — Saved tokens are encrypted at rest when the operator gives a key
+
+**Date:** 2026-11-26
+**Status:** Accepted
+**Extends:** ADR-212 (phase 1: tokens encrypted at rest), ADR-171/172/174/175/200 (one token file per profile and service), ADR-250 (operator secrets come from the environment), ADR-248 (the child's scrubbed environment)
+
+**Context:** the Hugging Face, W&B, Comet, Zenodo and GitHub tokens of a profile are text files under the config folder (`<service>-tokens/<sha256>`). On a server that folder holds every person's publishing tokens, and anything that copies it (a backup, a disk image, a synced drive) copies them all. ADR-212 lists encryption at rest in phase 1. The standard library has no authenticated cipher.
+
+**Decision:**
+
+- **The key is the operator's and comes from the environment:** `VISIONFORGE_TOKEN_KEY`, a Fernet key, like the GitHub OAuth secret (ADR-250). Never a flag (a command line shows in the process list) and never a file VisionForge writes beside the tokens (a key stored with what it locks protects nothing). The child of a job does not receive it: its name carries `TOKEN` and `KEY`, which `child_env` drops.
+- **Opt-in, in either mode.** Without the variable nothing changes. With it, `write_token` writes `vf-fernet-v1:` followed by the Fernet token (AES-128-CBC with HMAC-SHA256, `cryptography`), and `read_token` opens it. The cipher is read from the environment on each call (`token_cipher.token_cipher`), with no state in the process.
+- **`cryptography` is the new `server` extra,** imported only when the variable is set; the local install does not grow. The `dev` extra and the Docker image carry it.
+- **A sealed file is bound to its place.** What is encrypted is `"<service>/<file name>\0<token>"`; a file copied onto another profile's or another service's name does not open. Fernet has no associated data, so the binding is inside the plaintext and checked after decryption.
+- **Migration is on read.** A plain file read while a key is set is rewritten sealed and its token returned, so turning the key on needs no command. The panel's `GET /token` reads the token to answer `configured`, which also migrates it.
+- **Rotation.** Several keys separated by commas: the first seals, every one opens, and a token opened by a later key is rewritten under the first.
+- **What cannot be opened is no token.** A sealed file with no key set, or with no key that opens it, or tampered with, reads as `None` with a warning that names the service and the profile and never the content; `configured` is false and the person saves again, which replaces the file.
+- **A key that cannot work stops the start.** `visionforge gui` checks the variable before `start_server`: a value that is not a Fernet key, or the variable set without `cryptography` installed, is an argument error whose message does not carry the key. In server mode with no key the server logs a warning that saved tokens are plain text.
+
+**Consequences:** a copy of the config folder without the key holds no usable token. Losing the key loses every saved token; each person pastes theirs again. `configured` now costs a file read and a decryption per panel load. The dataset providers' `credentials.json` and the Colab CLI login stay plain: both are off in server mode (ADR-212, ADR-219).
+
+**Known limits:** this protects the files, not the process. The key lives in the server's environment and memory; whoever runs code as the server's system user reads both (on Linux, `/proc/<pid>/environ`), and that includes a job's child until it runs under another account or in a container (ADR-248). A token nobody reads stays under the old key after a rotation; there is no command that re-seals every file. *Amended 2026-11-26:* the page now says it. `GET /api/session` carries `tokens_encrypted` (null on a local install) and each of the five token panels shows one line on a server: encrypted on disk, or plain text the operator can read.
+
+**Not verified:** the key delivered by a Docker or systemd secret on a real server; the tests set the variable in their own process. A rotation over many profiles. `cryptography` versions other than the installed 50.0.2.
+
+**Alternatives considered:**
+
+- *A key VisionForge generates and stores in the config folder.* Zero setup, and every backup of the folder carries the key with the ciphertext.
+- *The OS keyring (`keyring`).* Right for a desktop; a headless server or a container has no keyring service.
+- *A key derived from each person's login.* The proxy gives a name, not a secret (ADR-213); a key derived from the name is derivable by anyone.
+- *`--token-key-file`.* A second way to say the same thing; a secret mounted as a file is one `export VISIONFORGE_TOKEN_KEY="$(cat file)"` away.
+- *Refuse to start a server without a key.* It would break every phase 0 install on upgrade for a group that already trusts its members; a warning says it instead.
+- *AES-GCM with the binding as associated data.* Cleaner binding, but Fernet brings key rotation (`first seals, all open`) and a versioned token format with no nonce handling of ours to get wrong.
+
+**Amended 2026-12-04: the key can come from a file, through a script in front of the server.** The docs said to deliver the key "as a Docker or systemd secret", and nothing read one: a secret is a file, and the server reads only the variable. The decision above still holds (no `--token-key-file`, the variable is the one source the code reads). `deploy/server/load-secrets.sh`, a POSIX `sh` script, sits in front of `visionforge gui` and exports `VISIONFORGE_TOKEN_KEY` and `VISIONFORGE_GITHUB_CLIENT_SECRET` (ADR-250) when they are unset, from the first of `<VARIABLE>_FILE`, `$CREDENTIALS_DIRECTORY/<variable>` (systemd `LoadCredential=`) and `$VISIONFORGE_SECRETS_DIR/<variable>`, by default `/run/secrets` (Docker), with the name in lower case. It drops the `_FILE` variable and the trailing newline, logs only the file it read, and stops with exit code 78 when the variable and its `_FILE` are both set, the `_FILE` cannot be read or the file is empty: a secret the operator meant to give and that did not arrive would otherwise leave tokens in plain text without a word. `deploy/server/docker-compose.secrets.yml` mounts the key as a Compose secret with the script as `entrypoint`; `deploy/server/visionforge.service` is a systemd unit with `LoadCredential=`. *Verified:* `tests/gui/test_load_secrets.py` runs the script under `sh` (dash on Linux): each source, their order, a value already set kept, the three refusals without the value in the output, the arguments passed intact; `docker compose config` of the override; `systemd-analyze verify` of the unit (only the example paths are missing). *Not verified:* the stack started with the secret and the unit under a real systemd; macOS `sh` (the test is skipped on Windows).
+
+## ADR-254 — A server job's child can start through the operator's sandbox command
+
+**Date:** 2026-11-26
+**Status:** Accepted
+**Extends:** ADR-212 (phase 1, first item: no read access to the config folder), ADR-248 (the child process), ADR-214 (each person's dataset folders), ADR-253 (tokens at rest)
+
+**Context:** ADR-248 gave each server job a process, an environment without tokens and a folder of its own, and said what it could not give: a child of the server's own system user opens every file that user can, the config folder and the other people's folders included. It left the answer to "a container or another account" and noted that either "can wrap this same child command later without changing the protocol". How to sandbox differs by host (bubblewrap, a rootless container, `systemd-run`, `sudo -u`), and none of them can be chosen from inside a Python package.
+
+**Decision:**
+
+- **One variable, the operator's command.** `VISIONFORGE_JOB_WRAPPER` holds a command line. The server splits it into words (`shlex`; on Windows without POSIX rules, quotes stripped) and puts them in front of the child's own command: `<wrapper words> <python> -m visionforge.gui.api.job_worker`. The wrapper inherits the child's pipes, so the protocol, the stop line and the events are unchanged. Unset, the command is what it was.
+- **The environment, like the token key and the GitHub OAuth App** (ADR-250, ADR-253): operator configuration that only a server reads. A local install starts no child and ignores it.
+- **The server tells the wrapper which folders the job is for,** in three variables added to the child's scrubbed environment only when a wrapper is set: `VISIONFORGE_JOB_WORKDIR` (the job's temporary working folder, read-write), `VISIONFORGE_JOB_WRITE` (the folders the person's job writes into: `models`, `graphics`, `logs` and `reports` of their profile; amended 2026-11-30, below) and `VISIONFORGE_JOB_READ` (the dataset folders that person's request could read, own folder first, ADR-214), the last two joined with `os.pathsep`. `_submit_job` binds them in a context variable around the job's start (`job_wrapper.job_folders`), which `asyncio.to_thread` carries to the thread that starts the child, so no executor changed. The wrapper gets nothing else from the operator's environment: `child_env` still drops it, so its own options go on its command line.
+- **Refused at start, not at the first job.** `visionforge gui --server` exits with an argument error when the variable cannot be split or its first word is not a program on the machine, and logs which program jobs start through. A wrapper that disappears later fails that run with `job.child_start`; the server and the queue go on.
+- **A reference wrapper, `deploy/server/job-sandbox-bwrap.sh`** (bubblewrap, Linux): the system read-only, `--ro`/`--rw` folders the operator lists (the Python environment, the weight caches), the job's three places, a PID namespace that dies with the wrapper, the network and the NVIDIA device files kept. The runs folder is created outside the sandbox when it does not exist yet.
+- **Custom tasks and user-supplied checkpoints stay off.** The server cannot tell a wrapper that confines from `env` or `nice`. Opening them is a separate decision that needs a wrapper verified with a real training on a real server, and a switch the operator turns on knowingly.
+
+**Consequences:** an operator on Linux can keep a job's code away from the tokens, the other people's folders and the server's code today, with a script they can read. The kill of ADR-248 reaches only the wrapper process: the wrapper must take the job down with it (`--die-with-parent`, `setpriv --pdeathsig`), or the job ends by itself only when it reads the end of its input. A wrapper that changes the user (`sudo -u`) must also give that user the working folder, which the server creates with mode 0700, and cannot be killed by the server at all; a sandbox of the same user has neither problem, which is why the reference is bubblewrap. Datasets are read-only inside the reference sandbox, own folder included; a training does not write there.
+
+**Known limits:** the three variables are the whole contract; a job that needs another folder (a cache outside the listed ones) fails inside the sandbox with a permission error worded by the library that hit it. The network stays open in the reference wrapper. The server does not check what the wrapper does.
+
+**Not verified:** a GPU through the bound device files, the weight caches (`--rw`) with pretrained weights downloaded inside, and a native Linux server; the trainings of the amendment below ran on the CPU without pretrained weights. The reference script was run on Ubuntu 24.04 under WSL2 with bubblewrap 0.9.0, as root and as `nobody`, around a probe process: the config folder and another person's folder did not exist inside, the datasets and the system were read-only, the runs folder (existing or new) and the working folder were writable, and stdin reached the probe. The tests run on Windows with a Python script as the wrapper: the command, the three variables, a stop through the wrapper, a wrapper that is gone, the folders a submitted job carries, the refusal at start. Nothing on macOS, in Docker, or with `sudo -u`.
+
+**Alternatives considered:**
+
+- *`--job-user`, the server switching account itself.* It needs the server to run as root or hold `CAP_SETUID`, and still leaves every person's folder readable by the one job account; a sandbox with mounts isolates people from each other as well.
+- *Calling bubblewrap from the package.* Linux only, and the binds (where the environment and the caches live, which devices) are the host's to say; a script the operator edits says them better than flags of ours.
+- *A CLI flag.* The value is a command line with its own quoting; inside another command line it is quoted twice. The environment is also where the other operator-only settings already are.
+- *Opening custom tasks when a wrapper is set.* The variable being set proves nothing about what it does.
+
+**Amended 2026-11-30: every output folder is writable, and a real training ran inside the sandbox.** `VISIONFORGE_JOB_WRITE` named only `profile.models_dir`. A named profile's job also writes under `reports`, `graphics` and `logs` of the same profile (`Profile.output_paths`): a K-fold, a search or a model comparison of the classification leaves its summary there, from the child. Inside the reference sandbox those folders did not exist, so the job created them in the sandbox's own temporary root, ended as completed, and the files were gone with the sandbox: a real 2-fold K-fold lost its `cv_summary.json` without any error. `submission.job_folders_for` now names the four folders (the default profile, which has no root, still names its `models_dir`), and the reference script binds `/etc/fonts`, whose absence made fontconfig complain on every plot. `tests/gui/test_job_sandbox_bwrap.py` runs the reference script itself where bubblewrap is usable: what a job reaches and does not, a stop through the sandbox, and (`slow`) a real classification and a real K-fold with torch loaded from an environment bound read-only. They passed on Ubuntu 24.04 under WSL2 (bubblewrap 0.9.0, torch 2.15.0 CPU) as root and as `nobody`, and the CI job `sandbox (bubblewrap, real training)` runs them on every change. The test is what found the lost summary. Custom tasks and user-supplied checkpoints stay off: the remaining items under **Not verified** and the operator's switch are still to do.
+
+## ADR-255 — On a server, a person's own task files are imported only in a job's child, behind an operator switch
+
+**Date:** 2026-11-30
+**Status:** Accepted
+**Extends:** ADR-058 (custom tasks), ADR-212 (phase 1), ADR-216 (route classes), ADR-248 (the child process), ADR-252 (a call in the child), ADR-254 (the operator's sandbox command)
+
+**Context:** custom tasks are off on a server (ADR-216): they are files in `user_tasks/` of the server's working folder, one registry for the whole process, and everything about them runs the researcher's code inside the server. Listing them imports the files, `GET /api/custom/{key}/schema` calls the Config class they define, and a run trains in a server thread. ADR-254 gave the operator a sandbox in front of each job's child and left this open: "a switch the operator turns on knowingly". A real training has since run inside the reference sandbox (ADR-254, amended). Opening the existing routes as they are would bring a person's code into the process that holds every token and every other person's folders, whatever sandbox the jobs have.
+
+**Decision:**
+
+- **The server's own process never imports code a person brought.** Everything that needs the code (which tasks a file registers, their form schema, later a run) happens in a job's child (ADR-248), started through `VISIONFORGE_JOB_WRAPPER` with the scrubbed environment and a working folder of its own. What comes back is JSON, checked as data.
+- **The operator's switch is `--allow-user-code`,** refused without `--server` and refused at start when `VISIONFORGE_JOB_WRAPPER` is not set. The server still cannot tell a command that confines from one that does not (ADR-254), so the start-up log says, as a warning, that people's code runs behind that command and reaches what it lets it reach. `GET /api/session` reports `user_code`.
+- **A fifth route class, `code`** (`server_mode.ROUTE_CLASSES`): a route that keeps or reads a person's code. It answers only with the switch on and only when listed in `CODE_READY`; `answers` and `closed_routes` take the switch, so the screen hides the rest as before.
+- **Each person keeps task files in their own profile,** `<profile>/tasks/<name>.py`: one lowercase identifier per file, at most 256 KiB each and 32 files, inside the folder the quota already counts. `GET /api/custom-sources` lists them, `PUT /api/custom-sources/{name}` takes a file's text as JSON, `DELETE` removes one.
+- **A file is inspected when it is sent** (`user_task_routes.inspect`): a child runs `user_task_child.describe_tasks` on the folder (a call of ADR-252, the function named by the server, never by the request), told through `VISIONFORGE_JOB_READ` to read only that folder, and returns each task's descriptor, the file it came from, its Config's JSON Schema and whether it owns its loop, plus the import error of each file that failed. A file that does not import, or registers no task, is not kept: the answer is 422 with the child's own error and the previous version, if any, is put back. The inspection counts as a heavy action (ADR-226); after 120 s the server kills the child it started, which is the wrapper, and the wrapper must take the job down with it (ADR-254). A file that imported before and fails in this inspection keeps the tasks it had.
+- **The index is the only thing the server reads.** The report is validated field by field (`user_task_store.StoredTask`: key and file name patterns, built-in keys refused, accent, metric directions, lengths, 4 MiB in all) and written to `<profile>/tasks/.index.json`. `GET /api/tasks` shows the signed-in person's tasks from it instead of the server's `user_tasks/`, and `GET /api/custom/{key}/schema` serves the stored schema. An index that does not validate reads as no tasks.
+- **Not in this step:** running a task (`POST /api/custom/{key}/run`), its strategies, hide and restore, the code tour, user-supplied checkpoints, and the screen. Those routes stay `off`; the task appears in the list and its form loads, and nothing starts it yet.
+
+**Consequences:** a person's tasks are theirs alone: another account's list, schema and folder do not show them, and the keys of two people never meet in one registry because no registry in the server holds them. The local install does not change: no profile folder is a person's, the three new routes answer 404, and `user_tasks/` works as before. The cost of sending a file is one child start (a Python that imports the training-free part of the package). The form schema a task declares is stored and served as the person wrote it, to that person only.
+
+**Known limits:** the inspection proves a file imports, not that its task trains. A file's import can do anything the sandbox allows for up to 120 s, on the CPU, GPU and network the wrapper leaves open. A line of the child's pipe is read whole before it is parsed, so the reader stops at a ceiling and the child is killed (`job_process.MAX_LINE_BYTES`, 64 MiB for a job; 8 MiB for an inspection): a job's code can make the server hold that much for a moment, and no more. `PUT /api/custom-sources/{name}` is refused with 507 when the person's folder is at its quota. The Windows device names (`con`, `nul`, `com1`...) are refused as file names. Deleting a file forgets its tasks without an inspection: a key another file also registered comes back the next time a file is sent. Only the flat layout is taken (`<name>.py`), not `<name>/task.py` with assets beside it.
+
+**Not verified:** a real server with several people; the reference sandbox on a native Linux host; a task file that imports a package the read-only environment lacks. `tests/gui/test_server_user_tasks.py` runs the routes against real children on Windows and Linux (a file sent and listed without the server's `sys.modules` or registry gaining it, another account seeing nothing, a broken file and a file with no task refused, the previous version kept, no secret in the child's environment, the switch refused without a wrapper). `tests/gui/test_job_sandbox_bwrap.py` imports a person's file inside the reference bubblewrap sandbox (Ubuntu 24.04 under WSL2, and the CI job): the config folder and another person's folder did not exist for it, and its own folder was read-only.
+
+**Alternatives considered:**
+
+- *Opening the existing routes with the switch.* The list and the schema import the file in the server; a sandbox around jobs would confine nothing of that.
+- *Parsing the file with `ast` to read the decorator and the Config.* The schema comes from running Pydantic on the class, which may inherit, compute defaults or import the person's other modules; anything short of importing would describe a different task than the one that trains.
+- *Inspecting on every list.* A child start per page load, and a list that can fail. The index changes only when a file does.
+- *One shared `user_tasks/` on the server.* It is the operator's code, not a person's, and one registry for everyone is the shared state server mode was built to remove.
+
+**Update (2026-11-30): a person's task trains, in the job's child, apart from the other runs.**
+
+- **`POST /api/custom/{key}/run` is a `code` route in `CODE_READY`.** On a server that allows people's code it goes to `user_task_runs.submit_user_task` instead of the registry of `user_tasks/`: the task is one of the signed-in person's index (404 otherwise), the job goes through the same queue, limits and quota as any other, and `user_task_child.run_user_task` imports the task's file, validates the config against the task's own Config and runs the generic engine, all in the job's child. `execute_user_task` refuses a job that is not marked for a child, since `call_in_job` would otherwise run the function in a thread of the server.
+- **The config is validated in the child, where the class is.** The server cannot hold the Config class, so a config the task refuses does not answer 422: the run starts and fails with Pydantic's message as its error. The run's name is the config's `name` when it is a plain name, the task's key otherwise.
+- **A run of a person's code writes apart, and only there.** `output.*` is forced to `<profile>/models/own_code` (where the History finds it) and `<profile>/own_code/{graphics,logs,reports}`, and those four are what `VISIONFORGE_JOB_WRITE` names for such a job. `<profile>/models` as a whole is not writable in its sandbox: the run folders of the built-in tasks, whose checkpoints the server's own actions load (a detection checkpoint is unpickled, ADR-218), stay out of its reach. `VISIONFORGE_JOB_READ` adds the person's `tasks` folder to their dataset folders.
+- **No checkpoint action on a run from there, and no continuing.** Test, Grad-CAM, batch prediction, ONNX export, label suspects and `POST /api/runs/{id}/resume` answer 400 for a run folder inside `models/own_code` (`evaluation_routes._reject_own_code_run`), decided by where the folder is and not by what its `run.json` says: every file in it is whatever the person's code wrote. Continuing is refused for the same reason one step removed: it would load that folder's checkpoint in a built-in job, whose sandbox may write the whole profile.
+- **The report is data.** What the child returns is validated (`TaskRunReport`: numeric metrics, bounded strings) and its `run_dir` must resolve inside the person's `models/own_code`; anything else fails the run.
+- **The screen.** A person sends and removes task files in **Minhas tarefas** (server mode, where the routes answer); the task's tab and its form are the ones of a local install. The strategy selector offers only what answers, so a person's task shows the strategies open to it.
+
+**Update (2026-11-30): the screen groups tasks by file and prefills `Base dir`.** `GET /api/custom-sources` returns each task with `source`, the `<name>.py` that registers it (`OwnTaskDescriptor`, a `TaskDescriptor` plus that field; `GET /api/tasks` is unchanged), and **Minhas tarefas** lists each task under its file, a file with none showing no rows. On a server, the custom-task form starts with `data.base_dir` set to the first of `session.dataset_dirs` (the person's own folder, which the server builds from their profile; the same value the dataset download card uses) when the schema's default for that field is empty (`seedCustomForm`); a default the task declares, a Config without the field and a local install are left as they are, and the prefill does not count as a changed field.
+
+*Still closed:* a person's task's sweep, replicates and paired comparison, hide and restore, the code tour, and user-supplied checkpoints. *Known limits of this step:* the History and the export routes read `run.json` and the files of such a run as data written by the person's code (they are served to that person only, and an export uses that person's own token). An event the child sends is kept in the run's log as it came, each up to `MAX_LINE_BYTES`.
+
+*Verified:* `tests/gui/test_server_user_task_runs.py` trains the scaffold's task (`visionforge new-task`) through the real routes in a real child, on Windows and Linux: the run lands in `models/own_code` whatever `output` the browser sent, the server's registry never gains the task, another account neither lists the run nor finds the task, a refused config fails the run naming the field, and a forged run folder gets no checkpoint action. `tests/gui/test_job_sandbox_bwrap.py` trains the same task inside the reference bubblewrap sandbox (WSL2 Ubuntu 24.04, root and `nobody`; CI job `sandbox`), with the built-in tasks' run folder absent inside. *Not verified:* a GPU inside the sandbox, a real server with several people, a task that needs a package the read-only environment lacks.
+
+**Update (2026-11-30): a person's task's sweep, replicates and paired comparison run whole in the job's child.**
+
+- **`POST /api/custom/{key}/sweep`, `/replicates` and `/replicated-comparison` are `code` routes in `CODE_READY`.** Without `--allow-user-code` they stay closed (404, listed in `closed_routes`). With it, and a signed-in person, `strategy_routes._start_custom` hands them to `user_task_strategies.submit_user_strategy` instead of the registry of `user_tasks/`: the task is one of that person's index (404 otherwise), and the job goes through the same queue, limits and quota as any other, with the folders of a run of own code (`own_code_folders`).
+- **The whole job runs in the child, not only the orchestrator.** `user_task_child.run_user_strategy` (a call of ADR-252, the function and the strategy named by the server, never by the request) imports the file, validates the config against the task's own Config, checks the search space or the variants against it, resolves the seeds, runs `run_sweep`, `run_replicates` or `run_replicated_comparison` over a `CustomTaskRunner` holding the child's stop token, and then the same `finish_sweep`, `finish_replicates` or `finish_replicated_comparison` the built-ins use, which write the summary under `<profile>/own_code/reports` and the History group under `<profile>/models/own_code`. ADR-252 kept those finishing steps in the server for the built-in tasks; here they cannot stay there without the server either holding the task's Config (`record_sweep_group` validates against it, the runner gives the metric directions) or reading and rewriting each unit's `run.json` (`write_run_group` tags the children), files the person's code wrote, of any size. In the child they need nothing the child lacks: the stop reaches its token through the `stop` line, and every folder they write is one the sandbox lets that job write.
+- **What the server checks before the queue, without the code:** a path under `output` in the search space or the variants, repeated explicit seeds, a grid axis that is not a non-empty list, a sweep of a task that owns its loop (`StoredTask.owns_loop`, ADR-131), and the number of trainings the job sets out to run (the grid's size or `n_trials`; the seeds or `n_replicates`; variants × seeds), refused past `MAX_OWN_STRATEGY_UNITS` (100). All answer 422. The built-in strategies have no such ceiling on a server beyond the request schemas (replicates ≤ 50, a paired comparison's `n_replicates` ≤ 20; a grid and an explicit seed list have none), so the constant is new and applies only to a person's own code. A search path or override the task's config lacks, and a config the task refuses, fail the run in the child with the message, as the simple run's config does.
+- **The report is data.** What the child returns is validated per strategy (`SweepReport`, `ReplicatesReport`, `ReplicatedComparisonReport`: every field typed, no undeclared field, strings, maps and lists bounded, at most 4 MiB as JSON), its `report_dir` must resolve inside `<profile>/own_code/reports` and every unit's `run_dir` inside `<profile>/models/own_code`; anything else fails the run with no report stored. The run dict names no run folder (`run_dir: None`), like the built-in groups.
+- **The screen** needed no change: the strategy selector of a custom task already offers what `GET /api/session` does not list as closed, so a person's task shows the four strategies where the server runs their code and the single run elsewhere.
+
+*Still closed:* hide and restore, the code tour, and user-supplied checkpoints. *Known limits:* the grid ceiling counts trainings, not time: 100 units of a slow task still hold the person's turn in the queue for as long as they take. A relative `data.base_dir` is refused with 422 before anything is queued, for the simple run and the three strategies (`own_code_config`); the server does not check that an absolute one exists or is readable, the sandbox decides. A sweep over more than 64 axes is refused with 422 too (a report row names at most 64 `overrides`, `MAX_OVERRIDE_KEYS`). The child cuts every `error` of its report to 4000 characters (`MAX_TEXT_CHARS`) and writes a non-finite number as `null` (`bounded_report`), so one unit that fails with a long message or reports NaN does not cost the report; the summary files `core` writes keep the full text. A variant of a paired comparison with more than 64 overrides is refused up front too (ADR-258; before that its report was refused after the training). *Verified:*  `tests/gui/test_server_user_task_strategies.py` runs each of the three through the real route in a real child on Windows with the scaffold's task: the reports, units, summaries and History group all under the person's own-code folders whatever `output` the browser sent, the server's registry never gaining the task, another account finding neither the task nor the runs; a search path the task lacks and a refused config fail the run with the field's name; every 422 above; a forged report (a folder outside, an undeclared field, a wrong type, too many rows, too large) and a job not marked for a child both end as failed runs with nothing stored. the 422s for axes and a relative `base_dir`, a unit failing with a 6000-character message ending as a completed job with the text cut, and a non-finite metric reaching `GET /api/experiment/result/{run_id}` as `null` (that route already answered 200 with a NaN in the report, because Pydantic serialises it as `null`; the test guards it). `tests/gui/test_job_sandbox_bwrap.py` runs the replicates, a two-point sweep and a paired comparison (two variants, two seeds) of the same task inside the reference bubblewrap sandbox (WSL2 Ubuntu 24.04; CI job `sandbox`): the units, the summary and the History group written from in there. A path the child reports is judged as a string before the server resolves it (`inside_folder`): absolute, without `..` and under the person's folder, so a UNC path never makes a Windows server open a connection. *Not verified:* a GPU, a stop in the middle of a strategy of a person's task, and a task that owns its loop through replicates or a paired comparison.
+
+**Update (2026-11-30): hiding a person's task and its code tour.**
+
+- **`POST /api/custom/{key}/hide`, `/unhide` and `GET /api/custom/{key}/code-tour` are `code` routes in `CODE_READY`.** Without `--allow-user-code` they stay closed. `DELETE /api/custom/{key}` stays `off`: a person deletes the file with `DELETE /api/custom-sources/{name}`, and the screen drops **Excluir do disco** where the session lists that route as closed (`ROUTE.customTaskDelete`).
+- **Hiding is a list per person, beside the index:** `<profile>/tasks/.hidden.json`, a JSON list of keys, written aside and renamed over (`os.replace`), and holding only keys the index has (at most 256; an empty list removes the file). Read as data: a file above 64 KiB, not a list, or with a key that is not a task name hides nothing. `hide` answers 404 for a key the person's index lacks; `unhide` of a key that is not hidden changes nothing, as on a local install. Both take the per-person lock of `custom-sources`, and `PUT` and `DELETE /api/custom-sources/{name}` prune the list after writing the index, so a file re-sent keeps its task hidden, and a file deleted, or re-sent without the task, forgets the key: the same key sent later is not born hidden. `GET /api/tasks` leaves the hidden keys out; `GET /api/custom-sources` carries `hidden` per task. A local install lists no hidden task on screen (restoring is `POST /unhide`); a person on a server cannot call the API by hand behind the login proxy, so **Minhas tarefas** marks a hidden task and offers **Restaurar aba**.
+- **The tour needs the imported class, so the inspecting child reads it.** The local tour imports nothing itself but runs `inspect.getsourcelines` on the hooks of the registered `TaskSpec` class, resolved through its inheritance (a hook may come from the person's base class, another of their modules or `TaskSpec`), and checks whether the class overrides `run`. Parsing the file's text would describe a different class in those cases, as ADR-255 said of the schema. `describe_tasks` now adds `code_tour` to each task: `custom_code_parts`, the language-free half of `custom_code_tour` (section id, name, file as folder and name, first line, lines, the note's span, whether the source was readable), trimmed by the child to 2000 lines of 1000 characters per section (`trimmed_tour`). The server validates each section (`StoredSection`: a known id, bounded strings and lines, a note span inside the lines, at most five) with the rest of the index, under the same 4 MiB, and words it per request (`custom_code_sections`: the summary and the note in the page's language). A forged section makes the inspection's answer a 422 and an edited index read as no tasks. An index written before this update has no tour: the route answers 404 asking for the file again.
+
+*Consequences:* the source text a tour shows is whatever the person's code made `inspect` read inside the sandbox, served to that person only; it adds no reach the person's code did not have (a run already writes files they download). A task's index entry grows by its hooks' text, so a person near the 4 MiB index ceiling reaches it sooner.
+
+*Still closed:* `DELETE /api/custom/{key}` on a server. *Checkpoints a person brings:* classification, regression and segmentation take one from the person's own folder, because `load_local_weights` reads it with `torch.load(..., weights_only=True)` (ADR-258 lists them for the screen); detection does not, by ADR-256, unless it is a checkpoint of a run the server wrote; anomaly has no such field. *Verified:* `tests/gui/test_server_user_task_hide_tour.py` against real children on Windows: a task hidden and restored (task bar, `hidden` flag, the file on disk and gone when empty), another person neither hiding nor restoring it, the routes closed without the switch, `DELETE /api/custom/{key}` closed with it, the key forgotten when the file is deleted or re-sent without the task and kept when re-sent with it, an edited hidden list (not JSON, not a list, a path, too many, too large) hiding nothing; the tour of a file's own hooks in both languages with nothing imported in the server, the `train` section of a task with its own loop, another person's 404, the 404 of an index without a tour, a section without source, and forged sections refused from the child and from the index. `CustomTaskManageCard.test.tsx` and `OwnTaskFiles.test.tsx` render the hide action without the delete on such a server and the restore button. *Not verified:* inside the bubblewrap sandbox, on Linux, and in a browser against a running server (the SPA was not rebuilt).
+
+## ADR-256 — On a server a detection config cannot name a file of the person's that Ultralytics would execute
+
+**Date:** 2026-11-30
+**Status:** Accepted
+**Extends:** ADR-215 and ADR-217 (what a config may name on a server), ADR-246 (the dataset upload), ADR-212 (code a user brings)
+
+**Context:** ADR-215 let a config name a path inside the person's own folder and wrote down why that was safe for detection: "nobody can put a file there through the GUI yet, so a detection checkpoint, which Ultralytics unpickles, can only be one the operator placed or one the person's own run wrote". ADR-246 ended that premise: a person sends a .zip and every file of it is unpacked into their datasets folder, whatever its type. Two fields of a detection config hand such a file to Ultralytics 8.4, which runs it:
+
+- `model.weights_path` goes to `YOLO(path)`, which loads it with `torch.load(..., weights_only=False)` (`ultralytics.utils.patches.torch_load`): a pickle, so code.
+- `data.data_yaml` is passed through as it is (`DetectionDataModule.resolve_data_yaml`), and `check_det_dataset` executes its `download` entry (`exec`, or a shell for a `bash` line) when a split it names is missing. The paths inside that file are also read without the server ever seeing them.
+
+So a person on a server could run code of their own in a job's process by uploading two small files, with no `--allow-user-code` and, where the operator set no `VISIONFORGE_JOB_WRAPPER`, as the server's own system user. Every other checkpoint the application loads goes through `torch.load(..., weights_only=True)`.
+
+**Decision:** `confine_config` refuses, on a server, a detection config that names a file the person could have written where Ultralytics would execute it (`_executed_file`):
+
+- `model.weights_path` with the Ultralytics backend, inside the person's own folder, is taken only under the runs the server wrote: `<profile>/models/<run>/...`, never a file directly in `models`, never `models/_*` (the filtered copies of the person's datasets, ADR-084) and never `models/own_code` (the runs a person's own task file writes). Fine-tuning from a previous detection run of one's own keeps working.
+- `data.data_yaml` inside the person's own folder is refused; `data.base_dir`, from which the server writes the YAML itself, is the way to train on an uploaded dataset.
+- A file in a shared folder is the operator's and is taken as before. A local install is unchanged.
+
+The rule sits in `confine_config`, so it covers the run, the strategies, the resume and the evaluation of a stored config, which all pass through it.
+
+**Reason:** the two fields are the only places where the application gives Ultralytics a file chosen by the person, and neither can be made data: Ultralytics has no switch for `weights_only` on a checkpoint that carries the model's class, nor one to turn off `download`. Reading the YAML on the server and refusing a `download` entry was rejected: the file can be replaced by another upload between the check and the training, and its `path`, `train` and `val` entries would still need the same confinement the config gets. Refusing every `.pt` or `.yaml` at upload was rejected too: the type of a file is what the loader decides, not its name, and labels and class lists are legitimately YAML.
+
+**Consequences:** a person can no longer train a detector on a server from a `data.yaml` of their own or start from a detection checkpoint they bring; an operator who wants either places the file in a shared folder. A run recorded with such a field before this change is refused by the routes that re-read its config (test, resume).
+
+**Known limits:** a server that already ran untrusted detection jobs before this change may hold checkpoints written by code a person brought; the rule trusts the run folders as they are. An operator-placed YAML is trusted whole, its paths included.
+
+**Verified:** `tests/gui/test_server_mode_training.py` refuses a detection checkpoint in the person's datasets folder, in `models/_filtered`, in `models/own_code`, directly in `models` and in `reports`, and a `data.yaml` in the person's folder; accepts a checkpoint of a run of the server, a file in a shared folder and a torchvision detector's weights; and leaves a local install alone. The six refusals fail without the change. That Ultralytics 8.4.60 loads with `weights_only=False` and executes `download` was read in the installed package. *Not verified:* an exploit run end to end.
+
+## ADR-257 — The operator lists, exports and erases a person of a server from the command line
+
+**Date:** 2026-11-30
+**Status:** Accepted
+**Extends:** ADR-212 (server mode: operating a shared server), ADR-213 (identity from the proxy, profile slug), ADR-225 (the folder the quota measures), ADR-246/249 (uploads and their deletion), ADR-253 (tokens encrypted at rest)
+
+**Context:** a server keeps everything of a person on disk, but in four places, and nothing let the operator see or act on them as one: the profile folder `outputs/profiles/<slug>/` (runs, plots, logs, reports, own datasets, upload staging in `uploads/`, the `delete_after_run` marks, `profile.json`); the W&B local run folder `outputs/wandb/<slug>/` (ADR-172); one token file per service in the config folder, named by `sha256(slug + "\0" + absolute models folder)` (`profile_tokens.token_file`), so the slug alone does not find it; and the Colab CLI home `<config>/colab/<slug>/`, made only on a local install. The login the proxy sent is stored nowhere on its own: `ensure_profile` names a new profile after it, and a person who renames the profile keeps only the slug. Data-protection law (LGPD, GDPR) expects the holder of such data to answer who is held, to hand a person a copy of theirs and to erase it; an operator could only do that by hand, and getting the token file name or a link inside a profile wrong is easy.
+
+**Decision:** `visionforge server` gets three subcommands, with the work in `gui/server_admin.py` and the parsing in `cli_server.py`:
+
+- **`people [--json]`** lists every profile folder except the default: the login when the saved name still maps to the slug through `user_slug` (otherwise none), slug, bytes (`disk_quota.folder_bytes`, the quota's own measure), the number of `run.json` files under `models/`, the folders in `datasets/`, and the newest modification time of a `run.json` or of `profile.json`.
+- **`export <person> --to FILE.zip`** writes the profile folder under `profile/` and the W&B folder under `wandb/`, file by file (`ZipFile.write` copies in chunks), then `manifest.json`: slug, name, login, time, application version, counts, `tokens_saved` (the services with a token file, plus `colab`), `tokens_exported: false` and the links it skipped. Tokens are never put in the archive, sealed or not: a sealed one is useless without the operator's key and a plain one is a live credential. The file is opened with `"xb"`, so an existing file is refused, not overwritten; a target inside the person's own folder is refused; a half-written file is removed.
+- **`remove <person>`** prints every holding (path, files, bytes) and exits 1 without deleting. With `--yes --server-stopped` it erases the token files, the Colab home, the W&B folder and the profile folder, in that order; a folder is renamed to `.<name>.deleting-<time>` first, so a delete that stops half way never reads as the person's folder. `--yes` without `--server-stopped` exits 2 and deletes nothing.
+- **`<person>` is a slug or a login.** A login is mapped with `normalize_user` and `user_slug`, as the gate does. The folder must pass `resolve_profile`'s checks (a well-formed slug, a direct child of `outputs/profiles`, no linked output sub-folder) and must not itself be a link or a junction; `default` is refused. Nothing below a profile is followed through a link or a junction: an export lists it as skipped, a removal deletes the link and not its target.
+- **Same data location as `gui`:** `outputs/profiles` relative to the working directory and the config folder from `VISIONFORGE_HOME` (else `~/.visionforge`). The commands are run where the server runs; the token file names depend on that absolute path. No new option was added.
+- The commands import neither torch nor ultralytics (`main` skips `apply_opt_outs` for `server` as for `gui`).
+
+**Reason:** a CLI and not an admin screen because the proxy model of ADR-213 has no administrator identity: the server knows a name, not a role, and a screen that erases people would need a role model, its own audit and a new route class. The operator already has a shell on the machine and owns the folders. `--server-stopped` is an attestation and not a check because whether a person has a job waiting or running is known only in the server's memory: the queue is not persisted (ADR-075, ADR-245) and the server writes no pid or lock file. A `run.json` with `status: running` is not proof either, since a crash leaves one behind forever and would block an erasure. Asking the operator to stop the server is the only option that cannot delete the folder a running job is writing to; `export` does not require it, because it only reads, and the docs say that an export taken while the server runs may hold a run that was still being written.
+
+**Consequences:** an operator answers an access, portability or erasure request with one command each, and a backup plan has a written list of folders (`docs/gui/servidor.md`, "Operar o servidor"). Erasing a person needs a stop of the server. A person who signs in again after `remove` gets a new, empty profile with the same slug. What the commands do not reach: rows a profile carried over from a local install may have left in the shared `outputs/mlflow/mlflow.db` (MLflow is off on a server, ADR-223), the server's log in `outputs/logs` (which can name slugs and paths; the file rotates at 10 MB and rotated files older than 7 days are removed), copies in backups, and what was published to the Hub, Zenodo, GitHub, W&B or Comet.
+
+**Verified:** `tests/gui/test_server_admin.py` (28 tests) on real profiles made with `ensure_profile` and tokens written with `write_token`: the listing of two people with login, counts and activity, and a renamed profile without login; the export's members and manifest, no token text in any member, refusal of an existing file and of a target inside the profile; the dry run and `--yes` without `--server-stopped` delete nothing; `--yes --server-stopped` removes the profile (with its upload staging), the W&B folder, the Colab home and both tokens of one person and leaves the other's folder and token intact; `default`, `..`, `..\x`, `a/b`, an empty name and an unknown login are refused; a profile folder that is a link is refused; a link inside a profile pointing outside is skipped by the export and left pointing at an intact target by the removal (made with `os.symlink`, or a junction on Windows when that is refused; skipped where neither can be made); the `server` command does not call `apply_opt_outs`. *Not verified:* these tests on Linux (the run here was Windows 11), an export of a profile of many gigabytes, and a token file written by a server started in another working directory, which these commands cannot find.
+
+## ADR-258 — On a server a person picks a checkpoint from a list of their own files
+
+**Date:** 2026-11-30
+**Status:** Accepted
+**Extends:** ADR-215 and ADR-217 (what a config may name), ADR-227 (the person's own datasets), ADR-255 (own task files), ADR-256 (detection checkpoints)
+
+**Context:** a local install picks `model.weights_path` with a native file dialog (`POST /api/checkpoint/pick`). On a server that route is `off`, so a person had to type the full server path of a checkpoint. `confine_config` already accepts a path inside the person's own folder, and a `.pth` sent in a dataset .zip (ADR-246) loads for the tasks that read it as data, but nothing showed which files qualify.
+
+**Decision:** `GET /api/checkpoints/own?task=<task>` (`api/own_checkpoints.py`, class `owner`, ready) lists the checkpoint files the person may name:
+
+- Under `<profile>/models/<run>/`: only runs the server wrote, by the rule of ADR-256, which `config_scope.py` now exports (`a_run_of_the_server`, `is_server_run_name`) instead of the listing repeating it. Files directly in `models`, `models/_*` and `models/own_code` are not listed.
+- Under `<profile>/datasets/`, for classification, regression and segmentation only. Detection lists no dataset file: Ultralytics unpickles it (ADR-256).
+- Extensions: `.pth` and `.pt` for the three tasks that call `load_local_weights` (`torch.load` accepts either name; a `.safetensors` file would fail there, so it is not listed), `.pt` for detection. `resume.pt`, a run's training state, is skipped. Anomaly has no `weights_path`: its list is empty.
+- Each entry: absolute `path`, `label` relative to the person's folder, `source` (`run` or `dataset`), `size_bytes`, `modified_at`. Newest first, at most `MAX_ENTRIES` (200); the walk goes `MAX_DEPTH` (6) folders down and stops after `MAX_SCANNED` (20000) files, and `truncated` says when a bound cut the list. A symlink or junction is never followed and never listed, and every entry resolves inside the person's folder.
+- On a local install the route answers an empty list, as `GET /api/datasets/own` does: the native dialog is the way there.
+
+The screen shows a chooser fed by the route in the weights field when the session lists `POST /api/checkpoint/pick` as closed; the text input stays.
+
+**Reason:** the listing and `confine_config` share one rule so the screen cannot offer a file the run then refuses; a test feeds every listed file of a fixture tree through `confine_config` for classification and detection, and checks that the files the rule refuses for detection are not listed. A list was chosen over a server-side file browser, which would expose the tree of the person's folder to arbitrary navigation for no gain.
+
+**Consequences:** a person fine-tunes from a previous run, or from a `.pth` they sent, without knowing the server's paths. The list is not a new permission: a path typed by hand is judged by `confine_config` as before.
+
+**Known limits:** a person's checkpoint in a dataset is `torch.load(..., weights_only=True)` data; whether its keys fit the architecture is found when the run starts, non-strictly (`load_local_weights` warns on missing and unexpected keys). A folder with more than `MAX_SCANNED` files may hide the newest checkpoint.
+
+Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now answers 404 for a key the person does not have, as `hide` does (it answered 200 "Aba restaurada" and changed nothing). A paired comparison of a person's own task with a variant of more than `MAX_OVERRIDE_KEYS` (64) overrides is refused with 422 before it is queued (`user_task.too_many_overrides`); its report used to be refused after every training.
+
+**Verified:** `tests/gui/test_server_mode_own_checkpoints.py`: the lists for each task on a fixture tree (runs, a stray file, `_filtered`, `own_code`, `resume.pt`, `.safetensors`, a dataset's files); every listed file accepted by `confine_config` for classification and detection; the detection files the rule refuses absent from the list; another person's files never listed; a directory link (a junction where symlinks are not allowed) out of the folder not followed; newest first, the entry limit, the depth and scan bounds; a local install. `tests/gui/test_server_user_task_hide_tour.py` and `test_server_user_task_strategies.py` cover the 404 and the 422. *Not verified:* a file symbolic link (the test skips where the account cannot create one), a real server with several people, the screen in a browser.
+
+## ADR-259 — `visionforge reproduce` re-trains a researcher-defined task from the local `user_tasks/`
+
+**Date:** 2026-12-02
+**Status:** Accepted
+**Extends:** ADR-210 (`visionforge reproduce`), ADR-058 (custom tasks), ADR-048 (custom models), ADR-135 (experiment bundle)
+
+**Context:** ADR-210 refused a bundle whose run.json says `task: custom:<key>` with exit 2, "not supported yet". The roadmap listed reproduction of researcher-defined tasks as the next step, and the 1.0.0 criteria ask for a stability guarantee for `user_tasks/` and `user_models/`. A bundle never carries code: `experiment_bundle` leaves out every path under `user_tasks/` and `user_models/` (`_PRIVATE_NAMES`), and its documentation says it executes nothing. A built-in task is reproduced with the VisionForge installed on the reproducer's machine, and the environment diff shows the version; a custom task has no version, and its run.json records no hash of its file.
+
+**Decision:**
+
+- A single run or a `replicates` group of a researcher-defined task is reproduced like a built-in one. `core.reproduce.task_of` returns the recorded `custom:<key>` (a `custom:` without a key exits 2); the seed, the dataset, the name `<name>_repro`, the outputs and the verdict (the 95% prediction interval of ADR-210) are unchanged. K-fold, sweep and paired comparison bundles still exit 2.
+- The code is the reproducer's own. `cli_strategies.reproduce_runner_for` sends `custom:<key>` to `tasks.registry.get_task`, which imports the files of `user_tasks/` in the working folder (the discovery the local GUI uses, ADR-058), and trains through `CustomTaskRunner`, the runner the replicate group itself used. Built-in tasks still go to `runner_for`. A key that no local file registers exits 2 before any training, with the registry's message (the key, the tasks available, `user_tasks/`). `core` still receives the dispatcher as an argument and imports nothing from `tasks/`.
+- The log (stderr) names the file the task's code came from and says that the bundle does not carry it and that its sameness with the code that trained the record is not checked. A config that names `model.custom_model` gets the same warning for `user_models/`, where the model factory already built it from before this change.
+- The JSON on stdout keeps its keys; the metrics compared are the custom runner's (the names the task declared, plus `test_<name>` when it has a test loader), read against the record by name as `run_groups` writes them.
+
+**Reason:** loading the task from the reproducer's `user_tasks/` keeps the trust boundary where ADR-005/048/058 put it: the user's own filesystem runs the user's own Python, and a ZIP received from someone else is still data that runs nothing. Carrying the task's source in the bundle and executing it on reproduction would make opening a bundle run a stranger's code; that is a change to the security model and to ADR-135, and it is not taken here. The researcher who publishes a custom task publishes its file next to the bundle, and the reproducer places it in `user_tasks/`, as with any other task file.
+
+**Consequences:** a published replicate set of a custom task can be checked with one command, given the task's file and the data. The verdict says whether the reproduced seed falls in the group's prediction interval; it cannot say that the local file is the one that trained the record, so a different file reads as a different result, not as an error. The warning says so on every run.
+
+**Known limits:** no hash of the task file or of a `user_models/` file is recorded in run.json, so the comparison of code is left to the reproducer. `user_tasks/` is read relative to the working folder; there is no flag to point elsewhere. A task's file that fails to import is logged and skipped by discovery, so it reads as a key that is not registered.
+
+**Verified:** `tests/core/test_reproduce.py`: `task_of` returns `custom:<key>` and refuses an empty key; the plan of a custom single run and of a real `write_run_group` replicate group (task inherited from the child), with name, seed, dataset, outputs and the recorded values under the declared names; the `model.custom_model` warning, and no warning without it. `tests/test_cli_reproduce.py`: a custom bundle whose key is not in `user_tasks/` exits 2 naming it, with no run folder; end to end on CPU, the task `visionforge new-task` scaffolds trained as two seeds with `run_replicates` and `CustomTaskRunner`, grouped, bundled, the registry cleared, and `visionforge reproduce` run from the folder holding `user_tasks/`: exit 0, `inside_interval`, the run under `--output`, a delta of 0 for the retrained seed and the warning naming `repro_task.py` on stderr. *Not verified:* a GPU, a Level 2 task (its own `run`), a task with a test loader, and a `user_models/` model trained end to end through `reproduce`.
+
+**Alternatives considered:**
+
+- *The bundle carries the task's file and `reproduce` imports it.* It would make a received ZIP run code; rejected for the trust reason above.
+- *Record a hash of the task file in run.json and refuse a mismatch.* It changes the run.json contract (ADR-013) and every custom run's record; left for a later decision, and with it the choice between refusing and only reporting a mismatch.
+- *Accept `custom:<key>` in `runner_for`.* It would also open custom tasks in `visionforge run` strategy envelopes, a change of that command that this decision does not need.
+
+**Amended 2026-12-02 (ADR-260):** a paired comparison bundle is no longer refused: every variant is re-trained on one seed and the verdict is on the paired differences. K-fold and sweep bundles still exit 2.
+
+**Amended 2026-12-04 (ADR-266):** run.json now records a hash of the task file and of the `user_models/` file, and `reproduce` reports whether the local files hash alike. The "Known limits" line about no recorded hash and the warning that the sameness "is not checked" no longer hold; a different file is still not an error and does not change the verdict.
+
+**Amended 2026-12-04 (ADR-267):** a sweep bundle is reproduced too (its winner, without a verdict). K-fold bundles still exit 2.
+
+**Amended 2026-12-04 (ADR-268):** a K-fold bundle is reproduced too (the whole K-fold on its recorded folds, a provisional verdict on its mean). No researcher-defined task has a K-fold, so for one nothing changes.
+
+## ADR-260 — `visionforge reproduce` judges a paired comparison by the prediction interval of one paired difference
+
+**Date:** 2026-12-02
+**Status:** Accepted
+**Extends:** ADR-210 (`visionforge reproduce`), ADR-259 (researcher-defined tasks), ADR-061 (replicated comparison), ADR-135 (experiment bundle)
+
+**Context:** ADR-210 and ADR-259 refused a `replicated_comparison` bundle with exit 2. What such a bundle publishes is a difference between variants, not one variant's number: every variant trained on the same seeds, and the paired test, its interval and the Holm flag are computed on `x_A(s) − x_B(s)`. A replicate group's verdict (one new seed against the group's prediction interval) does not judge that claim. The group's run.json already holds what a difference verdict needs: per variant, its `overrides`, its `aggregates` and one child per seed with `seed`, `status` and `metrics` (`run_groups._copy_comparison_group`); `comparisons` carries `n_pairs` and `mean_difference` (A − B) for the comparison's own metric. The project owner chose this rule among the candidate formulations for K-fold, sweep and paired comparison; K-fold and sweep wait for their own decision.
+
+**Decision:**
+
+- `bundle_kind` accepts `replicated_comparison`. The seed is one that every variant of the group finished: `--seed`, which must be one of the group's seeds and finished by every variant (else exit 2 listing the seeds they all finished), or by default the first such seed in the group's order. No such seed, or fewer than two recorded variants, exits 2.
+- Each variant trains once on that seed: the recorded config, the variant's recorded `overrides` applied by the comparison's own `_set_nested`, then the name `<name>_<variant>_s<seed>_repro`, the seed, the dataset and the outputs as for a replicate seed. Every variant's config is validated before the first trains. Cost: V trainings, against V·n for the original.
+- For each pair of variants (A, B), in the group's order with A the earlier (the orientation `comparisons` records), and each metric, the recorded differences `d_s = x_A(s) − x_B(s)` are rebuilt from the children over the seeds both finished with a finite value; `d̄` is their mean and `s_d` their sample standard deviation (ddof = 1). The reproduced difference `d' = x_A' − x_B'` is inside when `d' ∈ d̄ ± t(1 − 0.025/m; n − 1) · s_d · √(1 + 1/n)`, with `m = V(V − 1)/2` the number of pairs: a Bonferroni split of the family's 5% over the pairs. With `m = 1` the quantile is ADR-210's `t(0.975; n − 1)`.
+- Fewer than two pairs, or a `d̄`, `s_d` or interval end that is not finite, gives no interval for that pair and metric (`inside: null`), and a report whose rows all lack one is `no_interval` with exit 0, as ADR-210 does for a replicate group. With every difference equal (`s_d = 0`) the interval is the point `d̄`, as a replicate group's with `std = 0`. A difference a run reported as NaN or infinite, where there is an interval, is outside.
+- The interval is not clipped to any domain. The difference of two [0, 1] scores lives in [−1, 1], and `metric_domain` guesses the scores' scale from the name, not their difference's; a clip to [−1, 1] could only matter when that guess is wrong.
+- `metric_direction` (the group's for its metric, the name heuristic for the others) is reported per row and never flips the sign: the interval is two-sided, so the verdict does not depend on it.
+- Before any training, every recorded comparison with a finite `mean_difference` is checked against the children: the rebuilt `d̄` for its `label_a − label_b` and metric must match it (relative tolerance 1e-9, absolute 1e-12) and its `n_pairs` must equal the rebuilt count. A mismatch, or a comparison naming a variant the group does not record, exits 2 with "the bundle is inconsistent": the verdict would otherwise be built from numbers the record does not state.
+- The command's verdict and exit code are the pairs': `outside_interval` (exit 1) when any pair and metric left its interval, as ADR-210 does across metrics. Beside them, each variant is judged against its own `aggregates` as a replicate seed is (ADR-210's 95% prediction interval, clipped as there), with its own `verdict`; that verdict is informative and does not change the command's.
+- The JSON keeps `bundle`, `kind`, `seed`, `environment_diff` (from the first variant's new run) and `verdict`, and replaces `run_dir`/`metrics` with `pairs` (per pair and metric: `variant_a`, `variant_b`, `name`, `direction`, `n_pairs`, `mean_difference`, `std_difference`, `recorded` and `reproduced` difference, `delta`, `pi95`, `family_size`, `quantile_level`, `t_quantile`, `inside`) and `variants` (per variant: `run_dir`, `metrics` rows as for a replicate seed, `verdict`). `question` and `not_guaranteed` state what the verdict answers and what it does not.
+- No change to run.json or to the bundle.
+
+**Reason:** the verdict judges the quantity the comparison claims, with the rule ADR-210 already applies to one seed: the prediction interval of one new observation [Spence & Stanley 2016, "Prediction Interval for Means", the case N₂ = 1], here of one new paired difference. Pairing is what made the comparison's test sensitive (ADR-061), and the same pairing makes the tolerance the spread of the differences, not of each variant, so a reproduction where both variants move together (another GPU, another library version) is judged by what it changes in the difference. The per-variant check stays visible because a shift of both variants is worth seeing, but it cannot decide: the record makes no claim about the variants' absolute numbers beyond their own aggregates, and folding it into the verdict would let a uniform environment shift fail a difference that repeated. The Bonferroni split keeps the family-wise false alarm at 5% when V > 2; with `n = 5` and `m = 3` the quantile goes from 2.776 to 3.961. Rebuilding `d̄` and `s_d` from the children, instead of `s_d = mean_difference / effect_size`, works for every metric (the comparison records statistics only for its own metric) and for `d_z = 0`, and the check against `mean_difference` turns a record that disagrees with itself into an error instead of a verdict.
+
+**Consequences:** a published paired comparison can be checked by a third party with V trainings on their own copy of the data. The verdict answers "does the paired difference repeat on one recorded seed?". It does not say that the comparison's significance or its conclusion would repeat; one seed cannot say that, and the output says so. As in ADR-210, retraining a recorded seed is tolerant: in a deterministic environment the delta is about 0, and the interval allows the between-seed spread of the differences. A comparison of few seeds gives a wide interval (`t(0.975; 1) ≈ 12.7` with two seeds), and an imprecise original makes "inside" say little [Patil, Peng & Leek 2016]; that is the honest width for that evidence.
+
+**Known limits:** the Bonferroni split is over pairs only; several metrics are judged without a correction, as ADR-210 already does for a replicate group. The differences are assumed i.i.d. across seeds (true by construction: same seeds, same split) and roughly normal, which nothing checks below 8 pairs (`significance._MIN_PAIRS_FOR_NORMALITY`). The default seed is the first that every variant finished, so a variant that failed every seed makes the bundle not reproducible, even if the other variants could be compared. A variant's run without a test split, where the comparison recorded test scores, exits 2 after the variants trained before it.
+
+**Verified:** `tests/core/test_reproduce_comparison.py` (38 tests): the interval by hand for n = 5, m = 1 (t = 2.7764, `0.03 ± 0.04809`) and for V = 3, m = 3 (t = 3.9608 from `scipy.stats.t.ppf(1 − 0.025/3, 4)`, `0.03 ± 0.06860`); a difference just inside (0.078) and just outside (0.0782); three variants where 0.095 is outside the m = 1 interval and inside the m = 3 one; fewer than two pairs; `s_d = 0` (only the recorded difference passes); a non-finite interval; a "lower is better" metric keeping the A − B sign; a NaN reproduction; the pairs' verdict inside while both variants are outside their own intervals; a requested seed one variant did not finish, a seed outside the group, no common seed, fewer than two variants; a recorded `mean_difference` changed, of flipped sign, an `n_pairs` changed and an unknown label, all refused before training; a bad override path; every config validated before training. `tests/test_cli_reproduce.py`: exit 0 and 1 by the difference, exit 2 for an inconsistent record and for a seed a variant did not finish; end to end on CPU, two variants (`training.learning_rate`) over two seeds of a 1-epoch regression run with `visionforge run`, bundled and reproduced: exit 0, `inside_interval`, each variant's run under `--output`, a delta of 0 for every pair and metric. *Not verified:* a GPU, a comparison of a researcher-defined task end to end, more than three variants.
+
+**Alternatives considered:**
+
+- *Re-train the variants on n′ new seeds and judge the new mean difference by the replication interval `d̄ ± t · s_d · √(1/n + 1/n′)`.* It asks whether the effect repeats with other seeds, at the cost of a whole new comparison (V·n′ trainings); left as a possible optional mode.
+- *An equivalence test (TOST) between the recorded and the reproduced effect.* It needs a margin Δ that the record does not hold, so it would change the contract, and with five seeds it almost never passes.
+- *Judge each variant alone by ADR-210 and call that the verdict.* It judges numbers the comparison does not claim and fails a repeated difference under a uniform shift.
+
+## ADR-261 — CI installs `uv.lock`; a weekly workflow tests the newest releases
+
+**Date:** 2026-12-03
+**Status:** Accepted
+**Relates to:** ADR-198 (one torch fork per hardware extra), ADR-139 (installed distribution), ADR-186 (pytest on push)
+
+**Context:** every job of `ci.yml` that tests the checkout installed with `uv pip install -e ".[dev]"` and then the newest CPU torch, so each run resolved the newest PyPI releases of that day and `uv.lock` was never read by CI. Two things followed. A pull request was judged by versions nobody had locally: in #470 a test passed on a machine with starlette 0.52.1 and failed in CI, which installed 1.10.0. And the lock drifted from `pyproject.toml` with nothing failing: it recorded the package as 0.22.3 while it was 0.23.0, lacked the `server` extra and `cryptography` in `dev` (ADR-253), and kept the old `comet-ml` and `wandb` pins. The project owner chose to install the lock in CI and to keep a separate, scheduled run on the newest releases.
+
+**Decision:**
+
+- The jobs `main`, `tests` (all four legs), `detection`, `selftest`, `sandbox` and `e2e` install with `uv sync --locked --extra dev --extra cpu --python <version>`. `cpu` is in the hardware conflict group of `[tool.uv]` and `dev` is not, so the pair resolves to the lock's CPU fork. `uv sync` installs the package editable and nothing outside the lock.
+- `--locked`, not `--frozen`: `--frozen` installs what the lock says even when `pyproject.toml` has moved on, which is how the drift above went unnoticed; `--locked` fails the install when the lock needs regenerating. A change to dependencies in `pyproject.toml` ships with its `uv lock` in the same pull request.
+- The version bump keeps the lock in step: `[tool.bumpversion]` rewrites the package's own `version` in `uv.lock`, since `--locked` also fails on a root version that differs from `pyproject.toml`.
+- `licenses` keeps installing the newest releases (it checks what `pip install visionforge-studio` brings today, #225) and `distribution` keeps installing the built wheel with pip (ADR-139). Neither tests the checkout's dependency set.
+- `.github/workflows/newest-deps.yml` runs on Mondays at 06:00 UTC and by `workflow_dispatch`, never on a push or a pull request, so it cannot be a required check. On the `tests` matrix (ubuntu and windows, Python 3.12 and 3.13) it installs the way `ci.yml` did before this ADR, prints `uv pip freeze` and runs `pytest` without the coverage gate. A red run is a finding: fix the code or the test so it holds on both versions, or bound the dependency in `pyproject.toml`, then regenerate the lock.
+- The lock was regenerated with `uv lock` without `--upgrade` (uv 0.13.1): the package goes to 0.23.0, `server` and `cryptography` in `dev` enter, `comet-ml` 3.58.12 → 3.59.0, `wandb` 0.31.0 → 0.31.2, `cwevals` 0.0.1b1 → 0.0.1b3, and four packages only `wandb` used leave (`googleapis-common-protos`, `opentelemetry-exporter-http-transport`, `opentelemetry-exporter-otlp-common`, `opentelemetry-exporter-otlp-proto-http`). Nothing installed by `dev` and `cpu` changed version.
+- The required checks keep their names.
+
+**Consequences:** a pull request's CI uses the versions `uv sync --locked --extra <hardware> --extra dev` gives a developer, so a local pass and a CI pass mean the same thing. A new release upstream no longer turns an unrelated pull request red; it shows up in the weekly run instead, and moving to it is an explicit change of the lock (`uv lock --upgrade-package <name>`, or a Dependabot pull request). The lock now ages between upgrades, and a security fix in a dependency reaches CI only when the lock takes it. `tests/test_ci_lock.py` fails when the lock's package version or extras differ from `pyproject.toml`, when the bump entry no longer matches the lock, when a job listed above stops installing the lock, and when `newest-deps.yml` gains a trigger other than the schedule and the dispatch.
+
+**Known limits:** the newest-releases run notifies only through GitHub's default for scheduled workflows (mail to whoever last changed the cron); it opens no issue. `setup-uv` installs the newest uv in both workflows, as before; a uv release that reads the lock differently would fail `--locked` in every pull request until the lock is regenerated with it.
+
+**Verified:** `uv lock --check` passes on the regenerated lock; a dry bump (`bump-my-version bump patch --no-commit --no-tag --allow-dirty`, reverted) rewrote `uv.lock` to the new version and `uv lock --check` still passed; with the previous lock, three of the five tests of `tests/test_ci_lock.py` fail. The pull request's own CI ran every job above from the lock.
+
+**Alternatives considered:**
+
+- *`uv sync --frozen`.* Reproducible, but it installs a stale lock without a word, which is the failure this decision is about.
+- *Keep the newest releases in every pull request and refresh the local environment more often.* Each pull request would still be judged by the versions of its day, and a release upstream would keep failing unrelated work.
+- *A newest-releases job inside `ci.yml`, allowed to fail.* It would run on every pull request, cost a matrix each time and show a red mark that reviewers learn to ignore.
+
+## ADR-262 — `visionforge run` runs the single-seed model comparison of every built-in task
+
+**Date:** 2026-12-03
+**Status:** Accepted
+**Relates to:** ADR-044 (model comparison over the `TaskRunner`), ADR-184 (strategy envelope), ADR-124 (comparison as a History group), ADR-131 (the anomaly panel compares through `/api/anomaly/compare`)
+
+**Context:** `POST /api/{regression,segmentation,detection,anomaly}/compare` trains N architectures once each on the config's seed and ranks them (ADR-044), and the anomaly panel offers it as "Comparar arquiteturas" because the anomaly sweep is refused (ADR-131). `visionforge run` had no envelope kind for it: classification ran it as `block: model_comparison`, but the four other tasks could not run it from a YAML, and for anomaly the command had no way at all to set autoencoder against PatchCore. The steps after the orchestrator (stopped/failed decision, report shape, summary files, History group) lived in private functions of `gui/api/strategies.py`, the state ADR-184 moved the other strategies out of. `tests/test_strategy_parity.py` (#470) recorded the gap as outside the five strategies of criterion 2.
+
+**Decision:** `strategy.kind: model_comparison` joins the envelope. Its options are validated by `ComparisonRequest`, the route's own model (`model_names`, at least two; `metric`, the runner's primary metric by default). `cli_strategies.py` picks the task's runner, validates the base config with the runner's config class and calls `core.comparison.run_model_comparison`. The post-orchestrator step moves to `core/run_groups.py` as `comparison_report` and `finish_model_comparison`; `_execute_comparison` in `gui/api/strategies.py` calls it too, so the report, `comparison_summary.json`, `comparison_ranking.csv` and the History group (`kind: sweep`, `mode: models`) are written by one function on both surfaces. The route's behaviour does not change. A classification config in a `model_comparison` envelope exits with status 2 and points to `block: model_comparison` (`cli.model_comparison_classification`), as the sweep and K-fold envelopes point to their blocks. The ranking metric is the runner's evaluation metric, as in the GUI: a comparison trains each model once and tunes nothing, so ADR-131's validation-only rule for sweeps does not apply.
+
+**Consequences:** each built-in task runs the single-seed comparison from the GUI and from `visionforge run`. `tests/test_strategy_parity.py` asserts it for the five tasks, without training, next to the 5 × 5 matrix of criterion 2, which keeps its five columns; `tests/test_cli_strategies.py` checks that the CLI's report equals the one the route's executor writes for the same runner and config. Like the GUI, the comparison writes no `.tex` table (`report_to_latex` has no shape for it) and does not check `model_names` before training: an invalid name fails only its own trial. Both are in the backlog. Researcher-defined tasks still have no strategies on the command line (ADR-184).
+
+**Alternatives considered:**
+
+- *A sixth column in the parity matrix.* The matrix is the checklist of criterion 2, whose five strategies are named in the roadmap; the panels of regression, segmentation and detection compare architectures through the sweep preset (ADR-059), not through a "compare" option, so the panel check would need per-task exceptions. A separate parity test covers the comparison without changing what criterion 2 asks.
+- *Name the kind `compare`, after the route.* The other kinds follow the request and report names (`replicated_comparison`), and `model_comparison` is the word the classification block and the History group already use; `compare` would sit next to `replicated_comparison` without saying which comparison it is.
+- *Leave it to a sweep over `model.name`.* It ranks on validation and is refused for anomaly, the task whose panel offers the comparison.
+
+**Amended 2026-12-03 (ADR-263):** `model_names` are checked before training on both surfaces: a name the task does not accept is refused with 422 or exit status 2 before any architecture trains.
+
+**Amended 2026-12-03 (ADR-264):** the comparison now writes `comparison_table.tex` too, and its report carries `planned_trials`.
+
+## ADR-263 — A model comparison checks every architecture before the first one trains
+
+**Date:** 2026-12-03
+**Status:** Accepted
+**Relates to:** ADR-044 (model comparison over the `TaskRunner`), ADR-262 (`model_comparison` in `visionforge run`), ADR-002 (fail before GPU time), ADR-184 (an invalid envelope exits with status 2)
+
+**Context:** `run_model_comparison` validated each trial's config when it reached that trial. A name the task does not accept in `model_names` (a typo, a classification architecture sent to segmentation, a torchvision detector with `backend: ultralytics`) failed only its own trial, after the trials before it had trained, and the report ranked the rest. ADR-262 recorded this as a backlog item, the same on `POST /api/<task>/compare` and on `strategy.kind: model_comparison`. The architecture a task accepts in `model.name` is defined by its config class: a `Literal` in regression, segmentation and anomaly, and a check per backend in detection. A researcher's model from `user_models/` enters through `model.custom_model`, which the comparison does not vary, so no task accepts one as a `model_names` entry. The classification block `model_comparison` already validates its names through the enum of `ModelComparisonConfig`.
+
+**Decision:** `core.comparison.validate_model_names(config_type, base_config, model_names)` validates each name as its trial would: the base config with `model.name` overridden, validated by the task's config class. Only errors under `model` count, so a problem elsewhere in the base config is not reported as a bad name. It raises one `ValueError` (`compare.model_names_invalid`) that lists every rejected name in request order, says nothing was trained, and quotes the config's reason for the first one, which names the accepted architectures. The route calls it in `_start_comparison` before queuing and answers 422; `visionforge run` calls it after validating the base config and exits with status 2; `run_model_comparison` calls it first, so any other caller gets the same refusal before training.
+
+**Consequences:** an invalid name costs no training on either surface, and the message lists all invalid names at once instead of one failed trial per run. `tests/test_strategy_parity.py` asserts the 422 and the exit status 2 for regression, segmentation, anomaly and detection without training; `tests/core/test_comparison.py` covers the function and the orchestrator. A comparison whose names are all valid runs as before.
+
+**Alternatives considered:**
+
+- *Check the names against a list kept by each task.* The config class is what the trial validates against; a second list could drift from it, and detection's accepted names depend on `model.backend`.
+- *Check only in the route and the CLI.* `run_replicated_comparison` validates its variants itself as well (`validate_variants`); the orchestrator keeps the same guarantee for any caller.
+
+## ADR-264 — The single-seed model comparison writes a LaTeX table
+
+**Date:** 2026-12-03
+**Status:** Accepted
+**Relates to:** ADR-061 (LaTeX tables beside each report), ADR-044 (model comparison), ADR-262 (`model_comparison` in `visionforge run`), ADR-111 (stopped units in the tables)
+
+**Context:** `write_group_summary` writes `<kind>_table.tex` when `report_to_latex` recognizes the report. It recognized replicates, K-fold, sweep and the paired comparison, not the report of the single-seed model comparison (`POST /api/<task>/compare`, `strategy.kind: model_comparison`), so that job left only `comparison_summary.json` and `comparison_ranking.csv`, on both surfaces. ADR-262 recorded it in the backlog. The report ranks trials like a sweep, keyed by `top_3` instead of `best_trial`, and each architecture trains once on the config's seed.
+
+**Decision:** `latex_export.model_comparison_to_latex` builds the table in the shape of the sweep table, the other ranking of single runs: rank, architecture, the ranking metric (4 decimals) and training time (1 decimal), only the architectures that finished, best first, under `tab:model_comparison`. The caption says it is a comparison on a single seed and names the ranking metric. The note counts the architectures that succeeded, says how far a stopped comparison got of the planned ones, and states that one seed gives no interval or test, so the order mixes that seed's noise with the architecture and should be confirmed with a replicated comparison. The table carries no interval, test, significance mark or effect size. `report_to_latex` dispatches to it on `trials` plus `top_3`, after the sweep. `finish_model_comparison` adds `planned_trials` (the number of `model_names`) to the report, as `finish_sweep` does; a report without it counts what ran. The file is `comparison_table.tex`, beside the summary, in the job's own report folder.
+
+**Consequences:** every report `write_group_summary` writes now has its `.tex` table, the same from the GUI and from `visionforge run`. The report and `comparison_summary.json` gain `planned_trials`. The classification block `model_comparison` writes its own artifacts outside `write_group_summary` and still has no table.
+
+**Alternatives considered:**
+
+- *A table with every metric of each architecture.* The sweep table shows only the ranking metric; one metric keeps the column count fixed across tasks and names what the order is by.
+- *Show failed and stopped architectures as rows with dashes, as the K-fold table does.* The sweep table lists only finished trials and counts the rest in the note; a ranking with unranked rows reads as a tie at the bottom.
+
+## ADR-265 — A model comparison refuses a base config that fixes the model source
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-263 (names checked before training), ADR-044 (model comparison), ADR-048 and ADR-051 (`custom_model`, `timm_model`), ADR-262 (`model_comparison` in `visionforge run`), ADR-002 (fail before GPU time), ADR-184 (an invalid envelope exits with status 2)
+
+**Context:** a trial of the single-seed comparison (`POST /api/<task>/compare`, `strategy.kind: model_comparison`) is the base config with only `model.name` replaced. The regression factory builds `model.custom_model` or `model.timm_model` when either is set, and the segmentation factory builds `model.custom_model`; `model.name` is then not read. A base config carrying one of them (a form with the field left filled, a YAML exported from a single run of a custom model) made every trial train the same model, and the report ranked N identical runs under N architecture names, differing only by noise. Nothing in the report said so. The classification block `model_comparison` already refuses these fields (`config.model_comparison_fixed_model`, addendum to ADR-044); detection and anomaly configs have no such field. ADR-263 checked the names and left this case, recorded in the backlog.
+
+**Decision:** `core.comparison.validate_model_names` first looks at `model` in the base config dict: when `custom_model` or `timm_model` is set (a blank text counts as unset, as the config classes read it), it raises `ValueError` (`compare.model_source_fixed`, PT and EN) naming that field and saying nothing was trained. The message tells the person to remove the field from the base config, or to compare with a replicated comparison (one variant per model) or a sweep that varies the field. The check runs before the names, since it is a problem of the base config and makes the names moot. It reuses the three call sites of ADR-263: the route answers 422, `visionforge run` exits with status 2, and `run_model_comparison` raises before any trial, so the two surfaces refuse alike. The check reads the dict, not the config class, so it stays task-agnostic as the module is. `model.weights_path` is not part of it: it loads one checkpoint into every architecture, which fails on a shape mismatch instead of passing as a different model.
+
+**Consequences:** a comparison that would have trained one model N times costs no training on either surface and says which field to remove. A base config without the fields runs as before. `tests/core/test_comparison.py` covers the function and the orchestrator with the real regression model factory; `tests/test_strategy_parity.py` asserts the 422 and the exit status 2 for regression (both fields) and segmentation. No existing test used the combination.
+
+**Alternatives considered:**
+
+- *Clear the field per trial.* The run would differ from the config as written and hide that the field was ignored; the classification block refuses for the same reason.
+- *Vary the source in the comparison (`model_names` as `timm_model` or `custom_model` entries).* A new feature with its own validation and report shape; proposed in the backlog, not part of this fix.
+- *Put the check in each task config.* Four validators to keep in step, and only the comparison needs it: the same fields are valid in a single run.
+
+## ADR-266 — run.json records a hash of the researcher's own code, and `visionforge reproduce` reports whether the local code matches it
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-013 (`run.json`), ADR-210 (`visionforge reproduce`), ADR-259 (researcher-defined tasks in `reproduce`), ADR-039 (`schema_version`), ADR-135 (experiment bundle), ADR-188 (no local path in a public bundle)
+
+**Context:** a bundle never carries the researcher's code (`user_tasks/`, `user_models/`; ADR-135, ADR-259), so `reproduce` trains with whatever the reproducer has in those folders. ADR-259 left the log saying that the sameness with the code that trained the record "is not checked", because run.json held nothing to compare with, and listed the choice between refusing and only reporting a mismatch as open. The project owner chose to report only (decision D-024, option A): a different file is information, not an error, and `reproduce` is the check of a number, not a gate on how the reproducer got their code.
+
+**Decision:**
+
+- **Field.** run.json gets an optional top-level `user_code`: `{"hash": "sha256-lf", "files": [{"kind", "name", "file", "sha256"}]}`. `kind` is `task` (the file of the `@register_task` class of a researcher-defined task, `name` its key) or `model` (the file of the builder registered with `@register_model` for the run's `model.custom_model`, `name` its name). `file` is the path relative to the working folder when the file lies inside it, otherwise the bare file name, so a public bundle (ADR-188) carries no local path. `files` is sorted by kind, name and hash. A run that used no such file does not write the key.
+- **Hash.** SHA-256 of the file's bytes with every CRLF replaced by LF, in hex. The project did not normalize line endings anywhere (a bundle's manifest hashes raw bytes, which is right for an archive); a task file checked out on Windows with `autocrlf` and the same file on Linux would otherwise read as two codes. A lone CR is not touched. `hash` names the rule (`sha256-lf`), so a later rule is never read as a mismatch: a block with another rule compares as `unknown`.
+- **Who writes it.** `training_loop.run_json_header` (classification, regression, segmentation, detection, anomaly: the `model.custom_model` file, when the config has that field and the name is registered) and `tasks.engine.GenericTaskEngine._write_run_json` (the task's file and the custom model's). Hashing never fails a run: an unreadable or unknown file just leaves its entry out. A group's run.json (`run_groups.write_run_group`) carries the union of its children's entries, deduplicated, so a comparison whose variants name different custom models records all of them; seeds that ran different versions of a file list both hashes.
+- **Schema.** No `schema_version` bump and no migration. `schema_version` versions the config (ADR-039; every bump so far moved a config field), and this is an additive, optional field of the record, as `environment` (ADR-013, 2026-06-04), `dataset_fingerprint` and `runtime` were. A reader that does not know the key ignores it; a record without it loads as before.
+- **Reproduce.** The new run writes its own `user_code` through the same writers, and `reproduce` compares the record's block with the new runs' (every variant's, for a paired comparison). The report (single, replicates and paired comparison alike) gets `user_code: {"status", "hash", "files"}`, each file with `kind`, `name`, `file`, `recorded` and `current` (lists of hashes) and `same` (true, false or null). `status`: `same` (every file hashes alike; a local hash among the recorded ones counts), `different` (a file hashes differently), `no_record` (the record has no `user_code` and the new run used code: a record from before this ADR), `unknown` (a hash missing on one side, or another hash rule), `none` (neither side used a file of the researcher's). The log says it: a warning per different file naming the file and the first 12 hex digits of both hashes, an info line for `no_record`, `same` and `unknown`, nothing for `none`. The warnings that came before the training (the task's file in `cli_strategies.reproduce_runner_for`, the custom model in `_warn_own_model`) now say that the hash is compared when the training ends.
+- **Never a gate.** `user_code` does not refuse a reproduction, does not change a verdict, a metric, `delta` or the exit code, and a record without the field is reproduced as before.
+
+**Consequences:** a reproduction says whether it ran the code the record was written with, for the file that holds the task or the model. An old record still reproduces and says it has nothing to compare. Each run.json of a researcher's task or custom model grows by one small block. The check is only as strong as the hash: it sees a changed task file or model file, and does not see a changed module they import, a changed dependency or changed data (the dataset fingerprint of ADR-129 and the environment block cover those).
+
+**Known limits:** only the file that holds the `@register_task` class or the `@register_model` builder is hashed; a helper module next to it, or the other files of `user_tasks/<name>/`, are not. A record of a K-fold or sweep gets the field as a group does, though `reproduce` still refuses those kinds. A group's `same` accepts a local hash that is any of the recorded ones, so it does not say that every seed ran that version. A comparison with a variant whose file is missing locally fails earlier, when the model or task is not registered (exit 2), not as `unknown`.
+
+**Verified:** `tests/core/test_user_code.py` (hash equal for CRLF and LF and different for one character; relative path inside the working folder and bare name outside; entry absent for an unknown or missing file; block sorting and merging; each status of the comparison; a custom model hashed from its own `user_models/` file through the registry; `run_json_header` with and without a custom model; a group record that unions two children's versions and one without code writes no key; `reproduce` with the same code, other code (verdict, metrics and exit code equal to the same-code run, one warning), a record without the field and no code on either side). `tests/test_cli_reproduce.py`: the scaffold's task trained as two seeds, bundled, reproduced end to end on CPU: the child's and the group's run.json carry the entry, the report says `same`; after editing the task file the report says `different` with the same verdict and exit 0. `tests/core/test_reproduce_comparison.py` keeps the report's key set, now with `user_code`. *Not verified:* a GPU, a paired comparison whose variants use different custom models, a Level 2 task end to end.
+
+**Alternatives considered:**
+
+- *Refuse a reproduction whose code differs.* It would make an edited comment or a reformat block a check of a number, and a researcher who improved a task would have no way to ask whether the result still holds; the owner chose to report (D-024, option A).
+- *Carry the files in the bundle and import them in `reproduce`.* It makes opening a bundle run a stranger's code; ADR-259 rejected it and this does not reopen it.
+- *Hash the raw bytes.* Line endings differ between a Windows checkout and a Linux one; a mismatch caused by `autocrlf` would be noise.
+- *Hash every file of `user_tasks/` and `user_models/`.* It would flag an unrelated task edited in the same folder; the run used one file.
+- *Record the git revision of the working folder.* The folder need not be a repository, and a revision does not say which file the run imported.
+- *Bump `schema_version`.* Nothing in the config changes and an older reader loses nothing; a bump would reject records for no reason.
+
+**Amended 2026-12-04 (ADR-267):** `reproduce` now accepts a sweep, so its `user_code` is compared as a single run's is; the "Known limits" line still holds for K-fold.
+
+**Amended 2026-12-04 (ADR-268):** `reproduce` accepts a regression, segmentation or detection K-fold too, and its report carries `user_code` like the others; a classification K-fold is still refused.
+
+**Amended 2026-12-04 (ADR-271):** a classification K-fold is accepted too, and its report carries `user_code` from its folds' run.json.
+
+## ADR-267 — `visionforge reproduce` re-trains a sweep's winner and reports the delta without a verdict
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Extends:** ADR-210 (`visionforge reproduce`), ADR-260 (paired comparison), ADR-045/052 (sweep), ADR-124 (sweep as a History group), ADR-262 (single-seed model comparison recorded as a sweep), ADR-131 (ranking on validation)
+
+**Context:** ADR-210, ADR-259 and ADR-260 refused a sweep bundle with exit 2. What such a bundle holds is the group's run.json (`run_groups._copy_sweep_group`): the validated base config, `mode`, `metric`, `metric_direction`, `best_index` (a `trial_index`) and the children in ranking order, best first, each with `trial_index`, `overrides`, `status` and `metrics`. Those metrics are the validation numbers the trial was ranked by (ADR-131); a single-seed model comparison, which History records as a sweep with `mode: models`, ranks by the final ones (ADR-262). Every trial trains on the base config's `training.seed` unless the space varies it (ADR-045, amendment). The record therefore has one value per configuration and no spread between seeds; the children keep no test metrics (`_child` drops `evaluation_metrics`), and neither `search_space` nor the sampler's seed is in the group. The project owner chose, among three candidate rules for sweeps (decision D-012), to re-train the winner and report its delta without a verdict (option S-A).
+
+**Decision:**
+
+- `bundle_kind` accepts `sweep`. The winner is the finished child whose `trial_index` is the group's `best_index`; a group without `best_index` takes the first finished child. No finished trial exits 2; a `best_index` that names no finished trial exits 2 with "the bundle is inconsistent".
+- The winner trains once: the recorded config with the winner's `overrides` applied by dot-path (`_set_nested`, the rule `core.sweep` applies), named `trial_name(<name>, overrides)` plus `_repro` (the name the sweep gave the trial, plus the suffix), on the winner's own seed: the config's `training.seed`, or the trial's override of it. `--seed N` trains another seed; nothing is recorded for that seed, so `recorded` and `delta` are null, as for a single run re-trained with `--seed` (ADR-210, amendment of 2026-11-18). Dataset and outputs are handled as in every reproduction. An override path the config does not have exits 2 naming the trial.
+- The compared metrics are the ones the trials were ranked by, on the same split: the new run's validation metrics (`RunResult.selection_metrics`) for `grid`, `random` and `optuna`, its final metrics for `mode: models`. Each row carries `recorded` (the winner's value), `reproduced` and `delta`; `ci95`, `pi95` and `inside` are null. A model comparison whose new run has no test split exits 2, as a replicate group's does. The new run's final metrics are reported as `evaluation_metrics`, with nothing recorded to compare them with.
+- No verdict: `verdict` is always `no_interval` and the exit code is 0 whatever the delta; 1 only when the training fails. Besides the keys of a single run's report, the JSON carries `mode`, `ranked_by`, `metric_direction`, `trial_index`, `overrides`, `split`, `evaluation_metrics`, `question`, `no_verdict` (why there is none) and `not_guaranteed`.
+- No change to run.json or to the bundle. A classification sweep (the blocks `grid_search`, `random_search` and `model_comparison`, whose group `_search_utils.write_sweep_group` writes) is still refused by `task_of`, as every classification block other than a plain training is (ADR-210).
+
+**Reason:** a verdict needs a tolerance, and a sweep bundle holds none: one value per configuration, all on one seed, so nothing in the record measures how far another training of the winner may land. Producing that spread at reproduction time (S-B: r new seeds of the winner; S-C: winner and runner-up on at least six paired new seeds) makes the reproduction a new experiment, at r/T or 12/T of the sweep's cost. The recorded winner is also not a typical training of its configuration: it is the best of T noisy values, and optimizing a selection criterion over a finite set over-fits the selection and biases evaluations made on the same data [Cawley & Talbot 2010]; the expected best value depends on the search budget [Dodge et al. 2019]. With T equivalent configurations and normal noise of known spread, the maximum exceeds its own 97.5% quantile with probability `1 − 0.975^T` (0.119 for T = 5, 0.397 for T = 20; arithmetic, not a measurement), so a verdict like S-B's would often say "outside" with nothing broken. The claim "configuration X beats Y" is the one a replicated comparison makes (ADR-061), and ADR-260 reproduces it with a verdict; the output points there.
+
+**Consequences:** a published sweep can be checked with one training, against T for the original. The report answers "does the winner's recorded value repeat on its recorded seed?" and leaves the size of the delta to the reader; in a deterministic environment it is about 0, and on a GPU two operations are not deterministic (`docs/REPRODUCIBILITY.md`). It does not say that the ranking or the choice of the winner would repeat, and `no_verdict` and `not_guaranteed` say so in the output.
+
+**Known limits:** the winner's test score is reported but not compared: the group does not keep it. Keeping `evaluation_metrics` in a sweep's children would be an additive change of run.json, left to the backlog. A sweep that varied `training.seed` is reproduced on the winner's seed only. A classification sweep exits 2.
+
+**Verified:** `tests/core/test_reproduce_sweep.py` (19 tests): `bundle_kind`; the winner by `best_index` and not by position, the first finished child without it, no finished trial and a `best_index` naming a failed or absent trial refused; the overrides applied (and the recorded config left untouched), a bad path and non-mapping overrides refused naming the trial; the plan's name `swp_lr0.003_repro`, seed, outputs, a seed overridden by the winner, `--seed` with no recorded value; a classification `grid_search` still refused; on a real `write_run_group` sweep, the report's key set, the validation delta, null intervals, `evaluation_metrics`, `no_interval` and exit 0 also for a delta of −3.81; a `mode: models` group compared on the final metrics and refused without a test split; a failed training. `tests/test_cli_reproduce.py`: exit 0 and `no_interval` for a delta of 0 and of −0.73; end to end on CPU, a two-point grid over `training.learning_rate` of a 1-epoch regression run with `visionforge run`, bundled and reproduced: exit 0, the winner's `trial_index` and `overrides`, the run under `--output` as `swp_lr<value>_repro`, a delta of 0 for every validation metric, the original children's run.json unchanged. *Not verified:* a GPU, a random or Optuna sweep and a model comparison end to end, a researcher-defined task's sweep.
+
+**Alternatives considered:**
+
+- *S-B: re-train the winner on r new seeds and judge the recorded value against their prediction interval.* Costs r/T, and "outside" would mostly measure the selection optimism above, which the output would then have to explain as not a failed reproduction.
+- *S-C: re-train the winner and the runner-up on r ≥ 6 paired new seeds and run the project's paired test.* Costs at least 12/T, and the two finalists of a sweep are usually close, so "inconclusive" would be the typical answer; the replicated comparison already makes that claim.
+- *Re-run the whole sweep.* `search_space` and the sampler's seed are not in the group, and Optuna picks each trial from the previous results; only a grid could be redone faithfully, at the cost of the whole sweep and with an arbitrary threshold on rank agreement.
+
+**Amended 2026-12-04 (ADR-268):** a regression, segmentation or detection K-fold bundle is no longer refused either: the whole K-fold runs again on its recorded folds and its mean is judged by a provisional corrected interval.
+
+**Amended 2026-12-04 (ADR-273):** a classification sweep (`grid_search`, `random_search`, `model_comparison`) is no longer refused; it is reproduced by this rule. The "Decision" line and the "Known limits" sentence that refuse it no longer hold.
+
+## ADR-268 — `visionforge reproduce` re-runs a K-fold on its recorded folds and judges its mean by a corrected interval, provisionally
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Extends:** ADR-210 (`visionforge reproduce`), ADR-260 (paired comparison), ADR-267 (sweep), ADR-013 (run.json contract), ADR-123 (a K-fold as one History group), ADR-242 (`select_on`), ADR-270 (detection K-fold)
+
+**Context:** ADR-210, ADR-259, ADR-260 and ADR-267 refused a K-fold bundle with exit 2. Its group (`run_groups._copy_kfold_group`) holds `n_folds`, the children (`fold`, `status`, `metrics`) and, per metric, the `mean`, `std` and `n` over the folds. A regression or segmentation K-fold draws its folds with scikit-learn's `KFold(shuffle=..., random_state=fold_seed)` (`blocks/_cv_common.run_folds`; the detection K-fold of ADR-270 splits its train images with the same splitter) and scores each fold on the epoch `select_on` picks (ADR-242), but none of the three was in the group, so a bundle could say neither which folds were drawn nor which epoch was scored. The spread over the folds is not a spread over seeds: the folds' training sets overlap, so their scores are not independent, and no unbiased estimator of a K-fold's variance exists [Bengio & Grandvalet 2004]. The project owner chose, among three candidate rules for K-fold (decision D-012), K-C: re-run the whole K-fold and judge its new mean by a prediction interval with the Nadeau–Bengio correction, recording `select_on`, `shuffle` and `fold_seed` in the group; and, for this implementation, to re-run it on the same folds.
+
+**Decision:**
+
+- Contract: the K-fold group of every task records `select_on`, `shuffle` and `fold_seed`; additive keys, no `schema_version` bump (ADR-013). `CrossValidationReport` carries `shuffle` and `fold_seed` from the run's split settings, the detection runner (`blocks/detection_cv`, ADR-270) fills them from its arguments, `finish_kfold` writes them in the report the group is copied from, and the classification block `cross_validation` writes them from its `config.cross_validation`. A CV runner that does not set them leaves them null.
+- `bundle_kind` accepts `kfold`. A group without one of the three keys exits 2 naming them, saying the bundle was written before ADR-268 and that running the K-fold again with this version gives a bundle that can be reproduced; a value of the wrong type exits 2 as "the bundle is inconsistent". The check runs before the dataset is looked for.
+- The whole K-fold runs again, K trainings, through the CV runner `visionforge run` uses (`cli_strategies.reproduce_kfold` calls `_run_cv`), with the recorded `n_folds`, `shuffle`, `fold_seed` and `select_on`, so on the same data it draws the same folds. The config is the recorded one, named `<name>_repro`, on the recorded `training.seed`; `--seed N` trains another seed on the same folds. Dataset and outputs are handled as in every reproduction.
+- Verdict on the mean of each metric the record aggregates: inside when `m̄' ∈ m̄ ± t(0.975; n−1) · s · √(2 · (1/n + n_te/n_tr))`, where `m̄`, `s` and `n` are the recorded `mean`, `std` and `n`, `m̄'` the new K-fold's mean and `n_te/n_tr ≈ 1/(K−1)`; the interval is clipped to the metric's domain as in ADR-210. The half-width is 2.63·s for K = 5 and 1.47·s for K = 10. A metric with fewer than two finite folds, or a non-finite mean or std, has no interval; a metric the new K-fold does not report is not judged; a reported metric with no finite new fold is outside. `verdict` and the exit code follow ADR-210: 0 inside or with no interval, 1 outside.
+- Each fold's metrics are compared with the recorded fold's (a delta, no interval) when the seed is the recorded one; no fold is judged.
+- Besides the keys of a single run's report, the JSON carries `n_folds`, `shuffle`, `fold_seed`, `select_on`, `report_dir`, `folds`, `question`, `not_guaranteed`, `provisional: true` and `provisional_reason`; each metric row carries `pi95`, `t_quantile`, `test_train_ratio`, `half_width_factor`, and the recorded and new `std` and `n`.
+- A classification K-fold (block `cross_validation`) is still refused by `task_of`, as every classification block other than a plain training is (ADR-210), though its group now records the three keys.
+
+**Reason:**
+
+- The correction is published: the Nadeau–Bengio corrected t test replaces the `1/n` in the variance of the mean by `1/n + n_te/n_tr` [Nadeau & Bengio 2003; Bouckaert & Frank 2004, §3.2–3.3; Benavoli et al. 2017, §2, eq. (1)]. Benavoli et al. note that the heuristic was made for random subsampling and is used as an approximation for K-fold. `n_te/n_tr ≈ 1/(K−1)` because `KFold` makes folds of `n//K` or `n//K + 1` samples.
+- The factor 2 is not. It treats the record and the reproduction as two estimates that each have that variance, so their difference has twice of it. This is the project's inference, not a form found in the literature. The material behind D-012 derived it for a new partition and a new training seed and argued that it is conservative when both runs share the dataset, as `reproduce` does.
+- The only check is a toy simulation (`D-012-sim-kfold.py`: master seed 20261202, 1000 repetitions per case, ridge regression and ridge over random Fourier features drawn by the training seed, one synthetic dataset). There the interval covered a new K-fold with a new partition and seed in 0.968–1.000 of the repetitions and a K-fold on a new dataset in 0.935–0.986, while treating the folds as independent (`√(2/K)`) covered 0.900–0.913 when the seed noise was shared by the folds. It is a linear toy, not a network, it did not measure this interval on the recorded partition, and it does not replace a check on a real K-fold. That is why the report marks the verdict provisional and says why.
+- Same folds: the owner's instructions for this implementation re-run the recorded folds, as every other reproduction re-trains the recorded seed; in a deterministic environment the means then come back unchanged and the interval tolerates environment differences up to the scale the record documents (ADR-210's reasoning). Inference: on the recorded folds and seed the means move less than they would for the new partition and seed the interval was derived for, so the verdict is more tolerant than in that setting.
+- `select_on` changes the numbers (the best epoch against the last one), so a reproduction must score the same epoch; `shuffle` and `fold_seed` fix the folds.
+
+**Consequences:** a published regression, segmentation or detection K-fold is re-run with one command at the cost of the original (K trainings) and gets a verdict on its mean. K-fold bundles written before this ADR cannot be reproduced and exit 2; running the K-fold again gives one that can. The report says `provisional` and why, but the exit code of "outside" is 1 as in every reproduction.
+
+**Known limits:** `n_te/n_tr` is approximated by `1/(K−1)`, not read from the fold sizes, which the children do not record. With K = 5 the quantile is `t(0.975; 4) = 2.776`. Seed variation shared by every fold is not in `s`. The interval is a heuristic and the factor 2 an inference. A new partition, the form the D-012 material proposed, is not offered: `--seed` changes the training seed, not the folds. A classification K-fold exits 2.
+
+**Verified:** `tests/core/test_reproduce_kfold.py` (37 tests): the half-width factors 2.63·s and 1.47·s by hand; r2 folds 0.78–0.82 (mean 0.80, std √2.5e-4) give the interval [0.7583533, 0.8416467]; a new mean of 0.8416 inside and 0.8417 outside, 0.7584 inside and 0.7583 outside; clipping to the domain; no interval with fewer than two folds or non-finite values; a metric with no finite new fold outside and one not reported not judged; `finish_kfold` recording the three keys; a group without each key, and a real group written without them, refused naming them before the dataset is looked for; values of the wrong type refused as inconsistent; a classification `cross_validation` group still refused; the plan (recorded folds, seed, name, outputs) and `--seed`; reports inside (provisional, exit 0) and outside (exit 1), fold deltas not judged, a missing K-fold runner. `tests/blocks/test_regression_cv.py`, `tests/blocks/test_detection_cv.py` and `tests/blocks/test_cross_validation.py`: the report and the group carry `shuffle` and `fold_seed` (and `select_on`); a detection group is planned and re-run through the K-fold runner with the recorded split. `tests/test_cli_reproduce.py`: exit 0 inside and 1 outside with the numbers above; an old bundle exits 2 naming the fields with no training; a task without a K-fold exits 2; end to end on CPU, a 2-fold, 1-epoch regression K-fold run with `visionforge run` (`fold_seed` 5), bundled and reproduced: exit 0, `inside_interval`, `provisional`, a delta of 0 for every mean and every fold, the folds' runs under `--output`, the original runs' run.json unchanged. *Not verified:* a GPU, a segmentation or detection K-fold end to end, the interval's coverage on a real K-fold.
+
+**Alternatives considered:**
+
+- *K-A: re-run the folds and report the delta per fold, without a verdict.* No judgment at all, where the record has a spread to judge the mean by.
+- *K-B: re-run one fold and judge it against the spread of the folds (ADR-210 transposed).* A category error: the spread over folds measures another piece of the data, not another run of the experiment, and it assumes independent folds, which the overlapping training sets break [Bengio & Grandvalet 2004].
+- *K-C on a new partition and a new seed, as the D-012 material proposed.* It asks whether the estimate repeats with other folds, closer to whether the conclusion repeats [Bouthillier et al. 2021, recommendation 1]; the owner's instructions keep the recorded folds, and offering a new partition is left to the backlog.
+- *Treat the folds as independent (`√(2/K)` without the correction).* In the toy it under-covered (0.900–0.913) when the seed noise was shared by the folds.
+- *Bump `schema_version`.* The keys are additive and an older reader loses nothing.
+
+**Amended 2026-12-04 (ADR-271):** a classification K-fold is no longer refused; it is reproduced by this rule, with its stratification and group manifest read from the recorded config. The "Decision" line and the "Known limits" sentence that refuse it no longer hold.
+
+## ADR-269 — Anomaly detection has no K-fold: a fold of normal images measures nothing
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-041 (K-fold deferred for detection and anomaly), ADR-131 (no labelled validation split in anomaly), ADR-038 (anomaly task), ADR-056 (replicates), ADR-184 (strategy envelope)
+
+**Context:** criterion 2 of `1.0.0` (`docs/ROADMAP.md`) asks for K-fold in the GUI and in `visionforge run` "where statistically valid". ADR-041 deferred K-fold for anomaly without saying whether it is valid, so the cell stayed open in the parity matrix (`docs/dev/DOMAIN.md`, `tests/test_strategy_parity.py`). An anomaly config trains on normal images only; the decision threshold is a percentile of the normal scores, and AUROC and F1 are measured on the test split, the only split with labelled anomalies (`utils/anomaly_config.py`, `core/anomaly_trainer.py`). The owner chose to rule the cell out (decision D-025, option C).
+
+**Decision:** anomaly detection has no K-fold, on either surface. The K-fold of the other tasks splits the training split into K parts and scores each held-out part; here every held-out part holds normal images only, so AUROC is undefined (one class) and F1 counts no true positive. Folding the test split instead would make the split that reports the result also the one that is rotated through, and the model never trains on it anyway: each fold would score the same model on a subset of the same test images, which measures the test sampling, not the training. There is no route `POST /api/anomaly/cv` and no panel option; a `strategy.kind: cv` envelope for anomaly exits with status 2 and its own message (`cli.cv_anomaly`, PT and EN), which says why and points to `kind: replicates`, instead of the generic "not available" (`cli.cv_unavailable`) that a deferred cell gives. The spread between trainings of an anomaly model is what replicates measure (ADR-056), and a difference between two configurations is what the replicated comparison tests.
+
+**Consequences:** the anomaly K-fold cell of the parity matrix moves from "deferred by ADR-041" to "out by ADR-269", in `docs/dev/DOMAIN.md` and in `tests/test_strategy_parity.py`, which asserts the new message for the command and no route or panel option for the GUI. ADR-041 keeps the deferral for detection only. Nothing that trains changes.
+
+**Alternatives considered:**
+
+- *K-fold over the training images, scoring the reconstruction loss.* The loss of normal images says how well the model reproduces normals, not whether it separates anomalies; it is not the metric the task reports, and a mean ± SD of it would sit beside an AUROC it does not estimate.
+- *K-fold over the test split.* The model does not train on the test images, so the folds would not change the model; they would re-sample the evaluation set. The bootstrap interval of the test metrics (`bootstrap_anomaly_cis` in `core/metric_ci.py`) answers that question already, without K trainings.
+- *Pool the test anomalies into the folds.* The training would then see anomalies, which the task forbids by definition.
+- *Leave the cell deferred.* Criterion 2 would stay open on a cell whose answer does not depend on implementation work.
+
+## ADR-270 — Detection K-fold trains each fold on a YOLO tree of its own
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-041 (K-fold deferred for detection), ADR-050 (task K-fold), ADR-123 (K-fold as a History group), ADR-184 (strategy envelope), ADR-242 (`select_on`), ADR-252 (group jobs in the child process), ADR-269 (anomaly has no K-fold)
+
+**Context:** criterion 2 of `1.0.0` asks for K-fold in the GUI and in `visionforge run` where statistically valid. For detection it is valid, as for any supervised task with a labelled training split, but ADR-041 deferred it: the regression and segmentation K-folds select rows of one in-memory dataset through `Subset`, and detection has no such dataset. Ultralytics reads its splits from the folders a `data.yaml` names, and the torchvision loop reads the same YOLO folders (`core/detection_trainer.py`). The archived parity plan also left open how to stratify: classification uses `StratifiedKFold` on the image's class, and a detection image carries boxes of several classes, or none. The owner chose to implement it (decision D-025, option C).
+
+**Decision:**
+
+- **Folds on disk.** `blocks/detection_cv.py` lists the images of `data.base_dir`'s train split (the formats Ultralytics reads, subfolders included) sorted by path, and splits them with the `KFold` every task K-fold uses (`_cv_common.fold_splitter`), shuffled by `fold_seed`. Each fold gets a YOLO tree, `images/{train,val}` and `labels/{train,val}`, of hardlinks to the original images and labels (a copy where linking is impossible, `core.dataset_derived.link_or_copy`), plus `classes.txt` or `names.txt` when the root has one, in a folder of its own under `<models_dir>/_kfold_data/`. The fold trains through the `DetectionTrainer` of a single run, with its config's `name` suffixed `_fold<k>` and `data.base_dir` pointed at the tree, so both backends, the preprocessing copy (ADR-084), run.json and the fold's run folder work unchanged. The tree is removed when the fold ends, also when it fails. The dataset's own val and test splits are not used, as in the other K-folds.
+- **No stratification.** The split is by image and not stratified: there is no single label per image to stratify on, and stratifying on a derived label (the most frequent class, the set of classes) would be a choice the folds' metrics depend on without the report saying so. A fold whose held-out images have no box of a class present in the train split is logged as a warning; its mAP averages over the classes it has.
+- **Scoring.** A fold's metrics are the validation row the trainer recorded for the epoch `select_on` names (ADR-242): `best` is the run's best epoch (map50_95 for Ultralytics, map50 for torchvision, as each backend already picks it), `last` its final epoch. There is no extra evaluation pass, as for the regression and segmentation K-folds. The report aggregates map50_95, map50, precision and recall to mean ± sample SD over the folds that finished; its primary metric is map50_95, or map50 for torchvision, which measures only that. A fold with no scored epoch fails with that reason; a fold the stop cut is `stopped`, as elsewhere.
+- **Refusals before training.** `check_detection_kfold` (`utils/detection_config.py`) refuses a config with `data.data_yaml` (`cv.detection_needs_base_dir`): the folds are built from `data.base_dir`, and a `data.yaml` may name splits elsewhere. It also refuses `select_on: last` with the Ultralytics backend and `training.patience` above 0 (`cv.detection_last_patience`): Ultralytics' early stopping reads the fold's validation, the case ADR-242 refuses for the other tasks, named after detection's own field. The torchvision loop has no early stopping. The route calls it before queuing (422), `visionforge run` before the first fold (exit 2), and the K-fold function itself first.
+- **Surfaces.** `POST /api/detection/cv` takes `TaskCvRequest`, like regression and segmentation, and runs through the same `_start_task_cv` and `finish_kfold`, so the report, `cv_summary.json`, the `.tex` table and the History group (`kind: kfold`) are the ones of the other tasks. In server mode it is an `owner` route and its job runs in the child process (ADR-252); the fold trees live in the profile's models folder. `strategy.kind: cv` accepts `task: detection`. The detection panel offers **K-Fold (CV)** with the same `CvCard`. The self-test gains a detection K-fold case.
+
+**Consequences:** detection's K-fold cell of the parity matrix is "yes" on both surfaces (`tests/test_strategy_parity.py`, `docs/dev/DOMAIN.md`); with ADR-269 the matrix has no deferred cell, and criterion 2 is met. A detection K-fold costs K trainings and, while a fold runs, one tree of links (or, on a file system without hardlinks, a copy of the train split). `tests/blocks/test_detection_cv.py` checks the trees (partition, no leak, labels, background images, subfolders, the dataset untouched, the trees removed), the seed, the scoring rules, failed and stopped folds and the refusals with a trainer that trains nothing, and trains the torchvision detector for real on CPU, two folds of one epoch. `tests/gui/test_routes_detection_cv.py` and `tests/test_cli_strategies.py` cover the route and the envelope.
+
+**Known limits:** the fold partition is not stored; it is a function of the sorted image paths, `n_folds`, `shuffle` and `fold_seed`, so renaming or adding an image changes it. A fold's run.json names its tree as `data.base_dir`, a folder that no longer exists after the fold. Ultralytics' own `best.pt` is chosen by its fitness, which may name a different epoch than the row `best` reports. *Not verified:* a GPU, a dataset with several classes trained for real, a file system without hardlinks.
+
+**Alternatives considered:**
+
+- *A `data.yaml` per fold whose `train` and `val` are lists of image paths.* Ultralytics reads such lists, the torchvision loop does not, and the preprocessing copy (ADR-084) mirrors a folder, not a list.
+- *Stratify on each image's most frequent class.* It balances one class per image and leaves the others to chance, and the reader of the report cannot tell.
+- *Pool the dataset's train and val splits.* The other task K-folds use the training split only; the val split stays what a single run validates on.
+- *Wait for a dataset abstraction shared by both backends.* It would rewrite the two trainers for what a folder of links already gives.
+
+**Amended 2026-12-04 (ADR-268):** the detection K-fold's report carries `shuffle` and `fold_seed` like the other task K-folds', so its group records how the folds were drawn and `visionforge reproduce` re-runs it on the same folds.
+
+## ADR-271 — `visionforge reproduce` re-runs a classification K-fold by ADR-268's rule
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Extends:** ADR-268 (K-fold reproduction), ADR-210 (`visionforge reproduce`), ADR-123 (a K-fold as one History group), ADR-242 (`select_on`)
+
+**Context:** ADR-268 reproduces the regression, segmentation and detection K-folds and left the classification one (block `cross_validation`) refused by `task_of`, though its group already records `select_on`, `shuffle` and `fold_seed`. The classification block draws its folds with more than those three: `StratifiedKFold` or `KFold` by `cross_validation.stratified`, and `StratifiedGroupKFold` or `GroupKFold` when `cross_validation.group_manifest` names a `path,group` CSV, resolved against `data.base_dir` (`blocks/cross_validation._split_pool`). The group does not record those two, but the group's run.json carries the whole validated config (`model_dump` of `ExperimentConfig`), so every classification K-fold record has them in `config.cross_validation`. The block also does not run through `_run_cv` and `finish_kfold`: it writes its group itself from a report of the same shape.
+
+**Decision:**
+
+- `task_of` accepts the block `cross_validation` only in a record whose group is a K-fold. A single fold's own run.json carries the same block, and re-training it as a plain run would train on the whole training folder, not that fold; it is still refused.
+- The rule is ADR-268's, unchanged: the group's `n_folds`, `shuffle`, `fold_seed` and `select_on` (a group without them exits 2 naming them, as a bundle from before ADR-268), the recorded training seed or `--seed`, the whole K-fold again, the verdict on each aggregated metric's mean by `m̄ ± t(0.975; n−1) · s · √(2 · (1/n + 1/(K−1)))`, `provisional: true` and `pi95` in each row, exit codes 0/1/2 as before.
+- `stratified` and `group_manifest` come from the recorded config's `cross_validation` section. Before the dataset is used, `core.reproduce.check_classification_kfold` refuses (exit 2, "the bundle is inconsistent") a section that is missing or does not say `stratified`, or whose `n_folds`, `shuffle`, `fold_seed` or `select_on` differ from the group's; and refuses a `group_manifest` that is not a file under the dataset the new K-fold reads (`--data` or the recorded `base_dir`).
+- `cli_strategies.reproduce_kfold` runs a classification K-fold through `CrossValidationBlock`, the code `visionforge run` runs for that config, with the group's four values written into `cross_validation`, and returns the report the block wrote its group from (`CrossValidationBlock.group_report()`, new; `_write_top_level_run_json` now returns it). A K-fold whose folds all failed raises as the block's `report()` does (exit 1).
+- The compared metrics are the ones the block aggregates: `accuracy` and `f1`. No change to run.json, the group or the bundle.
+
+**Reason:** the owner asked to record what re-drawing the folds needs (seed, shuffle, stratification) if the run did not. It already does: the group since ADR-268 for the first two, the config always for the stratification and the manifest. Copying `stratified` into the group would duplicate a value the record holds, and a second copy can disagree with the first; checking that the two places agree catches an edited bundle instead. The block, not `_run_cv`, is the path that produced the record, so it is the path that re-runs it.
+
+**Consequences:** every K-fold the project records is reproducible with one command, at the cost of the original. Classification K-fold bundles written before ADR-268 exit 2 with ADR-268's message. The ROADMAP item narrows to the classification sweeps.
+
+**Known limits:** `n_te/n_tr ≈ 1/(K−1)` assumes folds of `n//K` or `n//K + 1` images; stratified folds are close to that, and folds by group can be further from it. A group manifest is compared only by its presence, not by its content; a manifest edited after the run gives other folds without the report saying so. The fold partition depends on the order `ImageFolder` lists the images (class folder, then file name), as in the original run.
+
+**Verified:** `tests/core/test_reproduce_kfold.py`: a classification K-fold group planned with its recorded split and seed and re-run through the K-fold runner with `stratified` in the config (inside, provisional); a group without the three keys refused naming them; a config without `cross_validation` or without `stratified` refused as inconsistent; each of `shuffle`, `fold_seed`, `select_on` and `n_folds` disagreeing with the group refused naming both values; a missing group manifest refused and a present one accepted; a fold's own run.json still refused. `tests/blocks/test_cross_validation.py`: `group_report()` before `run()` raises; `reproduce_kfold("binary", ...)` runs the block on the recorded split (the group records n_folds 2 and fold_seed 7, not the config's 3 and 0) and raises when every fold failed. `tests/test_cli_reproduce.py`: end to end on CPU, a 2-fold, 1-epoch stratified binary K-fold (resnet18, 8 images of 32 px) run with `visionforge run`, bundled and reproduced: exit 0, `inside_interval`, `provisional`, `accuracy` and `f1` with a `pi95` and a delta of 0 for each mean and each fold, the folds under `--output`, the original runs' run.json unchanged. *Not verified:* a GPU, a grouped K-fold end to end, the interval's coverage on a real K-fold.
+
+**Alternatives considered:**
+
+- *Record `stratified` and `group_manifest` in the group too.* Duplicates the config; the agreement check gives the same safety without a second source.
+- *Re-run through `_run_cv` and `finish_kfold`.* Classification has no `TaskCvRequest` path; the block is what `visionforge run` and the GUI run for this config.
+- *Refuse a K-fold with a group manifest.* The manifest is part of the dataset the reproducer supplies, like the images; refusing would leave grouped K-folds, the case leakage matters most for, without a check.
+
+## ADR-272 — The pytest hook runs the project's virtualenv, not `uv run`
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Relates to:** ADR-186 (pytest on `git push`), ADR-073 (`uv run` re-locks on a release commit), ADR-198 (one torch fork per hardware extra)
+**Amends:** ADR-186 (the hook's entry, not its stage)
+
+**Context:** The `pytest` hook ran `uv run --frozen --no-sync pytest`. The flags stop it rewriting `uv.lock` and reinstalling the project, but `uv run` still resolves an environment, and on a machine whose torch is the CUDA build from the hardware extra (ADR-198) a resync would replace it with another one and break the GPU. Developers on such a machine therefore pushed with `SKIP=pytest`, which runs no tests at all. A `git worktree` has no `.venv`, so the entry also had nothing to run in there.
+
+**Decision:** The hook's entry is `python scripts/run_pytest_hook.py` (`language: python`, stdlib only). The script runs `<venv python> -m pytest` in the repository root with the same configuration as before (`addopts`, `testpaths` and the `slow` deselection from `pyproject.toml`; extra arguments pass through). It picks the interpreter in this order: `VISIONFORGE_PYTHON` (a path to a Python executable; set and missing is an error), `.venv` of the checkout, `.venv` of the main checkout found with `git rev-parse --git-common-dir`. With none it exits non-zero with a message listing what it looked for. It never installs, locks or syncs, and never skips. Workflows in `.github/` keep `uv`; CI sets `SKIP: pytest` and runs the suite in its own job.
+
+**Consequences:** The hook needs an existing virtualenv with the dev dependencies; it no longer creates one. In a worktree the tests import the worktree's `src/` (`pythonpath = ["src"]`) with the main checkout's third-party packages. A pre-commit hook environment is built once for the wrapper, with no dependencies.
+
+**Alternatives considered:**
+
+- *Keep `uv run --frozen --no-sync`.* Still resolves an environment; unsafe where a resync swaps torch.
+- *`language: system` with `entry: pytest`.* Runs whatever `pytest` is on `PATH`, which in a hook is not the project's.
+- *A per-worktree `.venv`.* Duplicates a multi-GB torch install for each worktree.
+
+## ADR-273 — `visionforge reproduce` re-trains a classification sweep's winner by ADR-267's rule
+
+**Date:** 2026-12-04
+**Status:** Accepted
+**Extends:** ADR-267 (sweep reproduction), ADR-210 (`visionforge reproduce`), ADR-124 (a sweep or model comparison as a History group), ADR-158 (per-model learning rate in grids and comparisons), ADR-271 (classification K-fold)
+
+**Context:** ADR-267 reproduces the sweeps of the standalone tasks and left the classification blocks `grid_search`, `random_search` and `model_comparison` refused by `task_of`. Their group is written by `blocks/_search_utils.write_sweep_group` in the same shape (`mode`, `metric`, `metric_direction`, `best_index`, children with `trial_index`, `overrides`, `status`, `metrics`), with five differences. (1) The recorded config's `block` is the search's, with its section (`grid_search`, ...); every trial trained as a plain `ClassificationBlock` run (`run_trial`; the model comparison through `ClassificationRunner` with `block: classification`). (2) A grid or random search ranks by `best_val_loss`, lower first, and stores its children in the order they ran, not best first; only `best_index` names the winner. (3) Its children record `best_val_loss` (validation) and `test_accuracy`, `test_f1` (test); `ClassificationRunner` reports neither `best_val_loss` nor these names, but the run's run.json writes `metrics.best_val_loss`, the same `train_result.best_val_loss` the block's report gives. (4) A grid in `lr_mode: suggested_multiplier` records `lr_multiplier`, the factor, beside `training.learning_rate`, the rate the trial trained at; the factor is not a config path. (5) Every trial trains on the base `training.seed` (grid since 2026-10-16, random since 2026-10-18, both before `write_sweep_group` shipped in 0.17.0), so no released classification group has a trial on another seed unless the space varies `training.seed`. A model comparison ranks by its `metric` on the test split and stores its children best first, as ADR-262's.
+
+**Decision:**
+
+- The rule is ADR-267's, unchanged: re-train the winner once on its own seed (the config's `training.seed` or the trial's override; `--seed N` trains another with nothing recorded to compare), report the delta of the metrics the trials were ranked by, `verdict: no_interval`, exit 0 whatever the delta, 1 when the training fails, the same JSON keys.
+- `task_of` accepts the three blocks only in a record whose group is a sweep. A grid or random trial's own run.json carries the search's block with no group and is still refused.
+- Before the seed and the dataset, `check_classification_sweep` refuses (exit 2, "the bundle is inconsistent") a group whose `mode` is not the one its block writes (`grid`, `random`, `models`), a config without the block's section, and a grid or random search with a finished trial and no `best_index`: its children are in run order, so ADR-267's fallback to the first finished child would pick an arbitrary trial. A model comparison keeps that fallback. When re-building the winner's config, a model comparison's trial without `model.name`, and a trial whose rate the search chose (`lr_policy: suggested`, `lr_mode: suggested_multiplier`) without `training.learning_rate`, are refused the same way.
+- The winner's config is the recorded one with its overrides applied, less a grid's `lr_multiplier`, then `block: classification` and the search's section null: the plain classification run the trial was. The run is named `trial_name(<name>, overrides)` plus `_repro`, with the same overrides (for a model comparison this is `<name>_<arch>_repro`; the comparison itself named every architecture `<name>`).
+- Compared metrics: a model comparison's are its final ones, as ADR-267 does for `mode: models`. A grid or random search's rows are the numbers its children record, taken from the new run as `run_trial` takes them: `best_val_loss` (the ranked metric, validation) from the new run's run.json, `test_accuracy` and `test_f1` from its final `accuracy` and `f1`. `split` stays `validation`, the split of `ranked_by`. A run with no test split leaves the two test rows without a reproduced value.
+
+**Reason:** the project owner asked for ADR-267's rule on these blocks too, and nothing in a classification group changes what it rests on: one value per configuration on one seed, no spread between seeds, a winner chosen as the best of T noisy values. The differences above are about where the record keeps things, so each is handled by reading the record as the block wrote it, not by a new rule. Comparing the test scores goes beyond ADR-267 only because these groups keep them; ADR-267 left them out for lack of a recorded value, and a delta with no verdict adds no statistical claim. Refusing a grid or random group without `best_index` is the default closest to ADR-267: its fallback assumes best-first children, which these groups do not have.
+
+**Consequences:** every sweep the project records, in every task, is reproducible with one training. The ROADMAP's "Planned next" item is done. No change to run.json, the group or the bundle.
+
+**Known limits:** as ADR-267's: no verdict, the ranking and the choice of the winner are not checked. The value compared for `best_val_loss` is the run's own record, so a run that writes no `metrics.best_val_loss` (stopped before its first epoch) has none. A model comparison's run is named differently from the original run. *Not verified:* a GPU, a grid in `suggested_multiplier` mode or a suggested-rate comparison end to end, a search over `training.seed`.
+
+**Verified:** `tests/core/test_reproduce_classification_sweep.py` (24 tests), on groups written by the blocks' own `write_sweep_group`: `task_of` accepts each block only with a sweep group; a mode the block does not write, a missing section, and a grid or random group with no `best_index` refused as inconsistent; a model comparison with none takes its first finished child; no finished trial refused; the winner by `best_index` and not by position, its config a validated plain classification run named `cls_lr0.001_repro` on seed 3; `lr_multiplier` dropped and the recorded rate kept (`cls_resnet34_lr0.0025_repro`), and refused without a rate; the winning architecture and a suggested rate applied; a comparison trial without `model.name` or without its suggested rate refused; the report's rows (`best_val_loss`, `test_accuracy`, `test_f1`), deltas, null intervals, `no_interval` and exit 0; no test rows reproduced without a test split; a model comparison compared on `accuracy`, `f1`, `auc_roc` and refused without a test split; `--seed` with no recorded value. `tests/core/test_reproduce_sweep.py`: a grid trial's own run.json still refused. `tests/test_cli_reproduce.py`: end to end on CPU, for each of the three blocks, a two-trial, 1-epoch binary search (resnet18, and resnet34 in the comparison; 32 px, 4 images per split) run with `visionforge run`, bundled and reproduced: exit 0, `no_interval`, the winner's `trial_index` and `overrides`, the run under `--output` as `<trial name>_repro` with `block: classification`, a delta of 0 for every recorded metric, the original trials' run.json unchanged; a group whose block contradicts its mode and a trial's own run.json exit 2.
+
+**Alternatives considered:**
+
+- *Re-train through `run_trial`, the function that produced the record.* It lives in `blocks/`, which `core` must not import, and would need a third injected runner beside `runner_for` and the K-fold one; `ClassificationRunner` trains the same `ClassificationBlock`, and the run's run.json already holds the one number it does not return.
+- *Compare only `best_val_loss`, as ADR-267's "the metrics the trials were ranked by".* Drops two recorded values the reader can check at no cost and with no claim attached.
+- *Keep ADR-267's first-finished fallback for grid and random.* It would re-train trial 0 of a group whose winner is unknown and report it as the winner.
+- *Add `best_val_loss` to `ClassificationRunner`'s `selection_metrics`.* Changes what every classification strategy can rank by, for a reproduction detail.
+
+---
+
+## ADR-274 — Server mode is for a known group, experimental, and outside the `1.0.0` criteria
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-212 (the proposal, phases and threat model), ADR-254 (the operator's sandbox command), ADR-255 (the operator's switch for user code)
+**Relates to:** ADR-247 (CI behind oauth2-proxy), ADR-249 (dataset deleted after the run), ADR-257 (operator commands)
+
+**Context:** ADR-212 was written on 2026-11-18 as a proposal for issue 352 and ended with phase 1, "open multi-user", for people who do not trust each other. Since then phase 0 and most of phase 1 are on `development`: identity from the proxy and a class for every route (ADR-213, ADR-255), isolation of datasets, runs and the queue by owner (ADR-214, ADR-215), a fair queue with a per-person limit (ADR-245), resumable `.zip` upload (ADR-246), deletion of the dataset after the run when the person asks (ADR-249), a disk quota (ADR-225), a ceiling on heavy actions (ADR-226), one process per job (ADR-248, ADR-251, ADR-252), the operator's sandbox command (ADR-254), user code behind that command (ADR-255, ADR-256, ADR-258), tokens encrypted at rest (ADR-253), GitHub OAuth for publishing (ADR-250) and the operator's commands to list, export and erase a person (ADR-257). The proposal's own status still read "Proposed", and no ADR said who the mode is for or whether `1.0.0` includes it. The roadmap's three criteria for `1.0.0` do not mention it.
+
+What is not built, read in the code on 2026-12-04:
+
+- The server starts no container and no system account per job. Isolation between people exists only where the operator sets `VISIONFORGE_JOB_WRAPPER`, and the server cannot check that the command isolates (ADR-254).
+- No limit of GPU, memory or running time per job: `job_process.py` has a stop grace of 600 s and an exit grace of 30 s and nothing else, and no `resource` limit is set anywhere in `src/`. The fair queue counts trainings, not time.
+- Nothing is deleted by the clock: no retention of runs, datasets or accounts. An abandoned upload is removed after 24 h only when that person starts another.
+- No roles. Authorization is "the owner of the profile"; the operator administers by command line on the server.
+- No audit log by identity (who read, downloaded or deleted what). The deletion of a dataset after a run is logged and written to `run.json` (ADR-249).
+- CI exercises one proxy with a mock OpenID Connect provider (ADR-247). No real provider (GitHub, Google, an institution) has been exercised, and the example compose file sets `--cookie-secure=false`.
+- The reference sandbox keeps the network open. Real trainings ran inside it in CI on the CPU (`tests/gui/test_job_sandbox_bwrap.py`, job "sandbox (bubblewrap, real training)"); the GPU through the sandbox and pretrained weights downloaded inside it are not verified (ADR-254).
+- Deleting the dataset at the end of the run is opt-in per upload, not the default. Colab, DVC, MLflow local and Kaggle downloads are off, and the Drive through Google's API is not built.
+
+**Decision:**
+
+- **Who it is for.** A known group: a lab, a class, people the operator can name and who can be asked to stop. Not unknown outside users, and not the open internet. ADR-212's phase 1 as "open multi-user" is not the goal of the repository for now.
+- **Status of the feature.** Experimental, as the title of `docs/gui/servidor.md` already says. The roadmap lists it as experimental and outside the criteria for `1.0.0`: the `1.0.0` freeze of the HTTP API and of `run.json` does not cover the server-only routes and keys.
+- **User code stays the operator's switch.** `--allow-user-code` remains off by default and refuses to start without a wrapper (ADR-255). Turning it on for people the operator does not trust is not supported.
+- **The documentation says it.** `docs/gui/servidor.md` states the audience, what each piece guarantees and a section "what this mode does not do", with the gaps above; `SECURITY.md` states that a vulnerability in server mode is in scope as long as it breaks a guarantee the documentation gives, and that the gaps above are known limits, not vulnerabilities.
+- **What would reopen it.** A concrete group of outside users, named by the project owner. Then a new ADR decides the container or account per job managed by VisionForge, limits per job, retention, roles, audit and a test with a real provider, each as its own slice.
+
+Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Consequences:** nothing changes in the code. An operator reads, before installing, that the isolation between people is the sandbox they configure and that nobody limits a job's time or memory. A report about a gap listed here is answered with the documentation. Moving to open multi-user later is a new decision with its own cost; the pieces built so far stay useful for the known group.
+
+**Known limits:** the list of gaps is what a reading of the code found, not an audit: the upload limits on entries and compression ratio, the shared cache of Hub weights between people and exfiltration by network from inside a job were not examined.
+
+**Not verified:** nothing was run for this ADR; it records a decision and what the code and the existing ADRs say.
+
+**Alternatives considered:**
+
+- *Open multi-user for unknown people (ADR-212's phase 1 taken to the end).* Container per job managed by the project, limits, retention, roles and audit are several slices with a continuing duty to maintain them, and no such users exist. Reopened by a named group.
+- *Remove the mode.* Throws away working isolation that the lab for which ADR-114 was written can use today.
+- *Declare it supported and put it in the `1.0.0` criteria.* It would freeze routes and `run.json` keys for a mode whose isolation depends on the operator's command.
+
+---
+
+## ADR-275 — `run.json` carries `record_version`, and the stability guarantee covers what the contract tests hold
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-013 (`run.json` contract), ADR-039 (config `schema_version`), ADR-190 (extension API pinned by tests), ADR-266 (`user_code`), ADR-268 (K-fold fields)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** criterion 1 of `1.0.0` (`docs/ROADMAP.md`) asks for a stable `run.json` and an explicit stability guarantee for `user_tasks/` and `user_models/`. #490 inventoried the record and the researcher surface and held them in tests (`tests/core/test_run_json_contract.py`, `tests/tasks/test_task_api_contract.py`, `tests/tasks/test_user_surface_contract.py`), and left two decisions to the owner in `docs/dev/DRAFT-stability-guarantee.md`: the scope of the guarantee, and whether the record gets a version of its own. Only `config.schema_version` existed, which versions the config inside the record, so a reader had nothing to check a record against except the release in `environment.visionforge`, which an exported record can lack. Readers opened the file with a bare `json.loads` in about twenty places.
+
+**Decision:**
+
+- *Scope* (option (a) of the draft): the guarantee is every field the contract tests hold: each top-level field with its JSON type, the names readers look up inside it, the `group` section of each kind and the child keys, except `dataset_cleanup`: it is written only by the server mode, whose server-only keys ADR-274 leaves outside the `1.0.0` freeze (the tests still hold its type). Within a major release line, adding a field is allowed in a minor release; removing, renaming or changing the type of a field only in a major release. Before `1.0.0` the guides' existing rule stays (a minor `0.x` release with a CHANGELOG entry and an ADR, never a patch). `user_tasks/` and `user_models/` get the same rule over the names and behaviour the two task-contract tests hold. The policy is `docs/STABILITY.md` (EN and PT), which also lists what is not guaranteed and the gaps.
+- *Record version:* a top-level integer `record_version`, first key of every record, written through one helper (`core/run_record_version.version_header`) by `training_loop.run_json_header` (classification, regression, segmentation, anomaly, detection), `tasks/engine` (researcher tasks, Level 1 and 2) and `run_groups.write_run_group` (every group kind). `CURRENT_RECORD_VERSION = 1`. It moves only with a breaking change, so only in a major release; adding a field does not move it.
+- *Reading:* `record_version(record)` returns 1 for a record without the field (every record written before this ADR) and raises `UnsupportedRecordVersionError` (a `ValueError`) for a version newer than the build or a value that is not a positive integer, with a message (pt and en, `run.record_newer`) naming both versions. Every reader that opens a run.json checks it where it opens the file: `load_run_record` in the History scan (the record is skipped and the reason logged), the run page, the model-card route, resume (route, dataset check, the Ultralytics history read), the evaluation executors (test, Grad-CAM, batch prediction, ONNX), label suspects, the tracker export and its retry, the dataset-cleanup note and a group tagging its children; `checked_record` in the bundle read (export, GitHub, DVC, Zenodo, `reproduce` on a local run) and import; `reproduce.read_bundle_record` (refused as a `ReproduceError`); the Hub package; and exporter plugins before the plugin is called. A record of a newer version is never rewritten by an older build.
+- The `TaskSpec.run` docstring named a `write_run_json` on `ctx` that `TaskRunContext` never had; it now lists the real members.
+
+**Reason:** scope (a) is what the tests already enforce, so the promise and the CI agree field by field and nothing has to be relaxed or re-derived; the narrower options would promise less than CI already holds and leave the difference to judgement. The name `record_version` says what it versions and cannot be confused with `config.schema_version`: a top-level `schema_version` would sit one level above a different `schema_version` with a different value (the config is at 3), and readers that already look up `schema_version` inside `config` would read the wrong one by a typo. The rule is the config's (ADR-039): an integer, absent means 1, newer is refused with an upgrade message, so one mental model serves both. Making absence mean 1 is what lets every existing record, including the real `0.18.2` and `0.22.0` fixtures, keep reading with no migration. Checking where the file is opened, through one helper, keeps the check out of the pure functions that build summaries and projections from a dict.
+
+**Consequences:** every new record has one more top-level field; the contract inventory (`run_json_spec.py`, `DOMAIN.md`) lists it as written by every run and group, and the spy now sees the GitHub, Hub, Zenodo, tracker and bundle consumers read it. A future build that raises the version makes this build refuse those records with a clear message instead of misreading them. The public copies (GitHub, DVC, Zenodo) carry the field; the Hub package's `run.json` is a projection with its own `export_format` and does not. Exporter plugins no longer receive a record of a newer version; `docs/custom/EXPORTERS.md` now points plugins at `record_version`.
+
+**Known limits:** the gaps #490 listed stay, except `metric_cis` (now written and read for classification only) and `dataset_cleanup` (written by its writer and read by the run page): no real old record of regression, anomaly or any group kind, none from `0.1.0` to `0.18.1`; `metric_cis` of the other tasks, `tests[]` entries, `artifacts.onnx`, the Ultralytics backend, the MLflow, W&B and Comet trackers, a Level 2 `run` and a `user_models/` model in segmentation are not exercised. The run lookup by id (`_find_run_dir`), the pre-flight checks of the evaluation routes and the trackers' read of the run they just wrote do not check the version: the first only matches an id and the reader that follows refuses, the second leave an unreadable record to the executor, and the third read a record the same build wrote. Criterion 1 is not declared met: the configuration half and these gaps remain (`docs/ROADMAP.md`). *Not verified:* a GPU, a real record from a newer release (none exists; the tests write one by raising the version).
+
+**Verified:** `tests/core/test_run_record_version.py` (32 tests): absent is 1, the current version is read, a newer one refused naming both versions in en and pt, 0, negative, booleans, strings, floats, null and lists refused; the History skips a newer record and logs why while listing the old one; the run page answers with the reason; bundle export, `read_run_record`, import, `reproduce.read_bundle_record`, the Hub package, the tracker export and retry, an exporter plugin (not called), resume, appending a test (file unchanged), label suspects, the dataset-cleanup note (file unchanged) and a group's tagging (child unchanged) refuse a newer record; the same readers read the real `0.18.2` record without the field, an import keeps no invented version and a current record keeps its version through a bundle. `tests/core/test_run_json_contract.py`: every task, the researcher's task and model and the four group kinds write `record_version` 1 as the first key; the four real old records have none and read as 1, and the History, the run page and the bundle read them. `tests/core/test_run_json_rare_fields.py`: a 20-image classification test split writes `metric_cis` that the run page and the model card read; a deletion recorded by `upload_cleanup` is shown by the run page and the run still lists and bundles.
+
+**Alternatives considered:**
+
+- *A top-level `schema_version`.* Same rule, but two fields of the same name at two levels with different values.
+- *`environment.visionforge` as the version.* An exported record can say `unknown` (the `0.22.0` fixture does), and a release number says nothing about which changes broke the contract.
+- *Scope (b), only the fields a documented reader needs, or (c), (a) less `environment` and the group internals.* Both promise less than CI already holds, and the difference would be decided case by case when a change comes.
+- *Check the version inside `parse_run_summary` and the other dict-taking functions.* They are handed records by the callers that opened them; checking there too would repeat the check and change functions the contract spy observes, with no reader left uncovered.
+
+---
+
+## ADR-276 — A Level 2 `run.json` records the checkpoint `ctx.save_checkpoint` wrote
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-013 (`run.json` contract), ADR-275 (stability guarantee)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the contract test added with ADR-275 left open whether `artifacts.model` of a Level 2 record (a researcher's task that implements its own `run(cfg, ctx)`) names the checkpoint `ctx.save_checkpoint` wrote. The engine wrote `None` for every Level 2 run, so Grad-CAM, batch prediction, ONNX export, testing on another dataset and the model card answered "no checkpoint recorded" for a run whose folder held `best_model.pth`. No ADR or comment made `None` intentional, and the `TaskSpec.run` docstring promises that the engine writes `run.json` so "a custom loop still honours the contract".
+
+**Decision:** `TaskRunContext` keeps the paths `save_checkpoint` wrote, and the engine records `ctx._recorded_checkpoint()` in `artifacts.model`: the last `best_model.pth` saved, else the last file saved, else `None`. The value is `str(run_dir / name)`, the same form Level 1 uses. `record_version` does not move: the field and its `str | None` type already existed.
+
+**Consequences:** the readers of `artifacts.model` work on a Level 2 run that saved a checkpoint; a run that saved none still records `null`. A file the researcher writes with `torch.save` directly, not through `ctx.save_checkpoint`, is not recorded. `tests/tasks/test_user_surface_gaps.py` pins both cases and a reader.
+
+**Alternatives considered:**
+
+- *Keep `None` and document it.* Leaves the saved model unusable by every action that reads the record, for no reason the code states.
+- *Scan the run folder for `*.pth`.* Guesses at files the engine did not see; the official path is explicit.
+
+---
+
+## ADR-277 — The CI type gate covers `tests/` as well as `src/`
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-261 (CI installs `uv.lock`)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the pre-commit hook already ran mypy over every file, `tests/` included, but the CI step ran `mypy src/` only. `tests/` had 54 errors, cut to 2 in #495; nothing stopped them from coming back, and the hook is skipped by anyone who commits with it uninstalled.
+
+**Decision:** the CI step "Type check (mypy)" runs `mypy src/ tests/`. The last two errors came from `MetricsPlotter.regression_scatter`, annotated `list[float] | np.ndarray` while it flattens nested lists (multi-target); `y_true` and `y_pred` are now `npt.ArrayLike`, which is what `np.asarray` already accepts. No behaviour change.
+
+**Consequences:** a type error in a test fails the PR. The CI job installs torch (the `cpu` extra), so it sees more types than the torch-less hook; the hook stays the stricter-on-imports case and #495 already made `tests/` pass in both.
+
+**Alternatives considered:**
+
+- *Keep `src/` only.* The 54 to 2 cleanup would erode without anything noticing.
+- *Silence the two errors with `type: ignore` in the test.* The annotation was the wrong side; the code already accepts nested lists.
+
+---
+
+## ADR-278 — A group job whose History entry was not written says so in its report
+
+**Date:** 2026-12-05
+**Status:** Accepted
+**Extends:** ADR-113, ADR-123, ADR-124 (group `run.json` of a strategies job), ADR-184 (`finish_*`)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `record_run_group` writes a strategies job's History entry after its trainings and report are done, and a failure there was only logged so the job would not fail for it. The machine acceptance of 2026-12-05 hit that case: in server mode on Windows, an own-task sweep named with the GUI's suggestion put its group `run.json` at 279 characters, the write failed with `FileNotFoundError [WinError 3]`, the sheet said "treino concluído" and the group was simply missing from History. The suggestion was long because `datasetLabel` named the run after the profile when the base folder is the profile's own `outputs/profiles/<slug>/datasets`, so the slug appeared twice more in the path.
+
+**Decision:** the job stays completed, and `record_run_group` adds `history_error` to the report it returns: the exception's `"<type>: <message>"`. The key is absent when the entry was written (a server-mode own-task report, which the server checks with a model, carries it as `null`). It reaches the GUI through the result route of the built-in strategies and of a person's own task, whose child cuts it to `MAX_TEXT_CHARS` like a unit's `error`. The training sheet adds a log line after "treino concluído" with that reason. The summary files under `reports/` are written before the group and do not carry the key. The CLI keeps the logged error it already printed. Separately, `datasetLabel` returns no label for a profile's `datasets` folder, so the suggestion starts with the task's key, as with no dataset folder.
+
+**Consequences:** the researcher learns at the end of the job that History will not list it, and why; the report folder is still there. Nothing changes the layout of the folders or `run.json`: a deep root on Windows without long paths enabled can still fail the write, now visibly. The classification blocks' own sweep group (`blocks/_search_utils.write_sweep_group`) did not go through `record_run_group` and only logged; see the addendum below. `tests/core/test_run_groups.py`, `tests/gui/test_server_user_task_strategies.py`, `TrainingOverlay.test.tsx` and `experiment-name.test.ts` pin the behaviour.
+
+**Alternatives considered:**
+
+- *Fail the job.* Its trainings and report are done and on disk; a failed job would hide them behind an error about bookkeeping.
+- *Shorten or `\\?\`-prefix the group path.* Changes where groups live, and the `run.json` and History readers of every existing group; a decision of its own.
+
+**Addendum (2026-12-05, classification blocks):** `write_sweep_group` now returns the same `"<type>: <message>"` (None when the entry was written), and `GridSearchBlock`, `RandomSearchBlock` and `ModelComparisonBlock` put it in `report()` as `history_error` (`run_groups.HISTORY_ERROR_KEY`), absent when written. The job stays completed and the training sheet shows the same line, since it reads the key from any report; no new interface text. `tests/blocks/test_grid_search.py`, `test_random_search.py` and `test_model_comparison.py` pin it.
+
+---
+
+## ADR-279 — `classification.mode: infer` is rejected when the config loads
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-002 (config validated before GPU time)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `ClassificationConfig.mode` is `Literal["train", "evaluate", "infer"]`. A config with `infer` passed validation, and `ClassificationBlock.run()` then raised `NotImplementedError("Infer mode is not implemented.")`, a raw English string outside the message catalog, after the job had started. No YAML under `configs/`, no doc and nothing in the frontend uses `infer`.
+
+**Decision:** `ClassificationConfig` has a `field_validator` on `mode` that raises `config.classification_infer_unsupported` (PT and EN) for `infer`. The message names `classification.mode='infer'` and points to the `batch_prediction` block with a checkpoint. The `Literal` keeps `"infer"` on purpose: a narrower `Literal` would give Pydantic's generic literal error instead of this message. The unreachable `infer` branch in `ClassificationBlock.run()` and its line in the class docstring are removed. `ModelComparison` already refused a non-train mode with the same `classification.mode='infer'` wording; the schema now stops it first.
+
+**Consequences:** a config or a saved YAML with `classification.mode: infer` fails at load with an actionable message, before any GPU time. Single-image inference is still not implemented; `batch_prediction` is the supported path. If inference is added later, the validator goes away. `tests/blocks/test_classification.py::test_infer_mode_is_rejected_at_validation` pins the message in both languages.
+
+**Alternatives considered:**
+
+- *Drop `infer` from the `Literal`.* It would also clean the JSON schema the GUI reads, but the researcher would get the generic Pydantic error with no pointer to `batch_prediction`. Left in the backlog as a separate decision.
+- *Implement single-image inference.* New feature with its own contract; `batch_prediction` already covers new images.
+## ADR-280 — The Dockerfile takes torch from the pyproject extra and pins its base images
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-005 (PyTorch is user-managed, chosen by extra)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the dependency layer of the `Dockerfile` installed `"torch>=2.3" "torchvision>=0.18"`, floors far below the ones in `pyproject.toml` (the `cu128` extra needs `torch>=2.10`, the others `>=2.13`), so the image could resolve a torch the package does not support. It also used the unpinned `node:20-slim` and `ghcr.io/astral-sh/uv:latest`, so a rebuild could change the toolchain with no diff in the repository; the CI builds the SPA with Node 24. The final install runs over a stub `visionforge` (only `__init__.py`) that the dependency layer put in the venv at the same version, and uv may keep an installed local-directory package whose version did not change.
+
+**Decision:**
+
+1. The dependency layer installs `.[${CUDA_TAG}]`. `CUDA_TAG` names a pyproject extra (`cpu`, `cu126`, `cu128`, `cu130`), so the torch floors live only in `pyproject.toml`. The PyTorch index stays an `--extra-index-url` with `unsafe-first-match`, as before.
+2. The final install adds `--reinstall-package visionforge`, so the stub is replaced by the real tree.
+3. The uv image is pinned to `0.13.15` and the Node image to `node:24.24.0-slim`, the major the CI uses (`node-version: "24"` in `ci.yml`). The tags exist on their registries as of this ADR for Node (Docker Hub); the uv tag was not checked against ghcr.io.
+4. `tests/test_dockerfile_pins.py` pins this statically: no repeated torch floors, the default `CUDA_TAG` of the Dockerfile and the ones in `docker-compose.yml` are pyproject extras, the uv and Node images carry explicit versions, the Node major is one the CI uses, and the final install has the reinstall flag.
+
+**Consequences:** a rebuild no longer changes the resolver or the toolchain silently; bumping uv or Node is a visible diff. Torch floors change in one place. The image was not built when this was written, so that `tool.uv.sources` is honored for `.[${CUDA_TAG}]` inside the build, and the effect of `--reinstall-package`, are unconfirmed until someone runs `docker build`. The pins age: they need a periodic bump.
+
+**Alternatives considered:**
+
+- *Keep the floors in the Dockerfile and align them with `pyproject.toml`.* Two copies drift again, which is how this started.
+- *Keep `uv:latest` and `node:20-slim`.* Reproducibility lost; Node 20 reached end of life on 2026-04-30.
+- *Pin Node to the `engines` major of `frontend/package.json`.* The CI builds the SPA with 24, and the image should build it the way the CI does.
+
+---
+
+## ADR-281 — A replicate group has an evidence report, served like the run card
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-056 (replicates), ADR-061 (significance, dataset fingerprint), ADR-113 (group `run.json`), ADR-221 (how a run leaves the server)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the model card (`GET /api/runs/{run_id}/export_md`) describes one training. A paper's claim rests on a replicate group, whose `run.json` already holds per metric the mean, the t and bootstrap intervals and the std copied from `aggregate_replicates`, the seeds asked for and finished, and each seed's run folder. What a reviewer asks next was spread over several files or shown nowhere: how many seeds stand behind the number, the smallest p a paired test can reach with that many seeds (`min_achievable_p`), whether every seed saw the same data (`dataset_fingerprint`), whether they ran in the same environment, and what the interval does not cover.
+
+**Decision:** `gui/api/group_evidence.py` renders a Markdown evidence report for a group of kind `replicates`. `render_group_evidence_markdown` is pure over the group record and its seeds' records and computes no statistic of its own:
+
+- Metrics: mean, t interval, bootstrap interval and std come from the group's `aggregates`, headline metric first. `mean ± half-width` is shown only when the t interval was not clipped to the metric's domain; a clipped one shows the mean alone and the interval marked †. Seeds left out for a non-finite value (`n_non_finite`) are counted in a note.
+- Seeds: those asked for, those finished (n), and each unfinished one with its status.
+- p floor: `min_achievable_p("wilcoxon", n)` with n = `len(seeds_finished)`, plus a warning when the floor is above 0.05. The text adds that the paired t test has no such floor but is chosen only with enough pairs whose differences pass Shapiro-Wilk, so it does not promise which test a comparison would use.
+- Dataset: each finished seed's fingerprint, compared with `same_dataset` against the first seed that has a digest. Three outcomes: same; differs, naming the seeds (stated even when other seeds are unreadable); or not checkable, with the reason (record unreadable, no fingerprint, different method or encoding version).
+- Environment: each finished seed's `environment` and `device_used` side by side, naming the keys that differ. When no seed record can be read, the environment the group copied from one child is shown and labelled as such.
+- Limits: what the numbers do not cover, plus this group's own (fewer than 2 seeds, unfinished seeds, a stopped job, a `manifest` fingerprint).
+
+`read_group_children` is the only function that reads the disk. It loads each child's `run.json` only from inside the profile's models folder; under a named profile it does not follow a link out of it (ADR-114). A seed outside that folder or with an unreadable record maps to `None`, and the report is still built.
+
+The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `routes.py` sits at 603 of its 605-line cap. Like the card it returns a Markdown attachment in the language of `X-VF-Lang`, English when absent. It answers 404 for an unknown run and 400 for a run that is not a replicate group. In server mode its class is `owner` and it is in `READY`.
+
+**Consequences:** a replicate group exports as one document that states its evidence and its limits from the numbers already on disk. Replicated comparisons, K-folds and sweeps get 400 for now. The GUI has no button for it yet; the endpoint is reachable by script or browser. The texts live in `messages.py` under `evidence.*`, in pt and en. `tests/gui/test_group_evidence.py` pins the behaviour with real `run.json` files written in `tmp_path`, and the OpenAPI contract fixture gains the route.
+
+**Alternatives considered:**
+
+- *Grow `model_card.py`.* Both are run exports, but the group report reads several records and the disk; a separate module keeps the card pure over one `run.json`. It reuses the card's `_card_status` and `_card_value`.
+- *Recompute the statistics from the seeds' records.* Two sources for one number could disagree with the job's report and the History; the group's `aggregates` are what was published.
+- *Cover every group kind now.* Each kind has its own statistics (paired tests per variant, the corrected K-fold interval); replicates are the case a single-model claim rests on.
+
+---
+
+## ADR-282 — Batch prediction covers segmentation: index masks beside the CSV
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-041 (batch prediction through the shared `core.batch_predict` helper, slice 3), ADR-218 (run actions on a server)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `POST /api/runs/{id}/batch_predict` covered classification, regression and anomaly and refused detection and segmentation with `testrun.batch_unsupported`. A segmentation prediction is per pixel and does not fit one CSV row, which is why it was left out. The useful output is a mask per image, which the trained model already produces.
+
+**Decision:** segmentation runs go through `core.batch_predict.predict_folder_to_csv`, like regression and anomaly (`gui/api/torch_batch_predict.batch_predict_segmentation_run`). The model is rebuilt from `config.model` with `pretrained=False` and `weights_path=None` and loads `artifacts.model` with `weights_only=True`, as the ONNX export does. Each image goes through the same steps as the segmentation dataset at evaluation: preprocessing, square bilinear resize to `data.image_size`, normalisation. The argmax of the logits is resized back to the image's own size by nearest neighbour and saved as a single-channel PNG of class ids: 8-bit (mode `L`) up to 256 classes, 16-bit past that. Masks go to `<csv stem>_masks/` beside the CSV, mirroring the input subfolders and named by the image stem, the key the segmentation dataset pairs images and masks by. The CSV columns are `filename,mask_path,fraction_0..fraction_{K-1}`, the share of the mask's pixels per class; the segmentation config has no class names, so the columns use the class id. Two images that would write the same mask (`a.jpg` and `a.png` in one folder) are refused with a 400 before anything is written (`testrun.batch_mask_clash`). To name the mask, the `infer` callback of `predict_folder_to_csv` now receives `(tensor, path)`; regression and anomaly ignore the path. The route, its checks and the response contract (`output_csv`, `total_processed`, `failed_count`, `failed_files`) are unchanged. Detection stays refused.
+
+**Consequences:** a run's predicted masks over a new folder can be reviewed, overlaid on the source images or corrected as pseudo-labels. For a flat input folder they can serve as the `masks/` folder of a segmentation split once placed or renamed as such; `SegmentationDataset` does not recurse, so masks of nested input folders need flattening first. In server mode the CSV, and with it the masks, go under the run's `predictions/` folder. A mask costs one byte (two past 256 classes) per source pixel, but its edges are only as fine as `data.image_size`. The GUI still hides the button for segmentation (`canBatchPredict` in `frontend/src/components/RunDetailPanel.tsx`): until that changes, only the API reaches it. `tests/gui/test_routes_batch_predict_segmentation.py` and `tests/core/test_batch_predict.py` pin the masks, their size and mode, the fractions, the clash refusal and the path passed to `infer`.
+
+**Alternatives considered:**
+
+- *Only the fractions CSV, no masks.* The CSV alone cannot be inspected or reused as labels; the mask is the prediction.
+- *Bilinear resize of the logits to the source size before the argmax.* Smoother edges, but a 12-megapixel image with 21 classes needs about 1 GB of floats.
+- *Masks at the model's `image_size`.* They would not line up with the source image for review or overlay.
+- *Name masks by the full file name (`a.jpg.png`) so they never clash.* Breaks the stem pairing the segmentation dataset reads.
+- *Add the path as an optional `infer` argument instead of changing the signature.* Both callers and the core tests were updated in the same change; a second calling convention would stay for no caller.
+## ADR-283 — Anomaly runs export to ONNX as an image-to-score graph
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-038 (anomaly as a standalone path), ADR-041 (ONNX export stays per task)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `POST /api/runs/{id}/export_onnx` (`evaluation_routes._execute_onnx_export`) sent detection, regression and segmentation to their own exporters and every other task to the classification branch. An anomaly run landed there, and `ExperimentConfig` rejected `task="anomaly"` with a validation error before anything was exported. The commit that added the regression and segmentation exporters left anomaly out because PatchCore scores with a memory bank and a nearest-neighbour search, and the run page hides the button for anomaly for the same reason. We measured it instead: with the legacy TorchScript exporter (`dynamo=False`, what `core.onnx_export` uses) a fitted resnet18 PatchCore exports with the bank stored as a graph constant. ONNX Runtime CPU matched PyTorch with max_abs_diff 0.0 on the all-zeros validation input and 1.34e-5 on a random batch of 3 (scores around 18), and the dynamic batch axis held.
+
+**Decision:** `export_anomaly_run` (`gui/api/torch_onnx_export.py`) exports both anomaly models through `core.onnx_export.export_to_onnx`, so they get the same ONNX Runtime CPU validation (atol 1e-3) and benchmark as regression and segmentation. The model is built from `AnomalyModelFactory` with `pretrained=False` and the run's checkpoint. The graph takes the preprocessed image batch `(B, 3, H, W)` at `config.data.image_size` and returns the per-image anomaly score `[B]`, computed by the `score_images` the trainer and batch prediction use: the mean squared reconstruction error for the autoencoder, the max nearest-neighbour patch distance for PatchCore. The decision threshold stays in the run's metrics and is not part of the file. A PatchCore checkpoint with an empty memory bank is refused with the catalog message `export.anomaly_unfitted` (`ValueError`, HTTP 400); without the check, `PatchCore.score` raises `RuntimeError` during tracing and the route answers 500.
+
+**Consequences:** the route exports anomaly runs like the other torch tasks: the file goes next to the checkpoint as `best_model.onnx` unless the request names another path, and `run.json` gets no `artifacts.onnx` (same as regression and segmentation). The run page still hides **Exportar ONNX** for anomaly (`RunDetailPanel.tsx`, `canExportOnnx`), so today the export is reached through the HTTP route; showing the button is a separate change. The file does not carry the autoencoder's reconstruction, so a pixel heatmap needs the PyTorch checkpoint. A PatchCore file grows with its memory bank (bank size × feature dimension floats), and a bank over the 2 GB protobuf limit is not covered. Parity was measured with resnet18 at 64 px only; a larger backbone relies on the export's own validation report, which says `passed: false` past the tolerance. `tests/gui/test_torch_onnx_export.py` pins the routing, the autoencoder and PatchCore parity on random batches, and the refusal of an empty bank.
+
+**Alternatives considered:**
+
+- *Refuse PatchCore and export only the autoencoder.* The measurement above shows PatchCore traces with parity; refusing it would leave one of the two anomaly models without a path for no measured reason.
+- *Export the autoencoder's reconstruction as well as the score.* Gives the pixel heatmap, but `export_to_onnx` and its validation handle one output, and PatchCore has no reconstruction; one contract for both models keeps the threshold in the run applicable to either file.
+
+---
+
+## ADR-284 — The ONNX benchmark can ask for an onnxruntime provider and records the one the session used
+
+**Date:** 2026-12-14
+**Status:** Accepted
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** `export_to_onnx` built both its parity-validation session and its latency-benchmark session pinned to `CPUExecutionProvider`, so the exported model's speed could not be measured on the accelerator the user would deploy on, and the report said nothing about which provider ran.
+
+**Decision:** `export_to_onnx` takes `benchmark_provider` (default `CPUExecutionProvider`), exposed as `ExportONNXConfig.benchmark_provider` and `ExportOnnxRequest.benchmark_provider`. The classification block (`ExportONNXBlock`), the classification export route (`_execute_onnx_export`) and the regression/segmentation route (`gui/api/torch_onnx_export.py`) forward it. Only the benchmark uses it; the parity validation stays on `CPUExecutionProvider` so its tolerance does not depend on the machine's accelerator. When `benchmark` is on, a provider missing from `onnxruntime.get_available_providers()` is refused with a `ValueError` (catalog key `export.provider_unavailable`, pt and en) before the model is exported, so no `.onnx` is written; with `benchmark` off the value is ignored. The benchmark result, in the returned report and in `onnx_benchmark.json`, gains `provider_requested` (what was asked) and `providers_used` (`session.get_providers()`, what the session really has). They can differ because onnxruntime appends CPU as a fallback: requesting `AzureExecutionProvider` yields `["AzureExecutionProvider", "CPUExecutionProvider"]`, and a CUDA request that falls back would show it. The choice is limited to the installed onnxruntime build; nothing installs `onnxruntime-gpu`.
+
+**Consequences:** old `onnx_benchmark.json` files lack the two keys; readers must treat them as optional. The latency of a non-CPU provider depends on drivers and libraries that the tests cannot assume. `tests/core/test_onnx_export_providers.py`, `tests/blocks/test_export_onnx.py`, `tests/gui/test_torch_onnx_export.py` and `tests/gui/test_device_and_run_detail.py` pin the default, the refusal, the forwarding through the block and the routes, and that `providers_used` comes from the session (using `AzureExecutionProvider`, which differs from the request without a GPU). CUDA and TensorRT are not exercised by any test. The GUI has no provider selector yet.
+
+**Alternatives considered:**
+
+- *Also run the parity validation on the chosen provider.* Mixes a numeric check with a hardware choice; a separate decision.
+- *Silently fall back to CPU when the provider is missing.* The latency would be reported under the wrong provider, which is what `providers_used` exists to prevent.
+- *Record only the requested provider.* Hides onnxruntime's own fallback.
+
+---
+
+## ADR-285 — Segmentation annotations convert to id masks by writing a new dataset
+
+**Date:** 2026-12-14
+**Status:** Accepted — core only; no API or page yet
+**Extends:** ADR-169 (COCO import), ADR-037 (segmentation), ADR-234 (mask analysis), ADR-166 to 168 (derived datasets), ADR-129 (fingerprint)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** the segmentation trainer reads a mask as one class id per pixel (mode `L` or `P`). Two common exports of annotation tools did not reach it. An RGB/RGBA mask was refused with "RGB/palette-color masks need a colour→id map, which is not implemented". The COCO import kept only boxes, so COCO polygons could not become masks. Both are conversions into the layout the trainer already reads. As with the other derived datasets, the source must not change, because its fingerprint is what old `run.json` files remember.
+
+**Decision:**
+
+- **Never in place.** `core/dataset_rgb_masks.py` and `core/dataset_coco_masks.py` write a hidden sibling folder `.<name>.tmp-<id>` and publish it with one rename (`dataset_derived.prepare_destination`, `publish`, `link_or_copy`). The source fingerprint is checked again before writing (`ensure_unchanged` for RGB, `check_import_unchanged` of ADR-169 for COCO). Images are hardlinked, or copied when linking fails. `visionforge_dataset.json` carries `task: "segmentation"` and `kind: "rgb_mask_import"` or `"coco_mask_import"`.
+- **RGB masks need an explicit map.** `analyze_rgb_masks` pairs images and masks the way the mask analysis does (`mask_stats.list_pairs`; default splits `train`/`val`/`test` with `images`/`masks`, both configurable) and counts the pixels of each color in the RGB/RGBA masks. `build_rgb_mask_import(analysis, color_map, dest_name)`:
+  - refuses without a map (`rgbmask.no_color_map`) and with a map that lacks a color the masks use (`rgbmask.unmapped_colors`). Both messages give the number of colors and list up to 20 as `#rrggbb (N px)`, most pixels first. No color is replaced by the nearest one;
+  - map format: `{"#rrggbb" or "r,g,b": id}` as a dict or a JSON file (`load_color_map`). Ids go from 0 to 255, two colors may share an id, and a color given twice is refused;
+  - RGBA is matched on RGB: alpha is dropped;
+  - the result keeps the source's split folders and `images`/`masks` subfolder names. An RGB mask is written as an 8-bit `L` PNG named by its stem; a mask already in ids is linked unchanged. With no RGB mask at all the build is refused (`rgbmask.nothing_to_convert`);
+  - images without a mask, masks without an image and unreadable masks are left out and counted by reason (`no_mask`, `no_image`, `unreadable_mask`).
+- **COCO polygons become id masks.** `analyze_coco_import(root, masks=True)` keeps each annotation's polygons instead of converting boxes. Splits, images folder and category numbering are the ADR-169 ones, and `plan_import` is reused. `build_coco_mask_import(analysis, plan, dest_name, ignore_index=255)` writes `<split>/images` and `<split>/masks` (8-bit `L` PNGs, paired by stem):
+  - ids: background is 0, and a category with YOLO id `k` gets mask id `k + 1`. `classes.txt` lists `background` and then the category names, one per id;
+  - a pixel belongs to a polygon when its centre `(x+0.5, y+0.5)` is inside by the even-odd rule. A centre on a left or top edge is in, on a right or bottom edge is out, so a polygon with integer corners covers exactly its area. The polygons of one annotation are united;
+  - a pixel claimed by two different categories becomes `ignore_index`; the same category twice keeps its id. The result does not depend on annotation order. Images and pixels with overlaps are counted in the registry;
+  - an `iscrowd` polygon becomes `ignore_index` over any category;
+  - RLE is not decoded. An image with an RLE annotation, an annotation without a polygon, or a malformed polygon (fewer than 3 points, odd length, non-numeric or non-finite value) is left out and reported (`rle_segmentation`, `no_polygon`, `bad_polygon`), because drawing the other annotations would teach background where the missing object is. An annotation with an unknown category is skipped as in ADR-169 and the image stays;
+  - the build is refused when no image kept has a polygon (`coco.no_polygons`), and when `ignore_index` is not between `num_classes` (categories plus background) and 255 (`coco.bad_ignore_index`);
+  - each analysis goes only to its own build: a box analysis passed to the mask build, or a mask analysis passed to the YOLO build, raises `ValueError`.
+- **Trainer message.** The reader still refuses RGB masks, but its error now names `visionforge.core.dataset_rgb_masks` instead of saying the map is not implemented.
+
+**Consequences:**
+
+- The trainer, `mask_stats` and the COCO→YOLO import keep the behaviour they had.
+- Refusal codes are in `utils/messages.py` (`coco.no_polygons`, `coco.bad_ignore_index`, 12 `rgbmask.*`); the API layer will translate them with `tr`, as for `coco.*`.
+- A mask analysis keeps every polygon of the folder in memory.
+- Images with crowd RLE (common in COCO 2017) are left out until RLE is decoded.
+- With more than 254 categories the COCO mask build is always refused, since the ids and `ignore_index` must fit in 8 bits; the message does not yet say so.
+- The area of an annotation with an unknown category is drawn as background.
+- `tests/core/test_dataset_rgb_masks.py` and `tests/core/test_dataset_coco_masks.py` pin the rules on hand-counted pixels and read the result with `SegmentationDataset`.
+
+**Alternatives considered:**
+
+- *Color → id in the data module (a config field).* That converts again on every epoch and in every worker, and the mask analysis could not show the result. A conversion is written once and can be checked.
+- *Nearest color for an unmapped one.* Antialiased edges would silently become some class; listing them lets the author decide.
+- *Later annotation wins on overlap.* That makes the result depend on file order. torchvision's segmentation reference also marks overlapping pixels 255.
+- *`pycocotools`.* A new dependency to read plain JSON polygons.
+- *Pillow `ImageDraw.polygon`.* Its rule for edges and fractional vertices is a library detail that the pixel tests would pin.
+- *Skipping an RLE annotation and keeping the image.* The image would be half-converted.
+
+---
+
+## ADR-286 — A classification run is scored under fixed corruptions, and each pass is a `tests[]` entry
+
+**Date:** 2026-12-14
+**Status:** Accepted
+**Extends:** ADR-013 (`run.json` contract), ADR-074 (bootstrap interval of a test split), ADR-080 (testing a saved checkpoint)
+**Relates to:** ADR-237 (a run's own split, server route class), ADR-275 (record version)
+
+**Decided by:** Decidido pelo assistente do Marcus em 2026-12-14, por delegação dele; Marcus revisa e pode reverter por PR.
+
+**Context:** a run reports how it scores on its clean test split, and `POST /api/runs/<id>/test` how it scores on another folder. Nothing reported how fast the score falls when the images degrade (noise, blur, lighting, compression), which is the first question when a model leaves the lab. The pieces already existed: `Evaluator`, `bootstrap_eval_cis` and the `tests[]` history of a run.
+
+**Decision:** `core/corruptions.py` defines five pure corruptions of a `[0, 1]` image tensor `(C, H, W)`: `gaussian_noise`, `gaussian_blur`, `brightness` (the same shift added to every channel), `contrast` (each channel pulled towards its own mean) and `jpeg` (a Pillow encode/decode round trip). Each has five fixed severity levels (`LEVELS`), laid out like ImageNet-C's; severity 0 returns a copy. Noise is seeded per image from `(seed, position in the split)` through `numpy.random.SeedSequence`, so the batch size and the number of loader workers do not change it. The seed is fixed at `CORRUPTION_SEED = 0`: every suite and every model see the same noisy images. Torch, numpy and Pillow are imported inside the functions, so the route module still loads without torch.
+
+`core/robustness.py` scores the clean split first and then each `(corruption, severity)`. The loader stops at `ToTensor` (`class_folder_test_loader(..., normalize=False)`, a keyword whose default keeps `Normalize`); `CorruptedBatches` corrupts each batch and then normalizes it with the config's mean and std, and `Evaluator` plus `bootstrap_eval_cis` score it, so no metric is reimplemented. The interval's resampling keeps its own seed, `training.seed`, as for every test split (ADR-074).
+
+`POST /api/runs/{run_id}/robustness` (classification only; body `perturbations` and `severities`, defaulting to all five at 1-5, repeats dropped in the order given) runs this on the run's own `data.base_dir`/`data.test_dir`. Class names come from the record, as Grad-CAM reads them, else from the test split's folders. The model is rebuilt with `pretrained=False`, because the checkpoint holds every weight. The route appends one `tests[]` entry per pass, clean first: the six keys of a holdout entry (`test_id`, `label`, `base_dir`, `timestamp`, `metrics`, `artifacts: {}`), plus `robustness` (`suite_id`, `perturbation`, `severity`, `seed`, `metric`, `value`, `clean_value`, `relative_drop = (clean - value) / clean`, null when either value is missing or the clean one is 0), plus `metric_cis` in the run-level shape when the split has at least 20 images. The clean pass is `perturbation: "clean"`, `severity: 0`. `suite_id` is `robustness_<timestamp>`, `test_id` is `<suite_id>_<tag>` and `label` is `clean` or `<corruption> s<severity>`: identifiers, not translated text. The primary metric is `ClassificationRunner.primary_metric()` (accuracy) and the request cannot change it. `run.json` is read again just before the write, so a test appended while the suite ran is kept. `record_version` and `config.schema_version` do not move: the change only adds keys inside `tests[]` entries, and `tests` keeps its type. In server mode the route is classed `owner` but stays out of `READY`, so a server answers 404 until its quota and action-slot treatment are decided.
+
+**Consequences:** a researcher gets a per-corruption, per-severity accuracy with its bootstrap interval and its drop from clean, reproducible and comparable across models. The History and the model card list each pass as an ordinary test: 26 rows for the default suite, with no grouping and no GUI button yet. The default suite costs 26 evaluations of the test split, one after another, and JPEG goes through Pillow image by image. The severity parameters were not checked against ImageNet-C's reference code. The re-read before writing narrows, but does not close, the race with a concurrent `/test`: there is no lock on `run.json`. The new keys of a `tests[]` entry are not part of `docs/STABILITY.md`. `tests/core/test_corruptions.py`, `tests/core/test_robustness.py` and `tests/gui/test_robustness_route.py` pin the behaviour; the OpenAPI snapshot gains the route.
+
+**Alternatives considered:**
+
+- *Corrupt inside the dataset transform.* It runs in loader workers that do not know the image's index, so the noise would depend on batching and workers.
+- *Un-normalize the normal loader's output, corrupt, re-normalize.* Floating-point round trips, and the corruptions would no longer act on the pixels the model was fed.
+- *One summary entry per suite.* The History, model card and frontend read `tests[]` entries with scalar `metrics`; one entry per pass is readable today without frontend work.
+- *Seed from `training.seed`.* Two models would then be scored on different noisy images, which spoils a comparison between them.

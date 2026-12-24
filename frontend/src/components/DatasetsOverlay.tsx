@@ -15,11 +15,17 @@ const OwnDatasets = lazy(() =>
   import("./OwnDatasets").then((m) => ({ default: m.OwnDatasets })),
 );
 
-type Tab = "get" | "explore" | "mine";
+const OwnTaskFiles = lazy(() =>
+  import("./OwnTaskFiles").then((m) => ({ default: m.OwnTaskFiles })),
+);
+
+type Tab = "get" | "explore" | "mine" | "tasks";
 
 interface DatasetsOverlayProps {
   open: boolean;
   onClose: () => void;
+  /** The person's own task files changed: the app reloads its task tabs. */
+  onTasksChanged?: () => void;
 }
 
 /** Datasets as a surface of its own, reachable from the bottom bar.
@@ -30,17 +36,20 @@ interface DatasetsOverlayProps {
  * whichever panel you like at the folder. So it lives here, next to History,
  * and the panels are back to being only about their experiment.
  */
-export function DatasetsOverlay({ open, onClose }: DatasetsOverlayProps) {
+export function DatasetsOverlay({ open, onClose, onTasksChanged }: DatasetsOverlayProps) {
   const t = useT();
   const session = useSession();
   // A shared server may offer only one of the two (ADR-219): the tab of the
   // other is absent, and the sheet opens on what there is.
   // "Mine" exists only there: the person's own folder, which counts against
   // their disk quota (ADR-227).
-  const tabs = (["get", "explore", "mine"] as const).filter((id) =>
+  const tabs = (["get", "explore", "mine", "tasks"] as const).filter((id) =>
     id === "mine"
       ? session.server_mode && routeOpen(session, ROUTE.ownDatasets)
-      : routeOpen(session, id === "get" ? ROUTE.datasetDownload : ROUTE.datasetLab),
+      : id === "tasks"
+        ? // Own task files: only where the server runs them (ADR-255).
+          session.server_mode && routeOpen(session, ROUTE.customSources)
+        : routeOpen(session, id === "get" ? ROUTE.datasetDownload : ROUTE.datasetLab),
   );
   const [chosen, setTab] = useState<Tab>("get");
   const tab = tabs.includes(chosen) ? chosen : (tabs[0] ?? "get");
@@ -178,7 +187,9 @@ export function DatasetsOverlay({ open, onClose }: DatasetsOverlayProps) {
                 ? t.datasetsOverlay.tabGet
                 : id === "explore"
                   ? t.datasetsOverlay.tabExplore
-                  : t.datasetsOverlay.tabMine}
+                  : id === "mine"
+                    ? t.datasetsOverlay.tabMine
+                    : t.datasetsOverlay.tabTasks}
             </button>
           ))}
         </div>
@@ -189,8 +200,10 @@ export function DatasetsOverlay({ open, onClose }: DatasetsOverlayProps) {
               <DatasetDownloadCard collapsible={false} />
             ) : tab === "explore" ? (
               <DatasetExplorer />
-            ) : (
+            ) : tab === "mine" ? (
               <OwnDatasets />
+            ) : (
+              <OwnTaskFiles onChanged={onTasksChanged ?? (() => {})} />
             )}
           </LazySurface>
         </div>

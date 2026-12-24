@@ -356,6 +356,13 @@ class TestReportAndArtifacts:
         # tests/core/test_run_groups.py, with real fold runs on disk).
         assert data["group"]["kind"] == "kfold"
         assert [c["fold"] for c in data["group"]["children"]] == [0, 1, 2]
+        # How the folds were drawn and scored (ADR-268), from cv_config.
+        group = data["group"]
+        assert (group["select_on"], group["shuffle"], group["fold_seed"]) == (
+            "best",
+            False,
+            0,
+        )
         assert "fold_results" in data["metrics"]
         assert len(data["metrics"]["fold_results"]) == 3
         agg = data["metrics"]["cv_aggregate"]
@@ -781,3 +788,103 @@ class TestFoldStatisticsOnMixedSizes:
         assert len(mean) == 3
         assert all(0.0 < m < 1.0 for m in mean)
         assert all(s > 0.0 for s in std)
+
+
+_FOLD_EXTRA: dict[str, Any] = {
+    "best_val_loss": None,
+    "select_on": "best",
+    "selected_epoch": 1,
+}
+
+
+class TestNonFiniteFoldMetric:
+    """A NaN fold metric stays out of the mean and std, as in aggregate_folds."""
+
+    @staticmethod
+    def _block(cv_config: ExperimentConfig) -> Any:
+        from visionforge.blocks.cross_validation import CrossValidationBlock
+
+        cv = cv_config.model_copy(deep=True)
+        assert cv.cross_validation is not None
+        cv.cross_validation.n_folds = 3
+        block = CrossValidationBlock()
+        block.setup(cv)
+        nan = float("nan")
+        block._fold_results = [
+            {**_FOLD_EXTRA, "fold": 0, "status": "success", "accuracy": 0.5, "f1": 0.4},
+            {**_FOLD_EXTRA, "fold": 1, "status": "success", "accuracy": 0.7, "f1": nan},
+            {**_FOLD_EXTRA, "fold": 2, "status": "success", "accuracy": nan, "f1": nan},
+        ]
+        return block
+
+    def test_report_means_and_stds_use_finite_values_only(
+        self, cv_config: ExperimentConfig
+    ) -> None:
+        report = self._block(cv_config).report()
+        assert report["mean_accuracy"] == pytest.approx(0.6)
+        assert report["std_accuracy"] == pytest.approx(np.std([0.5, 0.7], ddof=1))
+        assert report["mean_f1"] == pytest.approx(0.4)
+        assert report["std_f1"] is None
+        assert report["n_non_finite_accuracy"] == 1
+        assert report["n_non_finite_f1"] == 2
+
+    def test_summary_aggregate_counts_finite_and_excluded(
+        self, cv_config: ExperimentConfig
+    ) -> None:
+        block = self._block(cv_config)
+        block._write_summary("nf")
+        path = cv_config.output.reports_dir / "nf" / "cv_summary.json"
+        agg = json.loads(path.read_text(encoding="utf-8"))["aggregate"]
+        assert agg["mean_accuracy"] == pytest.approx(0.6)
+        assert agg["n"] == 2
+        assert agg["n_non_finite_accuracy"] == 1
+        assert agg["mean_f1"] == pytest.approx(0.4)
+        assert agg["n_non_finite_f1"] == 2
+
+    def test_run_json_aggregate_matches(self, cv_config: ExperimentConfig) -> None:
+        block = self._block(cv_config)
+        block._write_top_level_run_json("nf")
+        run = json.loads(
+            _kfold_run_json(cv_config.output.models_dir, "nf").read_text("utf-8")
+        )
+        agg = run["metrics"]["cv_aggregate"]
+        assert agg["mean_accuracy"] == pytest.approx(0.6)
+        assert agg["mean_f1"] == pytest.approx(0.4)
+        assert agg["n_non_finite_accuracy"] == 1
+        assert agg["n_non_finite_f1"] == 2
+
+
+# ── reproduce (ADR-271) ───────────────────────────────────────────────────────
+
+
+def test_group_report_is_refused_before_run(cv_config: ExperimentConfig) -> None:
+    from visionforge.blocks.cross_validation import CrossValidationBlock
+
+    block = CrossValidationBlock()
+    block.setup(cv_config)
+    with pytest.raises(RuntimeError, match="has not written the group"):
+        block.group_report()
+
+
+def test_reproduce_runs_the_block_on_the_recorded_split(
+    cv_config: ExperimentConfig,
+) -> None:
+    from visionforge.cli_strategies import reproduce_kfold
+
+    config = cv_config.model_dump(mode="json")
+    split = {"n_folds": 2, "shuffle": True, "fold_seed": 7, "select_on": "best"}
+    # Every fold fails before training: the K-fold is a failure, and its group
+    # was still written with the recorded split, not the config's own.
+    with (
+        patch(
+            "visionforge.blocks.cross_validation.ModelFactory.create",
+            side_effect=ValueError("no model"),
+        ),
+        pytest.raises(RuntimeError, match="all folds failed"),
+    ):
+        reproduce_kfold("binary", config, split)
+    group = json.loads(
+        _kfold_run_json(cv_config.output.models_dir, "cv_test").read_text("utf-8")
+    )["group"]
+    assert (group["n_folds"], group["shuffle"], group["fold_seed"]) == (2, True, 7)
+    assert [c["status"] for c in group["children"]] == ["failed", "failed"]

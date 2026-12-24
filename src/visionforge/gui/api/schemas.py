@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from visionforge.gui.api.dataset_scope import (
     DatasetDir,
@@ -20,6 +20,18 @@ from visionforge.gui.api.profiles import (
 )
 
 
+class DatasetCleanup(BaseModel):
+    """A dataset of the person's own folder deleted after this run (ADR-249)."""
+
+    dataset: str
+    # Relative to the person's profile folder, e.g. ``datasets/beans``.
+    path: str
+    size_bytes: int
+    at: str
+    status: Literal["deleted", "failed"]
+    error: str | None = None
+
+
 class RunStatus(BaseModel):
     """Current state of the experiment runner."""
 
@@ -29,6 +41,8 @@ class RunStatus(BaseModel):
     # How many submissions are waiting behind the active one (ADR-075). Zero
     # whenever nothing is queued, which is the only state that existed before.
     queued: int = 0
+    # The datasets deleted once the run ended (ADR-249).
+    dataset_cleanup: list[DatasetCleanup] = []
 
 
 class RunResponse(BaseModel):
@@ -177,13 +191,34 @@ class TaskCvRequest(BaseModel):
 
     ``config`` is the task's config dict; the pooled train samples are split
     into ``n_folds`` (each fold trains fresh and scores on its held-out part).
-    Serves regression (CSV rows) and segmentation (image/mask pairs).
+    Serves regression (CSV rows), segmentation (image/mask pairs) and
+    detection (YOLO images, ADR-270).
     """
 
     config: dict[str, Any]
     n_folds: int = Field(default=5, ge=2, le=20)
     shuffle: bool = True
     fold_seed: int = 42
+    # Which epoch scores each fold (ADR-242): "best" reloads the checkpoint the
+    # fold's own validation split chose, "last" scores the final epoch.
+    select_on: Literal["best", "last"] = "best"
+
+    @model_validator(mode="after")
+    def _last_needs_no_fold_validation(self) -> TaskCvRequest:
+        from visionforge.utils.config import check_select_on_last
+
+        training = self.config.get("training")
+        if not isinstance(training, dict):
+            return self
+        patience = training.get("early_stopping_patience", 0)
+        scheduler = training.get("scheduler")
+        kind = scheduler.get("kind", "none") if isinstance(scheduler, dict) else "none"
+        check_select_on_last(
+            self.select_on,
+            patience=patience if isinstance(patience, int) else 0,
+            scheduler_kind=kind if isinstance(kind, str) else "none",
+        )
+        return self
 
 
 class ReplicatesRequest(BaseModel):
@@ -235,6 +270,8 @@ class RunResult(BaseModel):
     # loop broke on the stop, or a multi-unit job with a unit cut or units left
     # unrun -- including one stopped before any unit finished.
     stopped: bool = False
+    # The datasets deleted once the run ended (ADR-249).
+    dataset_cleanup: list[DatasetCleanup] = []
 
 
 class DatasetInfo(BaseModel):
@@ -472,6 +509,8 @@ class RunDetail(BaseModel):
     # them (ADR-113).
     group_id: str | None = None
     group: dict[str, Any] | None = None
+    # The server deleted these datasets once the run ended (ADR-249).
+    dataset_cleanup: list[DatasetCleanup] = []
     # The task family, by the rule `_run_task` applies to run.json: a built-in
     # name or `custom:<key>`. Not `config.task`, which for classification holds
     # the problem type and which a researcher-defined task does not carry at
@@ -530,6 +569,7 @@ class ExportOnnxRequest(BaseModel):
     run_validate: bool = Field(default=True, alias="validate")
     benchmark: bool = True
     benchmark_runs: int = 50
+    benchmark_provider: str = "CPUExecutionProvider"
 
 
 class ExportOnnxResponse(BaseModel):
@@ -848,10 +888,14 @@ class RegressionDatasetStatsResponse(BaseModel):
 
 
 class ModelDefaultsRequest(BaseModel):
-    """Ask what settings suit an architecture, before training with it."""
+    """Ask what settings suit an architecture, before training with it.
+
+    ``base_dir`` is sampled for the image size; on a server it is a dataset
+    path like any other and must sit in the person's scope (ADR-214).
+    """
 
     architecture: str
-    base_dir: str | None = None
+    base_dir: DatasetDir | None = None
     pretrained: bool = True
 
 
@@ -987,7 +1031,7 @@ class DatasetDownloadRequest(BaseModel):
     )
     dataset: str
     out_dir: OwnDatasetDir
-    splits: list[str] = ["train", "test"]
+    splits: list[DatasetPart] = ["train", "test"]
     limit: int | None = Field(default=None, ge=1)
     api_key: SecretStr | None = None
     token: SecretStr | None = None

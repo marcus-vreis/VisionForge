@@ -25,11 +25,16 @@ module rather than a few lines in the route layer:
 The queue is deliberately in-memory and not persisted. It describes what this
 server process is about to do; a restart losing the pending list is correct
 behavior, not a gap — the durable record of a run is its ``run.json`` on disk.
+
+On a server for several people (ADR-245) a lane is *fair*: the next job is the
+oldest one of the person whose job started least recently, so one person's
+batch does not hold everybody else behind it. On a local install it stays FIFO.
 """
 
 from __future__ import annotations
 
 import asyncio
+import time
 from collections import deque
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -45,6 +50,10 @@ from visionforge.core.cancellation import CancellationToken
 # Bounded because a long session would otherwise grow without limit, and the
 # durable record is run.json — this cache only serves the "just finished" fetch.
 _MAX_RECORDS = 100
+
+# How many jobs one person may have waiting or running on a server (ADR-245),
+# when the operator does not say (``--max-queued``).
+DEFAULT_MAX_QUEUED = 3
 
 # Where a running job stops when asked (ADR-111): the boundary after which it
 # starts nothing new. Inside a multi-unit job the training in flight is still cut
@@ -81,6 +90,16 @@ class QueuedJob:
     # Which queue runs it (ADR-163, phase 4): LOCAL_LANE, or the lane of one
     # Google account. Set by RunLanes.submit.
     lane: str = "local"
+    # On a server, the folders of the person's own dataset folder the job reads,
+    # and where its runs are written (ADR-249): a dataset sent to be deleted
+    # after the run is kept while a job still names it.
+    datasets: tuple[Path, ...] = ()
+    models_dir: Path | None = None
+    # When the queue started it (``time.time()``); None while it waits.
+    started_at: float | None = None
+    # A server's job: an executor that can run it in a child process does so
+    # (ADR-248). A local job keeps the training thread.
+    isolated: bool = False
 
     def describe(self) -> dict[str, Any]:
         """JSON-ready form for the queue endpoint (never includes the callable)."""
@@ -100,25 +119,43 @@ class QueuedJob:
 class RunQueue:
     """Accepts submissions at any time and executes them one at a time.
 
-    The two callbacks are how this stays independent of the route module's
+    The callbacks are how this stays independent of the route module's
     globals: ``on_start`` prepares per-run state (the fresh SSE queue and the
     "running" marker) and ``on_finish`` hands back the terminal snapshot to
-    record under the job's ``run_id``.
+    record under the job's ``run_id``. ``on_end``, when given, is awaited once
+    the job ended (completed, failed or stopped) and before that snapshot is
+    taken, while the job is still the lane's active one (ADR-249).
     """
 
     def __init__(
         self,
         on_start: Callable[[QueuedJob], None],
         on_finish: Callable[[QueuedJob], dict[str, Any] | None],
+        on_end: Callable[[QueuedJob], Awaitable[None]] | None = None,
     ) -> None:
         self._on_start = on_start
         self._on_finish = on_finish
+        self._on_end = on_end
         self._pending: deque[QueuedJob] = deque()
         self._active: QueuedJob | None = None
         self._records: dict[str, dict[str, Any]] = {}
         self._worker: asyncio.Task[None] | None = None
+        # Fair order (ADR-245): turned on by ``make_fair`` and kept, since a
+        # process is a server for several people for its whole life or never.
+        self._fair = False
+        # When each profile's job last started, as a count of starts.
+        self._starts = 0
+        self._last_start: dict[str, int] = {}
 
     # ── submission ────────────────────────────────────────────────────────────
+
+    def make_fair(self) -> None:
+        """Pick the next job across profiles from now on (see :meth:`run_order`).
+
+        A server for several people calls it before each submission; nothing
+        turns it off but :meth:`reset`.
+        """
+        self._fair = True
 
     def submit(self, job: QueuedJob) -> str:
         """Enqueue a job; returns ``"running"`` if it starts now, else ``"queued"``."""
@@ -198,11 +235,43 @@ class RunQueue:
         """How many jobs are waiting to start."""
         return len(self._pending)
 
+    def count_of(self, profile: str) -> int:
+        """How many jobs of ``profile`` wait or run here."""
+        jobs = [self._active, *self._pending]
+        return sum(1 for job in jobs if job is not None and job.profile == profile)
+
+    def jobs(self) -> list[QueuedJob]:
+        """The running job, if any, then the waiting ones."""
+        return [job for job in (self._active, *self._pending) if job is not None]
+
+    def run_order(self) -> list[QueuedJob]:
+        """The waiting jobs in the order they will start, if nobody submits more.
+
+        FIFO on a local install. In a fair lane (ADR-245) each next job is the
+        oldest one of the profile whose job started least recently; a profile
+        that never ran here comes first, and between those the oldest job wins.
+        """
+        if not self._fair:
+            return list(self._pending)
+        last = dict(self._last_start)
+        starts = self._starts
+        left = list(self._pending)
+        order: list[QueuedJob] = []
+        while left:
+            index = min(
+                range(len(left)), key=lambda i: (last.get(left[i].profile, -1), i)
+            )
+            job = left.pop(index)
+            starts += 1
+            last[job.profile] = starts
+            order.append(job)
+        return order
+
     def snapshot(self) -> dict[str, Any]:
-        """Active job + ordered pending list, for ``GET /api/queue``."""
+        """Active job + pending list in run order, for ``GET /api/queue``."""
         return {
             "active": self._active.describe() if self._active else None,
-            "pending": [job.describe() for job in self._pending],
+            "pending": [job.describe() for job in self.run_order()],
         }
 
     def record(self, run_id: str) -> dict[str, Any] | None:
@@ -222,14 +291,26 @@ class RunQueue:
         if self._worker is not None and not self._worker.done():
             self._worker.cancel()
         self._worker = None
+        self._fair = False
+        self._starts = 0
+        self._last_start.clear()
 
     # ── worker ────────────────────────────────────────────────────────────────
 
+    def _next(self) -> QueuedJob:
+        """Take the job that starts now: the first of :meth:`run_order`."""
+        job = self.run_order()[0] if self._fair else self._pending[0]
+        self._pending.remove(job)
+        self._starts += 1
+        self._last_start[job.profile] = self._starts
+        return job
+
     async def _drain(self) -> None:
-        """Run pending jobs in submission order until none are left."""
+        """Run pending jobs in run order until none are left."""
         while self._pending:
-            job = self._pending.popleft()
+            job = self._next()
             self._active = job
+            job.started_at = time.time()
             try:
                 self._on_start(job)
                 await job.start()
@@ -240,10 +321,20 @@ class RunQueue:
                 # queue, which is the whole point of submitting a batch.
                 logger.exception("Queue: {} raised outside its executor.", job.run_id)
             finally:
+                await self._ended(job)
                 snapshot = self._on_finish(job)
                 if snapshot is not None:
                     self._remember(job.run_id, snapshot)
                 self._active = None
+
+    async def _ended(self, job: QueuedJob) -> None:
+        """Await ``on_end``; what it raises is logged, never the next job's."""
+        if self._on_end is None:
+            return
+        try:
+            await self._on_end(job)
+        except Exception:
+            logger.exception("Queue: the end step of {} failed.", job.run_id)
 
     def _remember(self, run_id: str, snapshot: dict[str, Any]) -> None:
         self._records[run_id] = snapshot
@@ -280,10 +371,18 @@ class RunLanes:
             self._lanes[key] = self._make_lane()
         return self._lanes[key]
 
-    def submit(self, job: QueuedJob, lane: str = LOCAL_LANE) -> str:
-        """Enqueue in ``lane``; ``"running"`` if it starts now, else ``"queued"``."""
+    def submit(
+        self, job: QueuedJob, lane: str = LOCAL_LANE, *, fair: bool = False
+    ) -> str:
+        """Enqueue in ``lane``; ``"running"`` if it starts now, else ``"queued"``.
+
+        ``fair`` turns the lane's fair order on (:meth:`RunQueue.make_fair`).
+        """
         job.lane = lane
-        return self.lane(lane).submit(job)
+        queue = self.lane(lane)
+        if fair:
+            queue.make_fair()
+        return queue.submit(job)
 
     def cancel(self, run_id: str) -> bool:
         """Stop the job with that id in whichever lane holds it (see RunQueue.cancel)."""
@@ -298,6 +397,10 @@ class RunLanes:
     def pending_count(self) -> int:
         """Jobs waiting to start, over all lanes."""
         return sum(queue.pending_count() for queue in self._lanes.values())
+
+    def count_of(self, profile: str) -> int:
+        """How many jobs of ``profile`` wait or run, over all lanes."""
+        return sum(queue.count_of(profile) for queue in self._lanes.values())
 
     def is_writing(self, run_id: str, run_dir: Path, profile: str) -> bool:
         return any(
@@ -320,6 +423,10 @@ class RunLanes:
                 return profile
         return None
 
+    def jobs(self) -> list[QueuedJob]:
+        """Every running and waiting job, over all lanes."""
+        return [job for queue in self._lanes.values() for job in queue.jobs()]
+
     def snapshots(self) -> list[dict[str, Any]]:
         """Each lane's active job and pending list, the local lane first."""
         return [{"lane": key, **queue.snapshot()} for key, queue in self._lanes.items()]
@@ -333,6 +440,7 @@ class RunLanes:
 
 __all__ = [
     "COLAB_LANE_PREFIX",
+    "DEFAULT_MAX_QUEUED",
     "LOCAL_LANE",
     "NotStoppableError",
     "QueuedJob",

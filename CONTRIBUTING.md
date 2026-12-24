@@ -9,17 +9,21 @@ as described in [SECURITY.md](SECURITY.md), never in a public issue.
 ```bash
 git clone https://github.com/marcus-vreis/VisionForge.git
 cd VisionForge
-uv venv
-.venv\Scripts\activate        # Linux/macOS: source .venv/bin/activate
 ```
 
 PyTorch is deliberately **not** a plain dependency: its build has to match the
 hardware, and a resolver cannot choose between the CPU and CUDA wheels. Pick
-one through a hardware extra — the right index is already wired up for it:
+one through a hardware extra — the right index is already wired up for it — and
+install from the lock, the same versions CI tests:
 
 ```bash
-uv pip install -e ".[cu128,dev]"    # cu126 / cu128 / cu130 / cpu
+uv sync --locked --extra cu128 --extra dev    # cu126 / cu128 / cu130 / cpu
+.venv\Scripts\activate        # Linux/macOS: source .venv/bin/activate
 ```
+
+`uv sync` makes `.venv` match `uv.lock` exactly: it removes packages the lock
+does not list, and a later `uv sync` without the same hardware extra replaces
+the CUDA torch with the CPU one. Always pass the extra you chose.
 
 Not sure which? `visionforge doctor` reads the driver *and* any torch already
 installed, and prints the exact line for the machine.
@@ -142,6 +146,24 @@ chore/<description>             # tooling / config
 - CI warns when the version was not bumped, but the warning does not block the
   PR. Releases are cut with `bump-my-version` (see `docs/dev/RELEASING.md`).
 
+## Dependencies and the lock
+
+CI installs `uv.lock` with `uv sync --locked` (ADR-261), so a pull request is
+tested with the versions the lock records, not the newest ones on PyPI.
+
+- A change to the dependencies in `pyproject.toml` ships with the regenerated
+  lock in the same pull request: run `uv lock` and commit `uv.lock`. Otherwise
+  every Python job of CI fails at the install step.
+- To move one dependency to a newer release, `uv lock --upgrade-package <name>`,
+  in a pull request of its own.
+- `.github/workflows/newest-deps.yml` runs the suite every Monday against the
+  newest releases, without the lock, and can be started by hand from the Actions
+  tab. It never runs on a pull request. When it fails, its "List the installed
+  versions" step shows what differs from the lock: fix the code or the test so it
+  holds on both versions, or bound the dependency in `pyproject.toml`.
+- `bump-my-version` rewrites the package version in `uv.lock` too, so a release
+  commit passes `--locked`.
+
 ## Documentation
 
 When a decision is made (framework, library, pattern), document the decision — not a comparison of alternatives. If the decision changes, update the doc to reflect the new reality. Documentation and code must always agree.
@@ -174,6 +196,11 @@ would never run.
 trainings behind a live server, ADR-060) are deselected by `addopts`. It runs on
 push, not on commit, so a commit takes seconds (ADR-186). To run it by hand:
 `pre-commit run pytest --hook-stage pre-push --all-files`.
+
+The hook runs `python -m pytest` with the project's virtualenv, found in this
+checkout or, for a `git worktree`, in the main one; set `VISIONFORGE_PYTHON` to
+a Python executable to use another. It never calls `uv run` or `uv sync`, and
+fails with a message when it finds no virtualenv (ADR-272).
 The coverage gate is `--cov-fail-under=93` in the `tests` job of
 `.github/workflows/ci.yml`, the only place it is set (measured 95% on the full
 fast suite). It lives there and not in `.coveragerc` on purpose: `pytest` always

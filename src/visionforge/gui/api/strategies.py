@@ -1,10 +1,12 @@
 """Group jobs: comparison, sweep, K-fold, replicates and paired comparison (#204).
 
 Each ``_start_*`` validates a request, names the job and hands it to the queue
-through ``submission._submit_job``; each ``_execute_*`` runs it in a worker
-thread, writes its report and History group (``core.run_groups``) and records
-how it ended in its own job's state (ADR-185). Nothing here holds state; the
-routes that call these live in ``strategy_routes.py``.
+through ``submission._submit_job``; each ``_execute_*`` calls its orchestrator
+through ``job_call.call_in_job`` (a worker thread, or a child process for a
+server job, ADR-252), then writes its report and History group
+(``core.run_groups``) in the server and records how it ended in its own job's
+state (ADR-185). Nothing here holds state; the routes that call these live in
+``strategy_routes.py``.
 
 A group is written under its config's ``output.models_dir``, or under the
 models folder of the profile that submitted it when the config names none
@@ -18,44 +20,54 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Awaitable, Callable, Iterable
-from dataclasses import asdict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any
 
 from fastapi import HTTPException
 from fastapi.exceptions import RequestValidationError
 from loguru import logger
 from pydantic import ValidationError
 
-from visionforge.core.cancellation import STOPPED, CancellationToken, job_was_stopped
-from visionforge.core.comparison import ComparisonTrial, run_model_comparison
+from visionforge.core.cancellation import CancellationToken
+from visionforge.core.comparison import (
+    ComparisonTrial,
+    run_model_comparison,
+    validate_model_names,
+)
 from visionforge.core.replicated_comparison import (
     run_replicated_comparison,
     validate_variants,
 )
-from visionforge.core.replicates import run_replicates
+from visionforge.core.replicates import ReplicateTrial, run_replicates
 from visionforge.core.run_groups import (
+    comparison_report,
     finish_kfold,
+    finish_model_comparison,
     finish_replicated_comparison,
     finish_replicates,
     finish_sweep,
-    record_sweep_group,
     refuse_output_paths,
     resolve_seeds,
     sweep_report,
     write_group_summary,
 )
-from visionforge.core.sweep import run_sweep, validate_sweep_space
+from visionforge.core.sweep import SweepTrial, run_sweep, validate_sweep_space
 from visionforge.core.task_runner import (
     TaskRunner,
     give_cancel_token,
     require_validation_selection,
-    runner_metric_direction,
 )
 from visionforge.gui.api import submission
 from visionforge.gui.api.config_scope import confine_axes, confine_config
 from visionforge.gui.api.dataset_scope import current_scope
 from visionforge.gui.api.execution import RUN_NO_MESSAGE_KEY, _job_state
+from visionforge.gui.api.job_call import (
+    ChildCallFailed,
+    RawConfig,
+    call_in_job,
+    kfold_report,
+    trials_of,
+)
 from visionforge.gui.api.profiles import Profile
 from visionforge.gui.api.schemas import (
     ComparisonRequest,
@@ -66,17 +78,22 @@ from visionforge.gui.api.schemas import (
     TaskCvRequest,
 )
 from visionforge.gui.api.submission import _task_label_from_config
+
+# The K-fold fronts, looked up here when a job starts so a test can replace them.
+from visionforge.gui.api.task_kfold import (
+    run_detection_cross_validation as run_detection_cross_validation,
+)
+from visionforge.gui.api.task_kfold import (
+    run_regression_cross_validation as run_regression_cross_validation,
+)
+from visionforge.gui.api.task_kfold import (
+    run_segmentation_cross_validation as run_segmentation_cross_validation,
+)
 from visionforge.gui.api.training_routes import _new_run_id
 from visionforge.utils.messages import tr
-from visionforge.utils.regression_config import RegressionConfig
-from visionforge.utils.segmentation_config import SegmentationConfig
-
-if TYPE_CHECKING:
-    from visionforge.blocks.regression_cv import CrossValidationReport
 
 # A comparison's strategy, report name and default job name.
 _COMPARISON = "comparison"
-_SUCCESS = "success"
 
 # How a running job reports progress, and what a job's body returns: its report
 # and what ran ("3 trials"), for the log.
@@ -84,34 +101,10 @@ _Progress = Callable[[dict[str, Any]], None]
 _Body = Callable[[_Progress, CancellationToken], Awaitable[tuple[dict[str, Any], str]]]
 
 # Moved to core.run_groups so `visionforge run` shares them (ADR-184); the
-# old names stay for the model comparison and the tests that use them.
+# old names stay for the tests that use them.
+_comparison_report = comparison_report
 _sweep_report = sweep_report
 _write_advanced_summary = write_group_summary
-
-
-# The trainers import torch, so each K-fold front imports its task's module only
-# when a run starts (GUI-11, #202). They stay module attributes so a test can
-# replace them here.
-
-
-def run_regression_cross_validation(
-    config: RegressionConfig, **kwargs: Any
-) -> CrossValidationReport:
-    """K-fold CV for regression, importing its trainer only when a run starts."""
-    from visionforge.blocks.regression_cv import run_regression_cross_validation as run
-
-    return run(config, **kwargs)
-
-
-def run_segmentation_cross_validation(
-    config: SegmentationConfig, **kwargs: Any
-) -> CrossValidationReport:
-    """K-fold CV for segmentation, importing its trainer only when a run starts."""
-    from visionforge.blocks.segmentation_cv import (
-        run_segmentation_cross_validation as run,
-    )
-
-    return run(config, **kwargs)
 
 
 # ── submitting ─────────────────────────────────────────────────────────────
@@ -208,6 +201,7 @@ def _start_comparison(
     """Validate the base config and queue a model-comparison run.
 
     Raises:
+        HTTPException: 422 naming every architecture the task does not accept.
         RequestValidationError: 422 if the base task config is invalid.
     """
     # Every trial and the report inherit the profile's output folders from the
@@ -216,6 +210,11 @@ def _start_comparison(
     # Fail fast on a bad base config; each trial re-validates with its override.
     confine_config(_validated(config_type, req.config), profile)
     confine_axes(config_type, {"model.name": req.model_names})
+    # A bad name fails here, before the first architecture trains.
+    try:
+        validate_model_names(config_type, req.config, req.model_names)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
 
     metric = req.metric or runner.primary_metric()
     name = _job_name(req.config, _COMPARISON)
@@ -286,13 +285,17 @@ def _start_task_cv(
     cv_fn: Callable[..., Any],
     task_label: str,
     profile: Profile,
+    check: Callable[[Any, str], None] | None = None,
 ) -> RunResponse:
     """Validate the config and queue a K-fold run for one task.
 
-    ``cv_fn`` is the task's CV runner (regression/segmentation) — same keyword
-    signature, same report shape.
+    ``cv_fn`` is the task's CV runner (regression, segmentation, detection) —
+    same keyword signature, same report shape. ``check`` is the task's own
+    refusal of a config and ``select_on`` its folds cannot run, called before
+    the job is queued.
 
     Raises:
+        HTTPException: 422 with the message ``check`` raised.
         RequestValidationError: 422 if the base task config is invalid.
     """
     # Both the config the folds train from and the dict the report is written
@@ -300,6 +303,11 @@ def _start_task_cv(
     req = req.model_copy(update={"config": profile.scope_dict(req.config)})
     config = _validated(config_type, req.config)
     confine_config(config, profile)
+    if check is not None:
+        try:
+            check(config, req.select_on)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     run_id = _new_run_id(f"{config.name}_cv")
     return _submit_group(
@@ -436,6 +444,10 @@ async def _run_group_job(
         report, ran = await body(_put_event, token)
         state.run = _ended_run(run_id, report, None)
         logger.success("GUI: {} {} completed ({}).", what, run_id, ran)
+    except ChildCallFailed as e:
+        # Already worded by the child, or the child's death or kill (ADR-252).
+        logger.error("GUI: {} {} failed: {}", what, run_id, e)
+        state.run = _ended_run(run_id, None, str(e))
     except Exception as e:
         logger.exception("GUI: {} {} failed", what, run_id)
         error = f"{type(e).__name__}: {e or tr(RUN_NO_MESSAGE_KEY)}"
@@ -454,88 +466,36 @@ async def _execute_comparison(
     *,
     models_dir: Path,
 ) -> None:
-    """Run a model comparison in a background thread and store the ranked report."""
+    """Run a model comparison and store the ranked report."""
 
     async def body(
         progress: _Progress, token: CancellationToken
     ) -> tuple[dict[str, Any], str]:
         # Each architecture streams as one unit, so the sheet shows which model
         # is training and its epochs instead of "preparing" until the end.
-        trials = await asyncio.to_thread(
+        trials = await call_in_job(
+            run_id,
             run_model_comparison,
             runner,
-            config_dict,
+            RawConfig(config_dict, runner),
             model_names,
             metric,
             progress_callback=progress,
+            decode=trials_of(ComparisonTrial),
         )
-        stopped = job_was_stopped([t.status for t in trials], len(model_names), token)
-        if not any(t.status == _SUCCESS for t in trials) and not stopped:
-            raise RuntimeError("All architectures failed — no ranking available.")
-        report = _comparison_report(
-            trials, metric, runner_metric_direction(runner, metric)
-        )
-        report["stopped"] = stopped
-        report["report_dir"] = _write_advanced_summary(config_dict, _COMPARISON, report)
-        _record_comparison_group(
-            run_id, runner, config_dict, report, model_names, models_dir
+        report = finish_model_comparison(
+            trials,
+            runner=runner,
+            config=config_dict,
+            model_names=model_names,
+            metric=metric,
+            run_id=run_id,
+            token=token,
+            models_dir=models_dir,
         )
         return report, f"{len(trials)} archs"
 
     await _run_group_job(run_id, "Comparison", runner, body)
-
-
-def _record_comparison_group(
-    run_id: str,
-    runner: TaskRunner,
-    config_dict: dict[str, Any],
-    report: dict[str, Any],
-    model_names: list[str],
-    models_dir: Path,
-) -> None:
-    """Give a finished model comparison its History entry (ADR-124)."""
-    # The comparison's rows are ranked; their index is the order they ran in.
-    order = {name: i for i, name in enumerate(model_names)}
-    rows = [
-        {
-            **row,
-            "trial_index": order.get(row["model_arch"]),
-            "overrides": {"model.name": row["model_arch"]},
-        }
-        for row in report["trials"]
-    ]
-    top = next((r for r in rows if r["status"] == _SUCCESS), None)
-    record_sweep_group(
-        run_id,
-        runner,
-        config_dict,
-        report,
-        mode="models",
-        planned=len(model_names),
-        trials=rows,
-        best_index=top["trial_index"] if top else None,
-        report_name=_COMPARISON,
-        models_dir=models_dir,
-    )
-
-
-def _comparison_report(
-    trials: list[ComparisonTrial], metric: str, direction: Literal["higher", "lower"]
-) -> dict[str, Any]:
-    """Shape ranked comparison trials into a GUI-friendly report dict."""
-    rows = [asdict(t) for t in trials]
-    statuses = [t.status for t in trials]
-    successful = [row for row, s in zip(rows, statuses, strict=True) if s == _SUCCESS]
-    return {
-        "metric": metric,
-        # Which way the trials were ranked; "top" means lowest for "lower".
-        "metric_direction": direction,
-        "trials": rows,
-        "top_3": successful[:3],
-        "total_ran": len(rows),
-        "failed_count": statuses.count("failed"),
-        "stopped_count": statuses.count(STOPPED),
-    }
 
 
 async def _execute_sweep(
@@ -547,21 +507,23 @@ async def _execute_sweep(
     *,
     models_dir: Path,
 ) -> None:
-    """Run a hyperparameter sweep in a background thread and store the ranked report."""
+    """Run a hyperparameter sweep and store the ranked report."""
 
     async def body(
         progress: _Progress, token: CancellationToken
     ) -> tuple[dict[str, Any], str]:
-        trials = await asyncio.to_thread(
+        trials = await call_in_job(
+            run_id,
             run_sweep,
             runner,
-            base_config_dict,
+            RawConfig(base_config_dict, runner),
             req.search_space,
             mode=req.mode,
             metric=metric,
             n_trials=req.n_trials,
             seed=req.seed,
             progress_callback=progress,
+            decode=trials_of(SweepTrial),
         )
         report = finish_sweep(
             trials,
@@ -589,19 +551,22 @@ async def _execute_task_cv(
     *,
     models_dir: Path,
 ) -> None:
-    """Run a task's K-fold in a worker thread and store the fold report."""
+    """Run a task's K-fold and store the fold report."""
 
     async def body(
         progress: _Progress, token: CancellationToken
     ) -> tuple[dict[str, Any], str]:
-        cv = await asyncio.to_thread(
+        cv = await call_in_job(
+            run_id,
             cv_fn,
             config,
             n_folds=req.n_folds,
             shuffle=req.shuffle,
             seed=req.fold_seed,
+            select_on=req.select_on,
             progress_callback=progress,
             cancel_token=token,
+            decode=kfold_report,
         )
         # The validated config names the task (config.task), which the
         # request's raw dict may leave to the default.
@@ -635,10 +600,11 @@ async def _execute_replicated_comparison(
     async def body(
         progress: _Progress, token: CancellationToken
     ) -> tuple[dict[str, Any], str]:
-        raw = await asyncio.to_thread(
+        raw = await call_in_job(
+            run_id,
             run_replicated_comparison,
             runner,
-            base_config_dict,
+            RawConfig(base_config_dict, runner),
             req.variants,
             seeds,
             metric,
@@ -667,18 +633,20 @@ async def _execute_replicates(
     *,
     models_dir: Path,
 ) -> None:
-    """Run the replicate set in a background thread and store the aggregate report."""
+    """Run the replicate set and store the aggregate report."""
 
     async def body(
         progress: _Progress, token: CancellationToken
     ) -> tuple[dict[str, Any], str]:
-        trials = await asyncio.to_thread(
+        trials = await call_in_job(
+            run_id,
             run_replicates,
             runner,
-            base_config_dict,
+            RawConfig(base_config_dict, runner),
             seeds,
             metric,
             progress_callback=progress,
+            decode=trials_of(ReplicateTrial),
         )
         report = finish_replicates(
             trials,

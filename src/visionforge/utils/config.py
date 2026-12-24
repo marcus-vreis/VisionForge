@@ -363,6 +363,13 @@ class ClassificationConfig(BaseModel):
     mode: Literal["train", "evaluate", "infer"] = "train"
     checkpoint_path: Path | None = None
 
+    @field_validator("mode")
+    @classmethod
+    def infer_mode_not_supported(cls, v: str) -> str:
+        if v == "infer":
+            raise ValueError(tr("config.classification_infer_unsupported"))
+        return v
+
 
 class DeviceConfig(BaseModel):
     """Compute device selection for training and evaluation.
@@ -498,6 +505,7 @@ class ExportONNXConfig(BaseModel):
     validation_tolerance: float = Field(default=1e-4, gt=0.0)
     benchmark: bool = True
     benchmark_runs: int = Field(default=50, ge=5)
+    benchmark_provider: str = "CPUExecutionProvider"
 
     @field_validator("checkpoint_path")
     @classmethod
@@ -563,9 +571,53 @@ class ExperimentConfig(BaseModel):
             and self.task == "multiclass"
         ):
             raise ValueError(tr("config.auc_multiclass"))
+        if self.block == "model_comparison":
+            _check_comparison_builds_each_model(self)
         if self.grid_search is not None:
             _check_grid_lr_mode(self.grid_search)
+        if self.cross_validation is not None:
+            check_select_on_last(
+                self.cross_validation.select_on,
+                patience=self.training.early_stopping_patience,
+                scheduler_kind=self.training.scheduler.kind,
+            )
         return self
+
+
+def check_select_on_last(select_on: str, *, patience: int, scheduler_kind: str) -> None:
+    """Refuse ``select_on: last`` when the fold's validation shapes the run.
+
+    ADR-242 addenda: early stopping decides the final epoch and the plateau
+    scheduler lowers the learning rate from the fold's own validation split,
+    so "the last epoch" would still depend on that split.
+    """
+    if select_on != "last":
+        return
+    if patience > 0:
+        raise ValueError(tr("config.select_on_last_early_stopping", patience=patience))
+    if scheduler_kind == "plateau":
+        raise ValueError(tr("config.select_on_last_plateau"))
+
+
+def _check_comparison_builds_each_model(config: "ExperimentConfig") -> None:
+    """Refuse the fields that would make every comparison trial one model.
+
+    A trial swaps only ``model.name`` (ADR-044 addendum): ``timm_model`` and
+    ``custom_model`` win over it in ``ModelFactory``, ``weights_path`` loads one
+    checkpoint into each architecture, and a non-``train`` mode trains nothing.
+    Refused rather than cleared, so the config never runs other than as written.
+    """
+    model = config.model
+    for name, value in (
+        ("model.timm_model", model.timm_model),
+        ("model.custom_model", model.custom_model),
+        ("model.weights_path", model.weights_path),
+    ):
+        if value is not None:
+            raise ValueError(tr("config.model_comparison_fixed_model", field=name))
+    if config.classification.mode != "train":
+        field = f"classification.mode='{config.classification.mode}'"
+        raise ValueError(tr("config.model_comparison_fixed_model", field=field))
 
 
 def _check_grid_lr_mode(grid: GridSearchConfig) -> None:

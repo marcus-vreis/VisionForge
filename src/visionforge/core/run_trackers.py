@@ -9,7 +9,6 @@ same way, epoch by epoch (ADR-197).
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Protocol
@@ -17,6 +16,10 @@ from typing import Any, Protocol
 from loguru import logger
 
 from visionforge.core.history_keys import upgrade_run_history
+from visionforge.core.run_record_version import (
+    UnsupportedRecordVersionError,
+    load_run_record,
+)
 
 
 class RunTracker(Protocol):
@@ -46,9 +49,11 @@ def export_run_record(factories: Iterable[TrackerFactory], run_dir: Path) -> Non
     try:
         if path.is_symlink():
             raise ValueError("Unsafe run record")
-        record = json.loads(path.read_text("utf-8"))
-        if not isinstance(record, dict):
-            raise ValueError("Invalid run record")
+        record = load_run_record(path)
+    except UnsupportedRecordVersionError as exc:
+        # The message names versions only, never a path.
+        logger.warning("Run not exported to trackers: {}", exc)
+        return
     except (OSError, ValueError) as exc:
         logger.warning("Run not exported to trackers ({})", type(exc).__name__)
         return

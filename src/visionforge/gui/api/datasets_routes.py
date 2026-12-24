@@ -9,14 +9,14 @@ import io
 import os
 import traceback
 import uuid
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from loguru import logger
-from pydantic import SecretStr
+from pydantic import SecretStr, ValidationError
 
 from visionforge.core.detection_data import resolve_yolo_split
 from visionforge.gui.api.dataset_download import credentials_in_play, download_dataset
@@ -120,6 +120,24 @@ def _remember_dataset_root(base_dir: str | Path) -> None:
             _ALLOWED_DATASET_ROOTS.add(resolved)
     except OSError:
         pass
+
+
+def open_preview_image(path: Path) -> Any:
+    """``path`` decoded as an RGB ``PIL.Image``, for a preview strip.
+
+    Raises:
+        HTTPException: 400 naming the file when it cannot be decoded (truncated,
+            not an image, too large): the person's data, not a server fault.
+    """
+    from PIL import Image
+
+    try:
+        with Image.open(path) as opened:
+            return opened.convert("RGB")
+    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+        raise HTTPException(
+            400, tr("preview.unreadable_image", name=path.name)
+        ) from exc
 
 
 def _is_inside_allowed_root(path: Path) -> bool:
@@ -391,10 +409,11 @@ async def serve_dataset_file(path: str) -> FileResponse:
     """Serve a local image file for dataset preview thumbnails.
 
     Defense in depth — even though VisionForge runs locally, the path must:
-    1. resolve to a real file
+    1. sit inside one of the dataset roots the user has already probed via
+       /dataset/pick, /dataset/stats, /dataset/samples, etc. (checked first,
+       so a path outside them gets one answer whether it exists or not)
     2. carry a known image extension
-    3. sit inside one of the dataset roots the user has already probed via
-       /dataset/pick, /dataset/stats, /dataset/samples, etc.
+    3. resolve to a real file
 
     Without #3 a crafted query could read any file the server process can
     open. Restricting to the session's allow-list keeps the endpoint useful
@@ -408,14 +427,18 @@ async def serve_dataset_file(path: str) -> FileResponse:
     candidate = Path(path)
     if not candidate.is_absolute():
         raise HTTPException(400, tr("file.not_absolute"))
+    # The allow-list first: a path outside it gets one answer whether it
+    # exists or not, so the route cannot tell what lies beyond the scope.
     try:
-        resolved = candidate.resolve(strict=True)  # NOSONAR pythonsecurity:S6549
-    except OSError as exc:
-        raise HTTPException(404, tr("file.not_found")) from exc
-    if resolved.suffix.lower() not in _IMAGE_EXTS:
-        raise HTTPException(400, tr("file.not_image"))
+        resolved = candidate.resolve()  # NOSONAR pythonsecurity:S6549
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(403, tr("file.not_in_dataset")) from exc
     if not _is_inside_allowed_root(resolved):
         raise HTTPException(403, tr("file.not_in_dataset"))
+    if resolved.suffix.lower() not in _IMAGE_EXTS:
+        raise HTTPException(400, tr("file.not_image"))
+    if not resolved.is_file():
+        raise HTTPException(404, tr("file.not_found"))
     return FileResponse(resolved)  # NOSONAR python:S2083
 
 
@@ -491,28 +514,8 @@ def _pick_preview_image(
     return _first_image_recursive(base)
 
 
-def _render_augment_preview(req: AugmentPreviewRequest) -> AugmentPreviewResponse:
-    """Save N randomly-augmented variants of one dataset image and return paths."""
-    import random
-
-    import torchvision.transforms as T
-    import torchvision.transforms.functional as TF
-    from PIL import Image
-
-    from visionforge.utils.config import TransformConfig
-
-    img_path = _pick_preview_image(req.base_dir, req.split, req.class_name)
-    if img_path is None:
-        return AugmentPreviewResponse(
-            original="",
-            variants=[],
-            source_image="",
-            active=[],
-            message=tr("scan.split_no_images", split=req.split),
-        )
-
-    tc = TransformConfig.model_validate(req.transforms)
-    size = tc.image_size
+def _active_augments(tc: Any) -> list[str]:
+    """Names of the augmentations the preview applies, in a fixed order."""
     active: list[str] = []
     if tc.horizontal_flip:
         active.append("flip")
@@ -520,12 +523,15 @@ def _render_augment_preview(req: AugmentPreviewRequest) -> AugmentPreviewRespons
         active.append("rotation")
     if tc.color_jitter:
         active.append("jitter")
-    # Drawn from a generator of its own, never torch's or Python's global one:
-    # this runs in a thread while a job may be training in another, and the job's
-    # augmentation and shuffling draw from the global generator, so a preview
-    # that drew from it too would change a seeded run's result (ADR-121).
-    rng = random.Random()
-    resize = T.Compose([T.Resize(size), T.CenterCrop(size)])
+    return active
+
+
+def _augment_transform(tc: Any, rng: Any) -> Callable[[Any], Any]:
+    """One random augmentation draw for a PIL image, from ``rng``."""
+    import torchvision.transforms as T
+    import torchvision.transforms.functional as TF
+
+    resize = T.Compose([T.Resize(tc.image_size), T.CenterCrop(tc.image_size)])
 
     def transform(img: Any) -> Any:
         img = resize(img)
@@ -539,6 +545,43 @@ def _render_augment_preview(req: AugmentPreviewRequest) -> AugmentPreviewRespons
             img = TF.adjust_saturation(img, rng.uniform(0.8, 1.2))
         return img
 
+    return transform
+
+
+def _render_augment_preview(req: AugmentPreviewRequest) -> AugmentPreviewResponse:
+    """Save N randomly-augmented variants of one dataset image and return paths."""
+    import random
+
+    import torchvision.transforms as T
+
+    from visionforge.utils.config import TransformConfig
+
+    img_path = _pick_preview_image(req.base_dir, req.split, req.class_name)
+    if img_path is None:
+        return AugmentPreviewResponse(
+            original="",
+            variants=[],
+            source_image="",
+            active=[],
+            message=tr("scan.split_no_images", split=req.split),
+        )
+
+    try:
+        tc = TransformConfig.model_validate(req.transforms)
+    except ValidationError as exc:
+        fields = ", ".join(
+            ".".join(str(part) for part in error["loc"]) for error in exc.errors()
+        )
+        raise HTTPException(422, tr("preview.bad_transforms", fields=fields)) from exc
+    size = tc.image_size
+    active = _active_augments(tc)
+    # Drawn from a generator of its own, never torch's or Python's global one:
+    # this runs in a thread while a job may be training in another, and the job's
+    # augmentation and shuffling draw from the global generator, so a preview
+    # that drew from it too would change a seeded run's result (ADR-121).
+    rng = random.Random()
+    transform = _augment_transform(tc, rng)
+
     cache_dir = preview_cache(_AUGMENT_CACHE_DIR.parent) / _AUGMENT_CACHE_DIR.name
     cache_dir.mkdir(parents=True, exist_ok=True)
     for old in cache_dir.glob("*.png"):
@@ -551,7 +594,7 @@ def _render_augment_preview(req: AugmentPreviewRequest) -> AugmentPreviewRespons
     # preprocess preview above.
     token = uuid.uuid4().hex[:8]
 
-    original_img = Image.open(img_path).convert("RGB")
+    original_img = open_preview_image(img_path)
     original_path = cache_dir / f"00_original_{token}.png"
     T.Compose([T.Resize(size), T.CenterCrop(size)])(original_img).save(original_path)
 
@@ -1092,8 +1135,31 @@ def _regression_split_stats(
     try:
         with csv_path.open(newline="", encoding="utf-8") as stream:
             return _scan_regression_rows(csv.DictReader(stream), images_root, req)
+    except (UnicodeDecodeError, csv.Error) as exc:
+        # Not text, or not UTF-8: the file's content, not a missing manifest.
+        raise HTTPException(
+            400, tr("scan.manifest_unreadable", name=csv_path.name)
+        ) from exc
     except OSError as exc:
         return RegressionSplitStats(rows=0, missing=True, missing_columns=[str(exc)])
+
+
+def _image_is_present(images_root: Path, name: str) -> bool:
+    """Whether a manifest row's image exists; never looks outside the scope.
+
+    On a server, a row whose path leaves the request's scope (absolute or
+    ``..``) is counted as absent without touching the disk, so the count does
+    not tell whether someone else's file exists (ADR-214).
+    """
+    path = images_root / name
+    scope = current_scope()
+    if scope is not None:
+        try:
+            if not scope.holds(path.resolve()):
+                return False
+        except (OSError, RuntimeError):
+            return False
+    return path.is_file()
 
 
 def _scan_regression_rows(
@@ -1115,7 +1181,7 @@ def _scan_regression_rows(
         image_name = row.get(req.image_column)
         if checked_images < 500 and image_name is not None:
             checked_images += 1
-            if not (images_root / str(image_name)).is_file():
+            if not _image_is_present(images_root, str(image_name)):
                 missing_images += 1
         _accumulate_target_sums(row, req.target_columns, sums)
 

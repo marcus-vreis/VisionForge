@@ -34,7 +34,8 @@ from loguru import logger
 
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.loader_lifecycle import describe_worker_spawn_failure
-from visionforge.core.run_trackers import TrackerFactory
+from visionforge.core.run_trackers import TrackerFactory, export_run_record
+from visionforge.gui.api import upload_cleanup
 from visionforge.gui.api.run_events import RunEventLog
 from visionforge.gui.api.run_queue import (
     LOCAL_LANE,
@@ -89,6 +90,12 @@ class JobState:
     run: dict[str, Any] = dataclasses.field(default_factory=dict)
     # Whose job it is (ADR-114); in server mode only that person reads it.
     profile: str = "default"
+    # True from the start of a job that read a dataset sent to be deleted after
+    # the run until that deletion is done (ADR-249): the status stays
+    # "running", so the page reads the outcome with the result.
+    settling: bool = False
+    # Run the block in a child process when the executor can (ADR-248).
+    isolated: bool = False
 
 
 # Started jobs by run_id, oldest first. A finished job stays a while so its
@@ -137,6 +144,8 @@ def _begin_job(job: QueuedJob) -> None:
         token=job.cancel_token,
         lane=job.lane,
         profile=job.profile,
+        settling=any(upload_cleanup.is_marked(f.parent, f.name) for f in job.datasets),
+        isolated=job.isolated,
         run={
             "run_id": job.run_id,
             "status": "running",
@@ -154,6 +163,32 @@ def _finish_job(job: QueuedJob) -> dict[str, Any] | None:
     state = _JOB_STATES.get(job.run_id)
     # The record outlives the state, so it carries whose run it was.
     return {**state.run, "profile": job.profile} if state is not None else None
+
+
+async def _end_job(job: QueuedJob) -> None:
+    """Delete the datasets sent to go after this job's run (ADR-249).
+
+    The queue awaits it once the job ended, before its record is kept, so the
+    run dict and the record carry ``dataset_cleanup`` too.
+    """
+    if not job.datasets:
+        return
+    state = _JOB_STATES.get(job.run_id)
+    try:
+        run_dir = state.run.get("run_dir") if state is not None else None
+        others = [other for other in _LANES.jobs() if other is not job]
+        entries = await upload_cleanup.clean_after(job, others, run_dir)
+        if entries and state is not None:
+            state.run = {**state.run, upload_cleanup.RUN_KEY: entries}
+    finally:
+        if state is not None:
+            state.settling = False
+
+
+def _is_settling(run_id: str | None) -> bool:
+    """True while the job ended but its datasets are still being deleted."""
+    state = _JOB_STATES.get(run_id) if run_id is not None else None
+    return state is not None and state.settling
 
 
 def profile_of_run(run_id: str) -> str | None:
@@ -175,7 +210,7 @@ def latest_run_of(profile: str) -> str | None:
 
 
 def _new_lane() -> RunQueue:
-    return RunQueue(on_start=_begin_job, on_finish=_finish_job)
+    return RunQueue(on_start=_begin_job, on_finish=_finish_job, on_end=_end_job)
 
 
 # The local lane keeps its name: it is the queue ADR-075 introduced.
@@ -324,6 +359,52 @@ def _failed_run(run_id: str, error: Exception) -> dict[str, Any]:
     }
 
 
+# The values of ``config.block`` that train several models in one job. The thread
+# reads no run folder for them (``_run_dir_of``) and hands them no trackers
+# (``_wire_block``); in a child they keep both rules (ADR-251).
+_MULTI_MODEL_BLOCKS = frozenset(
+    {"cross_validation", "grid_search", "random_search", "model_comparison"}
+)
+
+
+async def _execute_in_child(
+    block_cls: type[_Block],
+    config: ExperimentConfig,
+    run_id: str,
+    resume_dir: Path | None,
+    trackers: tuple[TrackerFactory, ...],
+) -> None:
+    """Run a server job's classification block in a child process (ADR-248, ADR-251).
+
+    The trackers stay here: they hold the person's tokens, which the child must
+    not have. The finished ``run.json`` is sent to them once a single training
+    completed, as for the other tasks (ADR-197), instead of epoch by epoch.
+    """
+    from visionforge.gui.api.job_process import child_spec, execute_in_child
+
+    state = _job_state(run_id)
+    single = config.block not in _MULTI_MODEL_BLOCKS
+    logger.info("GUI: Starting experiment {} (block={}, child)", run_id, config.block)
+    try:
+        spec = child_spec(
+            block_cls,
+            config,
+            resume_dir,
+            report_section=None,
+            spawn_hint=True,
+            single_model=single,
+        )
+        state.run = await execute_in_child(run_id, spec, state.log, state.token)
+    except Exception as e:
+        logger.exception("GUI: Experiment {} failed", run_id)
+        state.run = _failed_run(run_id, e)
+    finally:
+        await state.log.put(None)
+    run_dir = state.run.get("run_dir")
+    if single and trackers and state.run.get("status") == "completed" and run_dir:
+        await asyncio.to_thread(export_run_record, trackers, Path(run_dir))
+
+
 async def _execute_experiment(
     config: ExperimentConfig,
     run_id: str,
@@ -337,6 +418,10 @@ async def _execute_experiment(
     block_types = _block_types()
 
     state = _job_state(run_id)
+    if state.isolated:
+        block_cls = block_types.get(config.block, block_types["classification"])
+        await _execute_in_child(block_cls, config, run_id, resume_dir, trackers)
+        return
 
     loop = asyncio.get_running_loop()
     queue = state.log

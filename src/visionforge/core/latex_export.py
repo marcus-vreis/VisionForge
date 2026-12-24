@@ -2,9 +2,9 @@
 
 The last mile of a result is a table in a paper, and retyping numbers is where
 transcription errors enter — the kind no reviewer can catch and no rerun
-reproduces. Every advanced report (replicates, sweep, cross-validation) is
-therefore written as a ``booktabs`` table next to its JSON/CSV, ready to
-``\\input{}``.
+reproduces. Every advanced report (replicates, sweep, cross-validation,
+paired and single-seed model comparison) is therefore written as a ``booktabs``
+table next to its JSON/CSV, ready to ``\\input{}``.
 
 Pure string building over the report dicts the API already produces: no torch,
 no filesystem, testable against exact expected output.
@@ -222,6 +222,65 @@ def _sweep_stop_note(report: dict[str, Any]) -> str:
     return " " + tr_artifact(key, ran=ran, planned=planned, cut=cut)
 
 
+def model_comparison_to_latex(report: dict[str, Any], *, experiment: str = "") -> str:
+    """Ranked architectures of a single-seed model comparison (ADR-044).
+
+    One run per architecture on the config's seed: the table ranks and says so,
+    with no interval or test, which one seed cannot support.
+    """
+    metric = report.get("metric", "")
+    trials: list[dict[str, Any]] = [
+        t for t in (report.get("trials") or []) if t.get("status") == "success"
+    ]
+    rows = [
+        [
+            str(rank),
+            escape(trial.get("model_arch", "")),
+            _num((trial.get("metrics") or {}).get(metric)),
+            _num(trial.get("training_time_s"), digits=1),
+        ]
+        for rank, trial in enumerate(trials, start=1)
+    ]
+    return _table(
+        caption=tr_artifact(
+            "latex.model_comparison_caption",
+            experiment=escape(experiment or tr_artifact(LATEX_EXPERIMENT_KEY)),
+            metric=escape(metric),
+        ),
+        label="tab:model_comparison",
+        column_spec="llrr",
+        header=[
+            "\\#",
+            tr_artifact("latex.architecture"),
+            escape(metric),
+            tr_artifact("latex.time_s"),
+        ],
+        rows=rows,
+        note=tr_artifact(
+            "latex.model_comparison_note",
+            succeeded=len(trials),
+            total=report.get("total_ran", len(trials)),
+            stop_note=_model_comparison_stop_note(report),
+        ),
+    )
+
+
+def _model_comparison_stop_note(report: dict[str, Any]) -> str:
+    """For a stopped comparison: how far it got of what was planned (ADR-111)."""
+    if not report.get("stopped"):
+        return ""
+    ran = report.get("total_ran", 0)
+    # A report written before ADR-264 has no plan; what ran is all it knows.
+    planned = report.get("planned_trials", ran)
+    cut = report.get("stopped_count", 0)
+    key = (
+        "latex.model_comparison_stopped_cut"
+        if cut
+        else "latex.model_comparison_stopped"
+    )
+    return " " + tr_artifact(key, ran=ran, planned=planned, cut=cut)
+
+
 def _cv_selection_key(report: dict[str, Any]) -> str:
     """The caption sentence of the rule that picked each fold's epoch.
 
@@ -297,12 +356,20 @@ def cv_to_latex(report: dict[str, Any], *, experiment: str = "") -> str:
 
 
 def comparison_to_latex(
-    comparisons: list[dict[str, Any]], *, experiment: str = "", alpha: float = 0.05
+    comparisons: list[dict[str, Any]],
+    *,
+    experiment: str = "",
+    alpha: float = 0.05,
+    non_finite_seeds: dict[str, list[int]] | None = None,
 ) -> str:
     """Paired significance matrix: difference, CI, test, p, effect size.
 
     The caption names how each interval was built (ADR-187): the dual of the
     row's test, or the percentile bootstrap of a report written before it.
+
+    ``non_finite_seeds`` maps a variant to the seeds a NaN or infinite
+    metric left out of its tests; the note names them, so the table never
+    reads as built on every seed (ADR-061).
     """
     rows: list[list[str]] = []
     methods: list[str] = []
@@ -334,6 +401,19 @@ def comparison_to_latex(
         floor = max(float(c.get("min_achievable_p") or 0.0) for c in blocked)
         power_note = " " + tr_artifact(
             "latex.comparison_underpowered", floor=floor, alpha=alpha
+        )
+    excluded = {
+        label: seeds for label, seeds in (non_finite_seeds or {}).items() if seeds
+    }
+    if excluded:
+        power_note += " " + tr_artifact(
+            "latex.comparison_non_finite",
+            excluded=escape(
+                "; ".join(
+                    f"{label}: {', '.join(str(s) for s in seeds)}"
+                    for label, seeds in excluded.items()
+                )
+            ),
         )
     ci_note = tr_artifact(
         "latex.comparison_ci",
@@ -386,7 +466,8 @@ def report_to_latex(report: dict[str, Any], *, experiment: str = "") -> str | No
     """Dispatch on report shape; ``None`` when there is no table to write.
 
     Detection order matters: replicate and CV reports both carry aggregates,
-    and a sweep report is the only one with ranked trials.
+    and the sweep and the model comparison both rank trials, told apart by
+    ``best_trial`` and ``top_3``.
     """
     if not isinstance(report, dict):
         return None
@@ -396,8 +477,15 @@ def report_to_latex(report: dict[str, Any], *, experiment: str = "") -> str | No
         return cv_to_latex(report, experiment=experiment)
     if "trials" in report and "best_trial" in report:
         return sweep_to_latex(report, experiment=experiment)
+    if "trials" in report and "top_3" in report:
+        return model_comparison_to_latex(report, experiment=experiment)
     if "comparisons" in report:
-        return comparison_to_latex(report["comparisons"], experiment=experiment)
+        return comparison_to_latex(
+            report["comparisons"],
+            experiment=experiment,
+            alpha=report.get("alpha", 0.05),
+            non_finite_seeds=report.get("non_finite_seeds"),
+        )
     return None
 
 
@@ -405,6 +493,7 @@ __all__ = [
     "comparison_to_latex",
     "cv_to_latex",
     "escape",
+    "model_comparison_to_latex",
     "replicates_to_latex",
     "report_to_latex",
     "sweep_to_latex",

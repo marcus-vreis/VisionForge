@@ -624,6 +624,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Manifest '{path}', linha {line}: alvo não numérico ({error}).",
         "en": "Manifest '{path}' row {line}: non-numeric target ({error}).",
     },
+    "regdata.non_finite_target": {
+        "pt": (
+            "Manifest '{path}', linha {line}: alvo '{column}' não finito "
+            "('{value}'). Corrija ou remova a linha."
+        ),
+        "en": (
+            "Manifest '{path}' row {line}: non-finite '{column}' target "
+            "('{value}'). Fix or remove the row."
+        ),
+    },
     "scan.anomaly_train_missing": {
         "pt": "Pasta de treino normal não encontrada: {train_dir}/{normal_dir}",
         "en": "Normal training folder not found: {train_dir}/{normal_dir}",
@@ -636,7 +646,29 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Nenhum CSV de manifest encontrado na pasta base.",
         "en": "No manifest CSV found in the base folder.",
     },
+    "scan.manifest_unreadable": {
+        "pt": "O manifest '{name}' não é um CSV em texto UTF-8.",
+        "en": "The manifest '{name}' is not a UTF-8 text CSV.",
+    },
+    "preview.unreadable_image": {
+        "pt": "Não foi possível abrir a imagem '{name}' para a prévia.",
+        "en": "Could not open the image '{name}' for the preview.",
+    },
+    "preview.bad_transforms": {
+        "pt": "Ajuste de aumento de dados inválido: {fields}.",
+        "en": "Invalid augmentation setting: {fields}.",
+    },
     # ── testing a finished run on another folder ─────────────────────────────
+    "testrun.manifest_image_outside": {
+        "pt": (
+            "A linha {line} do manifest aponta para uma imagem fora das pastas "
+            "de datasets deste servidor."
+        ),
+        "en": (
+            "Line {line} of the manifest points at an image outside this "
+            "server's dataset folders."
+        ),
+    },
     "testrun.path_not_found": {
         "pt": "Caminho não encontrado: {path}",
         "en": "Path not found: {path}",
@@ -699,6 +731,21 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "{train_dir}/{normal_dir}/ and the test folder under the same parent)."
         ),
     },
+    "testrun.anomaly_train_outside": {
+        "pt": (
+            "A detecção de anomalias calibra o limiar com as imagens normais de "
+            "treino, que ficam ao lado da pasta de teste escolhida, e neste "
+            "servidor essa pasta de treino está fora das suas pastas de datasets. "
+            "Escolha a pasta de teste dentro de um dataset que tenha a pasta de "
+            "treino junto."
+        ),
+        "en": (
+            "Anomaly detection calibrates its threshold on the normal training "
+            "images, found next to the chosen test folder, and on this server "
+            "that training folder is outside your dataset folders. Choose the "
+            "test folder inside a dataset that holds its training folder too."
+        ),
+    },
     "detection.ultralytics_missing": {
         "pt": (
             "O backend Ultralytics (YOLO / RT-DETR) vem com o VisionForge e não "
@@ -725,6 +772,26 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Run '{run}' não tem checkpoint registrado em artifacts.model.",
         "en": "Run '{run}' has no checkpoint recorded in artifacts.model.",
     },
+    "export.provider_unavailable": {
+        "pt": (
+            "O provider '{provider}' não está disponível nesta máquina "
+            "(disponíveis: {available})."
+        ),
+        "en": (
+            "Provider '{provider}' is not available on this machine "
+            "(available: {available})."
+        ),
+    },
+    "export.anomaly_unfitted": {
+        "pt": (
+            "O checkpoint PatchCore da run '{run}' tem o banco de memória vazio: "
+            "sem ele não há escore para exportar. Treine a run de novo."
+        ),
+        "en": (
+            "Run '{run}' has a PatchCore checkpoint with an empty memory bank: "
+            "without it there is no score to export. Train the run again."
+        ),
+    },
     # ── Grad-CAM (gui/api/torch_gradcam.py, core/gradcam.py) ─────────────────
     "gradcam.unsupported_task": {
         "pt": (
@@ -743,6 +810,134 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "testrun.batch_unsupported": {
         "pt": "Inferência em lote não é suportada para runs de '{task}' ainda.",
         "en": "Batch inference is not supported for '{task}' runs yet.",
+    },
+    "testrun.batch_mask_clash": {
+        "pt": (
+            "As imagens '{first}' e '{second}' gravariam a mesma máscara "
+            "'{mask}': a máscara leva o nome da imagem sem a extensão. "
+            "Renomeie uma delas."
+        ),
+        "en": (
+            "Images '{first}' and '{second}' would write the same mask "
+            "'{mask}': a mask takes its image's name without the extension. "
+            "Rename one of them."
+        ),
+    },
+    # ── third-party exporters (ADR-244) ──────────────────────────────────────
+    "exporters.load_failed": {
+        "pt": "Exportador '{entry}' ignorado: falha ao carregar ({error}).",
+        "en": "Exporter '{entry}' skipped: it failed to load ({error}).",
+    },
+    "exporters.bad_protocol": {
+        "pt": "Exportador '{entry}' ignorado: precisa de name, description e export().",
+        "en": "Exporter '{entry}' skipped: it needs name, description and export().",
+    },
+    "exporters.duplicate": {
+        "pt": "Exportador '{entry}' ignorado: o nome '{name}' já está em uso.",
+        "en": "Exporter '{entry}' skipped: the name '{name}' is already taken.",
+    },
+    "exporters.no_run_json": {
+        "pt": "'{run_dir}' não é um run: falta o run.json.",
+        "en": "'{run_dir}' is not a run: run.json is missing.",
+    },
+    "exporters.bad_option": {
+        "pt": "Opção inválida '{option}': use chave=valor.",
+        "en": "Invalid option '{option}': use key=value.",
+    },
+    "exporters.usage": {
+        "pt": "informe run_dir e --to NOME (ou use --list).",
+        "en": "give run_dir and --to NAME (or use --list).",
+    },
+    "exporters.unknown": {
+        "pt": "Exportador '{name}' desconhecido. Disponíveis: {available}.",
+        "en": "Unknown exporter '{name}'. Available: {available}.",
+    },
+    "exporters.none_installed": {
+        "pt": "Nenhum exportador de terceiros instalado.",
+        "en": "No third-party exporter installed.",
+    },
+    "exporters.none_available": {
+        "pt": "nenhum",
+        "en": "none",
+    },
+    # ── operator commands for a server (ADR-257) ─────────────────────────────
+    "server_admin.col_person": {"pt": "PESSOA", "en": "PERSON"},
+    "server_admin.col_slug": {"pt": "PASTA", "en": "SLUG"},
+    "server_admin.col_disk": {"pt": "DISCO", "en": "DISK"},
+    "server_admin.col_runs": {"pt": "Nº RUNS", "en": "RUNS"},
+    "server_admin.col_datasets": {"pt": "Nº DATASETS", "en": "DATASETS"},
+    "server_admin.col_last": {"pt": "ÚLTIMA ATIVIDADE", "en": "LAST ACTIVITY"},
+    "server_admin.no_people": {
+        "pt": "Nenhuma pessoa neste servidor (pasta {folder}).",
+        "en": "No person on this server (folder {folder}).",
+    },
+    "server_admin.default_refused": {
+        "pt": "O perfil padrão é o da instalação local, não de uma pessoa do "
+        "servidor: não é exportado nem removido por este comando.",
+        "en": "The default profile belongs to the local install, not to a person "
+        "of the server: this command neither exports nor removes it.",
+    },
+    "server_admin.unknown": {
+        "pt": "Nenhuma pessoa '{person}' em {folder}. Use a pasta ou o login que "
+        "'visionforge server people' mostra, na pasta em que o servidor roda.",
+        "en": "No person '{person}' in {folder}. Use the slug or the login "
+        "'visionforge server people' shows, in the folder the server runs in.",
+    },
+    "server_admin.linked": {
+        "pt": "{path} é um link, não uma pasta de perfil: nada foi feito.",
+        "en": "{path} is a link, not a profile folder: nothing was done.",
+    },
+    "server_admin.export_exists": {
+        "pt": "{path} já existe; escolha outro nome (nada foi sobrescrito).",
+        "en": "{path} already exists; choose another name (nothing was overwritten).",
+    },
+    "server_admin.export_inside": {
+        "pt": "O .zip não pode ficar dentro da pasta da própria pessoa ({folder}).",
+        "en": "The .zip cannot be inside the person's own folder ({folder}).",
+    },
+    "server_admin.export_failed": {
+        "pt": "Não foi possível gravar {path}: {reason}",
+        "en": "Could not write {path}: {reason}",
+    },
+    "server_admin.exported": {
+        "pt": "{path}: {files} arquivos, {size}. Tokens salvos ficaram de fora: "
+        "{tokens}.",
+        "en": "{path}: {files} files, {size}. Saved tokens were left out: {tokens}.",
+    },
+    "server_admin.none": {"pt": "nenhum", "en": "none"},
+    "server_admin.kind_profile": {"pt": "pasta do perfil", "en": "profile folder"},
+    "server_admin.kind_wandb": {
+        "pt": "pasta local do W&B",
+        "en": "W&B local folder",
+    },
+    "server_admin.kind_colab": {"pt": "login do Colab", "en": "Colab login"},
+    "server_admin.kind_token": {"pt": "token {service}", "en": "{service} token"},
+    "server_admin.would_remove": {
+        "pt": "Seria removido de '{slug}' ({name}):",
+        "en": "Would remove of '{slug}' ({name}):",
+    },
+    "server_admin.holding": {
+        "pt": "  {what}: {path} ({files} arquivos, {size})",
+        "en": "  {what}: {path} ({files} files, {size})",
+    },
+    "server_admin.dry_run": {
+        "pt": "Nada foi apagado. Pare o servidor e repita com --yes --server-stopped.",
+        "en": "Nothing was deleted. Stop the server and repeat with --yes "
+        "--server-stopped.",
+    },
+    "server_admin.need_stopped": {
+        "pt": "--yes apaga sem volta, e a fila do servidor fica só na memória "
+        "dele: pare o servidor e passe também --server-stopped.",
+        "en": "--yes deletes for good, and the server keeps its queue only in "
+        "memory: stop the server and also pass --server-stopped.",
+    },
+    "server_admin.removed": {
+        "pt": "Removido: {what} ({path})",
+        "en": "Removed: {what} ({path})",
+    },
+    "server_admin.remove_failed": {
+        "pt": "Não foi possível apagar {path}: {reason}",
+        "en": "Could not delete {path}: {reason}",
     },
     # ── runs and the queue ───────────────────────────────────────────────────
     "evidence.audit_failed": {
@@ -774,6 +969,41 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "en": "Experiment failed: {error}",
     },
     "run.no_message": {"pt": "(sem mensagem)", "en": "(no message)"},
+    # A server job's child process (ADR-248).
+    "job.child_start": {
+        "pt": "Não foi possível iniciar o processo do treino: {error}",
+        "en": "Could not start the training's process: {error}",
+    },
+    "job.child_killed": {
+        "pt": (
+            "O treino não parou em {seconds} s depois do pedido e o processo "
+            "dele foi encerrado; o que já estava salvo na pasta do run ficou."
+        ),
+        "en": (
+            "The training did not stop within {seconds} s of the request and "
+            "its process was ended; what was already saved in the run folder stays."
+        ),
+    },
+    "job.child_too_much": {
+        "pt": (
+            "O processo do treino escreveu uma linha de mais de {limit} MiB e "
+            "foi encerrado."
+        ),
+        "en": (
+            "The training's process wrote a line of more than {limit} MiB and "
+            "was ended."
+        ),
+    },
+    "job.child_died": {
+        "pt": (
+            "O processo do treino terminou (código {code}) sem dizer como o run "
+            "acabou; o log do servidor tem a saída dele."
+        ),
+        "en": (
+            "The training's process ended (code {code}) without saying how the "
+            "run ended; the server's log has its output."
+        ),
+    },
     "run.resuming_label": {
         "pt": "{name} (retomando)",
         "en": "{name} (resuming)",
@@ -873,6 +1103,14 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "github.export_failed": {
         "pt": "O envio ao GitHub falhou. Confira a conexão e tente de novo.",
         "en": "The GitHub upload failed. Check the connection and try again.",
+    },
+    "github.oauth_off": {
+        "pt": "A conexão com o GitHub não está configurada neste servidor. Cole um token do GitHub.",
+        "en": "Connecting with GitHub is not set up on this server. Paste a GitHub token instead.",
+    },
+    "github.oauth_state_invalid": {
+        "pt": "Este pedido de conexão com o GitHub não vale mais: expirou, já foi usado ou é de outra conta. Comece de novo pelo botão Conectar com GitHub.",
+        "en": "This GitHub connection request is no longer valid: it expired, was already used or belongs to another account. Start again from the Connect with GitHub button.",
     },
     "dvc.request_invalid": {
         "pt": "Pedido inválido para o DVC.",
@@ -1009,6 +1247,50 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "code.tour_missing": {
         "pt": "Ainda não há código comentado para esta tarefa.",
         "en": "There is no annotated code for this task yet.",
+    },
+    "code.custom.summary.data": {
+        "pt": "Monta os carregadores de treino, validação e teste da sua tarefa.",
+        "en": "Builds your task's training, validation and test loaders.",
+    },
+    "code.custom.summary.model": {
+        "pt": "Cria a rede da sua tarefa, nova a cada treino.",
+        "en": "Creates your task's network, fresh for every training.",
+    },
+    "code.custom.summary.loss": {
+        "pt": "Calcula a perda de um lote, que o treino minimiza.",
+        "en": "Computes the loss of one batch, which the training minimizes.",
+    },
+    "code.custom.summary.validate": {
+        "pt": "Mede o modelo num conjunto e devolve as métricas da sua tarefa.",
+        "en": "Measures the model on a set and returns your task's metrics.",
+    },
+    "code.custom.summary.train": {
+        "pt": "O laço de treino inteiro é seu: o VisionForge só chama esta função.",
+        "en": "The whole training loop is yours: VisionForge only calls this function.",
+    },
+    "code.custom.note.data": {
+        "pt": "O motor chama esta função uma vez, no início do treino. Devolve (treino, validação, teste ou None).",
+        "en": "The engine calls this function once, at the start of the training. It returns (train, validation, test or None).",
+    },
+    "code.custom.note.model": {
+        "pt": "O motor chama esta função uma vez por treino e move a rede para o dispositivo escolhido.",
+        "en": "The engine calls this function once per training and moves the network to the chosen device.",
+    },
+    "code.custom.note.loss": {
+        "pt": "O motor chama esta função a cada lote de treino. O valor que ela devolve é retropropagado e o otimizador atualiza os pesos.",
+        "en": "The engine calls this function on every training batch. The value it returns is back-propagated and used by the optimizer.",
+    },
+    "code.custom.note.validate": {
+        "pt": "O motor chama esta função ao fim de cada época. As chaves devolvidas devem ser as métricas declaradas em @register_task.",
+        "en": "The engine calls this function at the end of every epoch. The keys it returns must be the metrics declared in @register_task.",
+    },
+    "code.custom.note.train": {
+        "pt": "Esta função substitui o laço do motor (Nível 2): épocas, checkpoints e eventos ficam por sua conta.",
+        "en": "This function replaces the engine's loop (Level 2): epochs, checkpoints and events are up to you.",
+    },
+    "code.custom.no_source": {
+        "pt": "Não foi possível ler o código de {name}: o Python não tem o texto-fonte dele (função embutida, extensão em C ou arquivo que mudou depois da importação).",
+        "en": "Could not read the code of {name}: Python has no source text for it (a builtin, a C extension, or a file that changed after the import).",
     },
     "code.data.resize": {
         "pt": "Toda imagem fica do mesmo tamanho (image_size × image_size): a rede recebe um tensor de forma fixa. O Resize ajusta o lado menor e o CenterCrop corta o centro.",
@@ -1755,6 +2037,14 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não é possível excluir um run que está em execução.",
         "en": "Cannot delete a run that is currently executing.",
     },
+    "run.delete_busy": {
+        "pt": "Este run está em execução, na fila para retomar ou sendo exportado. Exclua após o término.",
+        "en": "This run is executing, queued for continuation or being exported. Delete it after it finishes.",
+    },
+    "run.delete_failed": {
+        "pt": "Não foi possível excluir a pasta do run: {error}. Feche o que estiver usando os arquivos e tente de novo.",
+        "en": "Could not delete the run folder: {error}. Close whatever is using its files and try again.",
+    },
     "run.group_action": {
         "pt": (
             "Esta execução é um conjunto de réplicas: abra uma das seeds para "
@@ -1859,6 +2149,30 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "path or an address: {value}"
         ),
     },
+    "server.detection_weights": {
+        "pt": (
+            "Neste servidor um checkpoint de detecção (model.weights_path) precisa "
+            "ser de um treino seu feito aqui ou estar numa pasta compartilhada: "
+            "o Ultralytics executa o que esse arquivo contém."
+        ),
+        "en": (
+            "On this server a detection checkpoint (model.weights_path) must come "
+            "from a training of yours done here or sit in a shared folder: "
+            "Ultralytics executes what that file holds."
+        ),
+    },
+    "server.detection_yaml": {
+        "pt": (
+            "Neste servidor um data.yaml seu não é aceito (data.data_yaml): o "
+            "Ultralytics executa o que ele manda baixar. Aponte a pasta do "
+            "dataset (data.base_dir) no lugar."
+        ),
+        "en": (
+            "On this server a data.yaml of yours is not taken (data.data_yaml): "
+            "Ultralytics executes what it says to download. Point at the dataset "
+            "folder (data.base_dir) instead."
+        ),
+    },
     "server.config_forbidden": {
         "pt": "O campo {field} não pode ser usado quando o VisionForge roda como servidor.",
         "en": "The field {field} cannot be used when VisionForge runs as a server.",
@@ -1956,6 +2270,264 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não foi possível apagar o dataset '{name}': {reason}.",
         "en": "The dataset '{name}' could not be deleted: {reason}.",
     },
+    # ── A person's own task files on a server (ADR-255) ──────────────────────
+    "user_task.off": {
+        "pt": "Este servidor não aceita tarefas próprias.",
+        "en": "This server does not take tasks of your own.",
+    },
+    "user_task.bad_name": {
+        "pt": (
+            "O nome '{name}' não serve: use letras minúsculas, números e _, "
+            "começando por letra, com até 40 caracteres."
+        ),
+        "en": (
+            "The name '{name}' cannot be used: lowercase letters, digits and _, "
+            "starting with a letter, up to 40 characters."
+        ),
+    },
+    "user_task.too_large": {
+        "pt": "O arquivo passa de {limit} KiB.",
+        "en": "The file is larger than {limit} KiB.",
+    },
+    "user_task.too_many": {
+        "pt": "Você já tem {limit} arquivos de tarefa. Apague um antes.",
+        "en": "You already keep {limit} task files. Delete one first.",
+    },
+    "user_task.index_too_large": {
+        "pt": "Os formulários das suas tarefas são grandes demais para guardar.",
+        "en": "The forms of your tasks are too large to keep.",
+    },
+    "user_task.not_found": {
+        "pt": "Você não tem um arquivo de tarefa chamado '{name}'.",
+        "en": "You keep no task file named '{name}'.",
+    },
+    "user_task.unknown": {
+        "pt": "Você não tem uma tarefa '{key}'.",
+        "en": "You have no task '{key}'.",
+    },
+    "user_task.hidden": {
+        "pt": "Aba ocultada. O arquivo continua em Minhas tarefas.",
+        "en": "Tab hidden. The file is still in My tasks.",
+    },
+    "user_task.no_tour": {
+        "pt": "O código desta tarefa ainda não foi lido. Envie o arquivo de novo.",
+        "en": "This task's code has not been read yet. Send its file again.",
+    },
+    "user_task.import_failed": {
+        "pt": "{file} não pôde ser importado: {error}",
+        "en": "{file} could not be imported: {error}",
+    },
+    "user_task.no_task": {
+        "pt": "{file} não registra nenhuma tarefa (falta o @register_task).",
+        "en": "{file} registers no task (the @register_task is missing).",
+    },
+    "user_task.bad_answer": {
+        "pt": "A inspeção devolveu uma tarefa inválida ({detail}).",
+        "en": "The inspection returned an invalid task ({detail}).",
+    },
+    "user_task.no_run_action": {
+        "pt": (
+            "Este run é de uma tarefa própria: continuar, testar, Grad-CAM, "
+            "predição em lote, exportar ONNX e rótulos suspeitos não valem "
+            "para ele."
+        ),
+        "en": (
+            "This run is of a task of your own: continue, test, Grad-CAM, "
+            "batch prediction, ONNX export and label suspects do not apply "
+            "to it."
+        ),
+    },
+    "user_task.too_many_units": {
+        "pt": (
+            "Este job treinaria {units} vezes; uma tarefa própria treina no "
+            "máximo {limit} por job."
+        ),
+        "en": (
+            "This job would train {units} times; a task of your own trains at "
+            "most {limit} per job."
+        ),
+    },
+    "user_task.too_many_axes": {
+        "pt": (
+            "A busca varia {axes} campos; uma tarefa própria aceita no máximo "
+            "{limit} por busca."
+        ),
+        "en": (
+            "The search varies {axes} fields; a task of your own accepts at "
+            "most {limit} per search."
+        ),
+    },
+    "user_task.too_many_overrides": {
+        "pt": (
+            "A variante '{variant}' muda {overrides} campos; uma tarefa própria "
+            "aceita no máximo {limit} por variante."
+        ),
+        "en": (
+            "The variant '{variant}' changes {overrides} fields; a task of your "
+            "own accepts at most {limit} per variant."
+        ),
+    },
+    "user_task.relative_base_dir": {
+        "pt": (
+            "data.base_dir de uma tarefa própria precisa ser um caminho "
+            "absoluto: o job não roda na pasta do seu projeto."
+        ),
+        "en": (
+            "data.base_dir of a task of your own must be an absolute path: "
+            "the job does not run in your project folder."
+        ),
+    },
+    "user_task.grid_not_lists": {
+        "pt": "Cada eixo da grade precisa de uma lista de valores, não vazia.",
+        "en": "Every axis of the grid needs a non-empty list of values.",
+    },
+    "user_task.inspect_failed": {
+        "pt": "O arquivo não pôde ser inspecionado: {error}",
+        "en": "The file could not be inspected: {error}",
+    },
+    "user_task.inspect_timeout": {
+        "pt": "A inspeção do arquivo não terminou em {seconds} s.",
+        "en": "Inspecting the file did not end in {seconds} s.",
+    },
+    # ── A dataset sent as a .zip, in parts (ADR-246) ─────────────────────────
+    "upload.not_found": {
+        "pt": (
+            "Este envio não existe mais: terminou, foi cancelado ou ficou 24 h "
+            "parado. Comece de novo."
+        ),
+        "en": (
+            "This upload no longer exists: it finished, was cancelled or sat "
+            "idle for 24 h. Start again."
+        ),
+    },
+    "upload.bad_name": {
+        "pt": (
+            "O nome da pasta precisa ser um nome só: sem barras, dois-pontos ou "
+            '* ? " < > |, sem ponto no começo ou no fim.'
+        ),
+        "en": (
+            "The folder name must be a single name: no slashes, colons or "
+            '* ? " < > |, and no dot at the start or the end.'
+        ),
+    },
+    "upload.not_zip_name": {
+        "pt": "Envie um arquivo .zip.",
+        "en": "Send a .zip file.",
+    },
+    "upload.too_big": {
+        "pt": "O arquivo tem {size}; neste servidor cada envio vai até {limit}.",
+        "en": "The file is {size}; on this server each upload is at most {limit}.",
+    },
+    "upload.exists": {
+        "pt": (
+            "Já existe uma pasta '{name}' nos seus datasets. Escolha outro nome "
+            "ou apague a que existe."
+        ),
+        "en": (
+            "A folder '{name}' already exists among your datasets. Choose "
+            "another name or delete the existing one."
+        ),
+    },
+    "upload.name_busy": {
+        "pt": "Outro arquivo já está sendo enviado para a pasta '{name}'.",
+        "en": "Another file is already being uploaded to the folder '{name}'.",
+    },
+    "upload.too_many_open": {
+        "pt": (
+            "Você já tem {count} envios em andamento. Conclua ou cancele um "
+            "antes de começar outro."
+        ),
+        "en": (
+            "You already have {count} uploads in progress. Finish or cancel one "
+            "before starting another."
+        ),
+    },
+    "upload.quota": {
+        "pt": (
+            "Não cabe na sua pasta: ela tem {used} de {limit} e o dataset "
+            "precisa de {size}. Apague runs ou datasets e tente de novo."
+        ),
+        "en": (
+            "It does not fit in your folder: it holds {used} of {limit} and the "
+            "dataset needs {size}. Delete runs or datasets and try again."
+        ),
+    },
+    "upload.no_part": {
+        "pt": "Este envio tem as partes 0 a {last}; a parte {part} não existe.",
+        "en": "This upload has parts 0 to {last}; there is no part {part}.",
+    },
+    "upload.bad_part": {
+        "pt": "A parte {part} precisa ter {expected} bytes e chegou com {received}.",
+        "en": "Part {part} must be {expected} bytes and {received} arrived.",
+    },
+    "upload.busy": {
+        "pt": "Este envio está sendo extraído agora. Espere terminar.",
+        "en": "This upload is being unpacked right now. Wait for it to end.",
+    },
+    "upload.missing_parts": {
+        "pt": "Ainda faltam partes deste envio ({count}). Envie-as e conclua de novo.",
+        "en": "Parts of this upload are still missing ({count}). Send them and finish again.",
+    },
+    "upload.not_zip": {
+        "pt": "O arquivo não é um .zip que o VisionForge consiga ler. Nada foi extraído.",
+        "en": "The file is not a .zip VisionForge can read. Nothing was unpacked.",
+    },
+    "upload.unsafe_path": {
+        "pt": (
+            "O .zip tem um caminho que sairia da pasta do dataset: '{name}'. "
+            "Nada foi extraído."
+        ),
+        "en": (
+            "The .zip holds a path that would leave the dataset folder: "
+            "'{name}'. Nothing was unpacked."
+        ),
+    },
+    "upload.symlink": {
+        "pt": "O .zip tem um link simbólico ('{name}'), que não é aceito. Nada foi extraído.",
+        "en": "The .zip holds a symbolic link ('{name}'), which is refused. Nothing was unpacked.",
+    },
+    "upload.special_file": {
+        "pt": "O .zip tem um arquivo especial ('{name}'), que não é aceito. Nada foi extraído.",
+        "en": "The .zip holds a special file ('{name}'), which is refused. Nothing was unpacked.",
+    },
+    "upload.encrypted": {
+        "pt": "O .zip tem um arquivo com senha ('{name}'). Envie um .zip sem senha.",
+        "en": "The .zip holds a password-protected file ('{name}'). Send one without a password.",
+    },
+    "upload.too_many_entries": {
+        "pt": "O .zip tem arquivos demais: o limite é {limit}. Nada foi extraído.",
+        "en": "The .zip holds too many files: the limit is {limit}. Nothing was unpacked.",
+    },
+    "upload.ratio": {
+        "pt": (
+            "O arquivo '{name}' do .zip cresce mais de {ratio} vezes ao ser "
+            "extraído, como numa bomba de compressão. Nada foi extraído."
+        ),
+        "en": (
+            "The file '{name}' in the .zip grows more than {ratio} times when "
+            "unpacked, like a compression bomb. Nothing was unpacked."
+        ),
+    },
+    "upload.too_big_unpacked": {
+        "pt": "Extraído, o .zip passaria de {limit}. Nada foi extraído.",
+        "en": "Unpacked, the .zip would exceed {limit}. Nothing was unpacked.",
+    },
+    "upload.empty": {
+        "pt": "O .zip não tem nenhum arquivo.",
+        "en": "The .zip holds no file.",
+    },
+    "upload.duplicate": {
+        "pt": "O .zip tem duas entradas para '{name}'. Nada foi extraído.",
+        "en": "The .zip holds two entries for '{name}'. Nothing was unpacked.",
+    },
+    "upload.corrupt": {
+        "pt": "O .zip está corrompido ou usa uma compressão que não é lida aqui: {reason}.",
+        "en": "The .zip is damaged or uses a compression not read here: {reason}.",
+    },
+    "upload.failed": {
+        "pt": "Não foi possível extrair o dataset: {reason}.",
+        "en": "The dataset could not be unpacked: {reason}.",
+    },
     "server.busy": {
         "pt": (
             "O servidor está ocupado com ações de outras pessoas. Espere um "
@@ -1964,6 +2536,18 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "en": (
             "The server is busy with other people's actions. Wait a moment and "
             "try again; nothing was lost."
+        ),
+    },
+    "server.queue_full": {
+        "pt": (
+            "Você já tem {limit} treino(s) na fila ou rodando, o máximo de cada "
+            "pessoa neste servidor. Espere um terminar (ou cancele um na fila) "
+            "e envie de novo; nada foi enfileirado."
+        ),
+        "en": (
+            "You already have {limit} training job(s) waiting or running, the "
+            "most each person may have on this server. Wait for one to end (or "
+            "cancel one in the queue) and submit again; nothing was queued."
         ),
     },
     "server.quota_full": {
@@ -2079,6 +2663,27 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não foi possível ler o run.json: {error}",
         "en": "Failed to parse run.json: {error}",
     },
+    # ADR-275: the version of the run.json contract a record follows.
+    "run.record_newer": {
+        "pt": (
+            "O run.json tem record_version {version}, gravado por uma versão mais "
+            "nova do VisionForge (esta lê até {supported}). Atualize o VisionForge "
+            "para lê-lo."
+        ),
+        "en": (
+            "run.json record_version {version} was written by a newer version of "
+            "VisionForge (this build reads up to {supported}). Upgrade VisionForge "
+            "to read it."
+        ),
+    },
+    "run.record_version_invalid": {
+        "pt": "O run.json tem record_version {version}, que não é um inteiro positivo.",
+        "en": "run.json record_version {version} is not a positive integer.",
+    },
+    "run.record_not_object": {
+        "pt": "O run.json não contém um objeto JSON.",
+        "en": "run.json does not hold a JSON object.",
+    },
     "run.cannot_resume_task": {
         "pt": "A tarefa '{task}' não pode ser retomada.",
         "en": "Task '{task}' cannot be resumed.",
@@ -2109,13 +2714,64 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "re-running the task against another split."
         ),
     },
+    "significance.alpha_range": {
+        "pt": "O nível alpha deve estar entre 0 e 1 (exclusive), recebi {alpha}.",
+        "en": "The significance level alpha must be between 0 and 1 (exclusive), got {alpha}.",
+    },
     "compare.seeds_unique": {
         "pt": "As seeds da comparação precisam ser distintas.",
         "en": "Comparison seeds must be unique.",
     },
+    "compare.model_source_fixed": {
+        "pt": (
+            "A config base fixa {field}, que vale no lugar de model.name: cada "
+            "arquitetura de model_names treinaria o mesmo modelo e o relatório "
+            "pareceria comparar modelos diferentes. Nada foi treinado. Remova "
+            "{field} da config base, ou compare com uma comparação replicada (uma "
+            "variante por modelo) ou um sweep que varie {field}."
+        ),
+        "en": (
+            "The base config sets {field}, which replaces model.name: every "
+            "architecture in model_names would train the same model and the "
+            "report would look like a comparison of different models. Nothing was "
+            "trained. Remove {field} from the base config, or compare with a "
+            "replicated comparison (one variant per model) or a sweep that varies "
+            "{field}."
+        ),
+    },
+    "compare.model_names_invalid": {
+        "pt": (
+            "A tarefa não aceita estas arquiteturas de model_names: {names}. "
+            "Nada foi treinado. {first}: {reason}"
+        ),
+        "en": (
+            "The task does not accept these model_names architectures: {names}. "
+            "Nothing was trained. {first}: {reason}"
+        ),
+    },
     "replicates.seeds_unique": {
         "pt": "As seeds das réplicas precisam ser distintas.",
         "en": "Replicate seeds must be unique.",
+    },
+    # ── Power note of a replicated comparison (core/replicated_comparison.py) ─
+    "replicated.power_note": {
+        "pt": (
+            "O teste de postos usou {tested} das {n_pairs} seeds pareadas "
+            "({ties} empataram e foram descartadas), então não consegue retornar "
+            "um p-valor abaixo de {floor:.4f}, que está acima de alpha={alpha}: "
+            "nenhuma diferença, por maior e mais consistente que seja, pode ser "
+            "marcada como significativa. Com alpha={alpha} são necessárias ao "
+            "menos {needed} seeds pareadas que difiram; adicione seeds antes de "
+            "concluir algo de um resultado não significativo."
+        ),
+        "en": (
+            "The rank test used {tested} of the {n_pairs} paired seeds "
+            "({ties} tied and were dropped), so it cannot return a p-value below "
+            "{floor:.4f}, which is above alpha={alpha}: no difference, however "
+            "large and consistent, can be flagged significant. At alpha={alpha} "
+            "it needs at least {needed} paired seeds that differ; add seeds "
+            "before concluding anything from a non-significant result."
+        ),
     },
     # ── visionforge run with a strategy envelope (ADR-184) ───────────────────
     "cli.strategy_shape": {
@@ -2165,6 +2821,60 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "cross_validation' in a plain config, without 'strategy'."
         ),
     },
+    "cv.detection_needs_base_dir": {
+        "pt": (
+            "O K-fold de detecção divide as imagens do split de treino de "
+            "'data.base_dir' (layout YOLO). Tire 'data.data_yaml' da config e "
+            "aponte 'data.base_dir' para a pasta do dataset."
+        ),
+        "en": (
+            "Detection K-fold divides the images of the train split of "
+            "'data.base_dir' (YOLO layout). Remove 'data.data_yaml' from the "
+            "config and point 'data.base_dir' at the dataset folder."
+        ),
+    },
+    "cv.detection_last_patience": {
+        "pt": (
+            "select_on: 'last' não combina com training.patience={patience}: a "
+            "parada antecipada do Ultralytics lê a validação do próprio fold, "
+            "então a última época ainda seria escolhida por ela. Use "
+            "training.patience: 0 ou select_on: 'best'."
+        ),
+        "en": (
+            "select_on: 'last' cannot be combined with "
+            "training.patience={patience}: Ultralytics' early stopping reads the "
+            "fold's own validation split, so the last epoch would still be "
+            "chosen by it. Use training.patience: 0 or select_on: 'best'."
+        ),
+    },
+    "cli.cv_anomaly": {
+        "pt": (
+            "Validação cruzada K-fold não se aplica à detecção de anomalia "
+            "(ADR-269): o treino vê só imagens normais e só o teste tem "
+            "anomalias rotuladas, então um fold do treino não tem como medir "
+            "AUROC nem F1. Para a variação entre treinos, use 'kind: "
+            "replicates'."
+        ),
+        "en": (
+            "K-fold cross-validation does not apply to anomaly detection "
+            "(ADR-269): training sees normal images only and only the test "
+            "split has labelled anomalies, so a fold of the training images "
+            "cannot measure AUROC or F1. For the spread between trainings, use "
+            "'kind: replicates'."
+        ),
+    },
+    "cli.model_comparison_classification": {
+        "pt": (
+            "Na classificação, a comparação de modelos é um bloco: use "
+            "'block: model_comparison' com 'model_comparison.model_names' numa "
+            "config comum, sem 'strategy'."
+        ),
+        "en": (
+            "Classification model comparisons are a block: use 'block: "
+            "model_comparison' with 'model_comparison.model_names' in a plain "
+            "config, without 'strategy'."
+        ),
+    },
     # ── files served to the page (image preview, artifacts) ──────────────────
     "file.traversal": {
         "pt": "O caminho contém segmentos de navegação ('..').",
@@ -2207,6 +2917,19 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "suspects.no_classes": {
         "pt": "Este run não guardou os nomes das classes ou o checkpoint; treine de novo para usar os rótulos suspeitos.",
         "en": "This run did not keep its class names or checkpoint; train again to use suspicious labels.",
+    },
+    "suspects.no_base_dir": {
+        "pt": "Este run não guardou a pasta do dataset (data.base_dir); não há o que prever.",
+        "en": "This run did not keep its dataset folder (data.base_dir); there is nothing to predict.",
+    },
+    "suspects.report_unreadable": {
+        "pt": "O relatório de rótulos suspeitos de '{run_id}' está danificado; calcule de novo.",
+        "en": "The suspicious-label report of '{run_id}' is damaged; compute it again.",
+    },
+    # ── robustness suite of a run (gui/api/robustness_run.py, ADR-286) ──
+    "robustness.classification_only": {
+        "pt": "A suíte de robustez só existe para runs de classificação.",
+        "en": "The robustness suite exists for classification runs only.",
     },
     "explorer.classes_classification_only": {
         "pt": "A comparação de classes é só para datasets de classificação.",
@@ -2504,6 +3227,64 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "A categoria {id} se chama '{first}' em um arquivo e '{second}' em outro. Ignore um dos arquivos.",
         "en": "Category {id} is called '{first}' in one file and '{second}' in another. Skip one of the files.",
     },
+    # ── COCO polygons as segmentation masks (core/dataset_coco_masks.py, ADR-285) ──
+    "coco.no_polygons": {
+        "pt": "Nenhuma imagem dos arquivos escolhidos tem polígono para desenhar. Imagens com anotação em RLE, sem polígono ou com polígono malformado ficam de fora (veja os motivos na prévia).",
+        "en": "No image of the chosen files has a polygon to draw. Images with an annotation in RLE, without a polygon or with a malformed one are left out (see the reasons in the preview).",
+    },
+    "coco.bad_ignore_index": {
+        "pt": "O ignore_index {ignore} não serve: as máscaras usam os ids de 0 a {last} ({num_classes} classes, com o fundo) e são de 8 bits. Escolha um valor entre {num_classes} e 255.",
+        "en": "The ignore_index {ignore} does not fit: the masks use ids 0 to {last} ({num_classes} classes, background included) and are 8-bit. Pick a value from {num_classes} to 255.",
+    },
+    # ── color (RGB) masks as id masks (core/dataset_rgb_masks.py, ADR-285) ────
+    "rgbmask.source_missing": {
+        "pt": _BASE_MISSING_PT,
+        "en": _BASE_MISSING_EN,
+    },
+    "rgbmask.no_pairs": {
+        "pt": "Nenhum par imagem↔máscara em {path} (esperado <divisão>/images e <divisão>/masks, com os nomes dos arquivos iguais sem a extensão).",
+        "en": "No image-mask pair in {path} (expected <split>/images and <split>/masks, with file names that match without the extension).",
+    },
+    "rgbmask.nothing_to_convert": {
+        "pt": "Nenhuma máscara é colorida (RGB): as máscaras já são de ids e o treino as lê como estão.",
+        "en": "No mask is in color (RGB): the masks already hold ids and training reads them as they are.",
+    },
+    "rgbmask.no_color_map": {
+        "pt": "As máscaras são coloridas (RGB) e falta o mapa cor→id; nenhuma cor é adivinhada. Cores encontradas ({count}): {colors}. Informe o id de cada uma.",
+        "en": "The masks are in color (RGB) and the color→id map is missing; no color is guessed. Colors found ({count}): {colors}. Give the id of each one.",
+    },
+    "rgbmask.unmapped_colors": {
+        "pt": "O mapa cor→id não tem {count} cor(es) que as máscaras usam: {colors}. Acrescente-as ao mapa; nenhuma cor é trocada pela mais próxima.",
+        "en": "The color→id map lacks {count} color(s) the masks use: {colors}. Add them to the map; no color is replaced by the nearest one.",
+    },
+    "rgbmask.bad_color": {
+        "pt": "Cor inválida no mapa: '{color}'. Use #rrggbb ou r,g,b (de 0 a 255).",
+        "en": "Invalid color in the map: '{color}'. Use #rrggbb or r,g,b (0 to 255).",
+    },
+    "rgbmask.bad_id": {
+        "pt": "O id da cor '{color}' é '{id}': precisa ser um inteiro de 0 a 255, porque as máscaras gravadas são de 8 bits.",
+        "en": "The id of color '{color}' is '{id}': it must be an integer from 0 to 255, since the masks written are 8-bit.",
+    },
+    "rgbmask.duplicate_color": {
+        "pt": "A cor {color} aparece duas vezes no mapa.",
+        "en": "The color {color} appears twice in the map.",
+    },
+    "rgbmask.color_map_unreadable": {
+        "pt": 'Não consegui ler o mapa de cores {path}: ele precisa ser um JSON com um objeto {{"#rrggbb": id}}.',
+        "en": 'Could not read the color map {path}: it must be a JSON file with one object {{"#rrggbb": id}}.',
+    },
+    "rgbmask.bad_dest_name": {
+        "pt": _BAD_DEST_NAME_PT,
+        "en": _BAD_DEST_NAME_EN,
+    },
+    "rgbmask.dest_exists": {
+        "pt": _DEST_EXISTS_PT,
+        "en": _DEST_EXISTS_EN,
+    },
+    "rgbmask.base_changed": {
+        "pt": "O dataset mudou desde a análise das máscaras. Refaça a análise.",
+        "en": "The dataset changed since the masks were analyzed. Analyze again.",
+    },
     # ── updating the install from the page (gui/api/routes.py, ADR-120) ──────
     "update.foreign_origin": {
         "pt": "Atualização recusada: o pedido veio de uma página de outro site.",
@@ -2647,6 +3428,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "en": (
             "Hugging Face dataset '{dataset}' has no image+label features to "
             "materialize into an ImageFolder."
+        ),
+    },
+    "download.name_outside": {
+        "pt": (
+            "O nome de split ou de classe '{name}' sairia da pasta de destino. "
+            "O download parou."
+        ),
+        "en": (
+            "The split or class name '{name}' would leave the target folder. "
+            "The download stopped."
         ),
     },
     "download.hf_revision_failed": {
@@ -2887,6 +3678,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "gpu_ids não podem se repetir, recebido {ids}",
         "en": "gpu_ids must be unique, got {ids}",
     },
+    "config.classification_infer_unsupported": {
+        "pt": (
+            "classification.mode='infer' não é suportado. Para inferência em "
+            "imagens novas, use o bloco batch_prediction com um checkpoint."
+        ),
+        "en": (
+            "classification.mode='infer' is not supported. To run inference on "
+            "new images, use the batch_prediction block with a checkpoint."
+        ),
+    },
     "config.figure_formats_empty": {
         "pt": "figure_formats precisa de pelo menos um formato (png, pdf ou svg)",
         "en": "figure_formats needs at least one format (png, pdf or svg)",
@@ -2945,6 +3746,47 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "or 'f1' instead."
         ),
     },
+    "config.model_comparison_fixed_model": {
+        "pt": (
+            "model_comparison constrói cada arquitetura de model_comparison.model_names"
+            "; {field} faria todas as tentativas usarem o mesmo modelo sob "
+            "nomes diferentes. Remova {field} ou rode um bloco classification."
+        ),
+        "en": (
+            "model_comparison builds each architecture in "
+            "model_comparison.model_names; {field} would make every "
+            "trial use the same model under different names. Remove {field} or "
+            "run a classification block."
+        ),
+    },
+    "config.select_on_last_early_stopping": {
+        "pt": (
+            "select_on: 'last' não combina com early_stopping_patience={patience}: "
+            "a parada antecipada lê a validação do próprio fold, então a última "
+            "época ainda seria escolhida por ela. Use early_stopping_patience: 0 "
+            "ou select_on: 'best'."
+        ),
+        "en": (
+            "select_on: 'last' cannot be combined with "
+            "early_stopping_patience={patience}: early stopping reads the fold's "
+            "own validation split, so the last epoch would still be chosen by it. "
+            "Use early_stopping_patience: 0 or select_on: 'best'."
+        ),
+    },
+    "config.select_on_last_plateau": {
+        "pt": (
+            "select_on: 'last' não combina com scheduler.kind: 'plateau': o "
+            "ReduceLROnPlateau reduz a taxa de aprendizado lendo a validação do "
+            "próprio fold, então os pesos da última época ainda dependeriam dela. "
+            "Use outro scheduler (none, cosine, step) ou select_on: 'best'."
+        ),
+        "en": (
+            "select_on: 'last' cannot be combined with scheduler.kind: 'plateau': "
+            "ReduceLROnPlateau lowers the learning rate from the fold's own "
+            "validation split, so the last epoch's weights would still depend on "
+            "it. Use another scheduler (none, cosine, step) or select_on: 'best'."
+        ),
+    },
     "config.unsafe_path_component": {
         "pt": "'{value}' não é um nome de pasta válido: use um único componente, sem separadores ou caracteres reservados.",
         "en": "'{value}' is not a valid directory name: use a single component without separators or reserved characters.",
@@ -2960,6 +3802,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "group.linked_metadata": {
         "pt": "O arquivo de metadados '{path}' tem múltiplos hard links e não pode ser alterado como parte de um grupo.",
         "en": "Metadata file '{path}' has multiple hard links and cannot be changed as part of a group.",
+    },
+    # A K-fold none of whose folds finished: the first fold's exception, as
+    # "<type>: <message>" (run_groups.finish_kfold).
+    "group.all_folds_failed": {
+        "pt": "Todos os folds falharam — sem agregado. O primeiro, o fold {fold}, falhou com {cause}",
+        "en": "All folds failed — no aggregate available. The first, fold {fold}, failed with {cause}",
+    },
+    "group.all_folds_failed_no_cause": {
+        "pt": "Todos os folds falharam — sem agregado.",
+        "en": "All folds failed — no aggregate available.",
     },
     "config.file_not_found": {
         "pt": "Arquivo de config não encontrado: {path}",
@@ -3216,6 +4068,48 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "({cut} stopped before finishing)."
         ),
     },
+    "latex.architecture": {"pt": "Arquitetura", "en": "Architecture"},
+    "latex.model_comparison_caption": {
+        "pt": (
+            "{experiment}: comparação de modelos em uma única seed, ordenada por "
+            "{metric}."
+        ),
+        "en": "{experiment}: model comparison on a single seed, ranked by {metric}.",
+    },
+    "latex.model_comparison_note": {
+        "pt": (
+            "{succeeded} de {total} arquiteturas concluídas com sucesso."
+            "{stop_note} Cada arquitetura treinou uma vez, na mesma seed: a "
+            "ordenação reflete o ruído dessa seed e também a arquitetura, e uma "
+            "seed não dá intervalo nem teste. Confirme a ordem com uma comparação "
+            "replicada."
+        ),
+        "en": (
+            "{succeeded} of {total} architectures succeeded.{stop_note} Each "
+            "architecture trained once, on the same seed: the ranking reflects "
+            "that seed's noise as well as the architecture, and one seed gives no "
+            "interval or test. Confirm the order with a replicated comparison."
+        ),
+    },
+    "latex.model_comparison_stopped": {
+        "pt": (
+            "A comparação foi interrompida após {ran} de {planned} arquiteturas "
+            "planejadas."
+        ),
+        "en": (
+            "The comparison was stopped after {ran} of {planned} planned architectures."
+        ),
+    },
+    "latex.model_comparison_stopped_cut": {
+        "pt": (
+            "A comparação foi interrompida após {ran} de {planned} arquiteturas "
+            "planejadas ({cut} interrompida(s) antes de terminar)."
+        ),
+        "en": (
+            "The comparison was stopped after {ran} of {planned} planned "
+            "architectures ({cut} stopped before finishing)."
+        ),
+    },
     # The caption ends with the sentence of the rule that picked each fold's
     # epoch (cross_validation.select_on, ADR-242).
     "latex.cv_caption": {
@@ -3300,6 +4194,18 @@ CATALOG: dict[str, dict[Lang, str]] = {
             r"$^{{*}}$ significant at $\alpha={alpha}$ after Holm-Bonferroni "
             "correction across the family. Differences are A minus B on the "
             "seeds both configurations ran.{power_note}"
+        ),
+    },
+    "latex.comparison_non_finite": {
+        "pt": (
+            r"\textbf{{Seeds excluídas:}} uma métrica não finita (NaN ou "
+            "infinito) tirou estas seeds dos testes e do ranking da variante "
+            "({excluded})."
+        ),
+        "en": (
+            r"\textbf{{Seeds excluded:}} a non-finite metric (NaN or "
+            "infinity) left these seeds out of the variant's tests and "
+            "ranking ({excluded})."
         ),
     },
     "latex.comparison_underpowered": {
@@ -3404,6 +4310,238 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "card.stopped_epochs": {
         "pt": "{done} de {planned} épocas",
         "en": "{done} of {planned} epochs",
+    },
+    # ── Evidence report of a replicate group (gui/api/group_evidence.py) ─────
+    # An artifact like the card, served under the page language.
+    "evidence.title": {
+        "pt": "{name}: relatório de evidência",
+        "en": "{name}: evidence report",
+    },
+    "evidence.intro": {
+        "pt": (
+            "Réplicas da mesma configuração treinadas com seeds diferentes. As "
+            "estatísticas são as que o grupo registrou no run.json; este "
+            "relatório não as recalcula."
+        ),
+        "en": (
+            "Replicates of one configuration trained under different seeds. The "
+            "statistics are the ones the group recorded in its run.json; this "
+            "report does not recompute them."
+        ),
+    },
+    "evidence.not_replicates": {
+        "pt": (
+            "A execução '{run_id}' não é um grupo de réplicas: o relatório de "
+            "evidência só existe para réplicas de seeds."
+        ),
+        "en": (
+            "Run '{run_id}' is not a replicate group: the evidence report exists "
+            "only for seed replicates."
+        ),
+    },
+    "evidence.group_id": {"pt": "ID do grupo", "en": "Group ID"},
+    "evidence.headline": {"pt": "Métrica principal", "en": "Headline metric"},
+    "evidence.source": {"pt": "Relatório de origem", "en": "Source report"},
+    "evidence.seeds": {"pt": "Seeds e réplicas", "en": "Seeds and replicates"},
+    "evidence.seeds_requested": {
+        "pt": "Seeds pedidas ({n})",
+        "en": "Seeds requested ({n})",
+    },
+    "evidence.seeds_used": {
+        "pt": "Seeds usadas nas estatísticas ({n})",
+        "en": "Seeds used in the statistics ({n})",
+    },
+    "evidence.seed_not_finished": {
+        "pt": "Seed {seed}: {status}, fora das estatísticas.",
+        "en": "Seed {seed}: {status}, outside the statistics.",
+    },
+    "evidence.metrics": {"pt": "Métricas entre seeds", "en": "Metrics across seeds"},
+    "evidence.col_mean_ci": {"pt": "Média ± IC 95% (t)", "en": "Mean ± 95% CI (t)"},
+    "evidence.col_ci_t": {"pt": "IC 95% (t)", "en": "95% CI (t)"},
+    "evidence.col_std": {"pt": "Desvio padrão (n−1)", "en": "Std (n−1)"},
+    "evidence.clipped_note": {
+        "pt": (
+            "† Intervalo t cortado ao domínio da métrica; como ficou assimétrico, "
+            "a média aparece sem ±."
+        ),
+        "en": (
+            "† t interval cut to the metric's domain; it is asymmetric, so the "
+            "mean is shown without ±."
+        ),
+    },
+    "evidence.single_seed_note": {
+        "pt": "Com uma seed só não há dispersão nem intervalo.",
+        "en": "A single seed has no spread and no interval.",
+    },
+    "evidence.non_finite_note": {
+        "pt": "{metric}: {n} seed(s) relataram NaN ou infinito e ficaram fora.",
+        "en": "{metric}: {n} seed(s) reported NaN or infinity and were left out.",
+    },
+    "evidence.power": {"pt": "Poder estatístico", "en": "Statistical power"},
+    "evidence.power_floor": {
+        "pt": (
+            "Com {n} seed(s), uma comparação pareada com outra configuração nas "
+            "mesmas seeds, pelo teste de postos de Wilcoxon, não retorna p menor "
+            "que {floor:.4f}. O teste t pareado não tem esse piso, mas só é "
+            "escolhido com pares suficientes cujas diferenças passam no "
+            "Shapiro-Wilk."
+        ),
+        "en": (
+            "With {n} seed(s), a paired comparison against another configuration "
+            "over the same seeds, by the Wilcoxon signed-rank test, cannot return "
+            "p below {floor:.4f}. The paired t test has no such floor, but it is "
+            "chosen only with enough pairs whose differences pass Shapiro-Wilk."
+        ),
+    },
+    "evidence.power_blocked": {
+        "pt": (
+            "O piso {floor:.4f} fica acima de 0,05: com estas seeds nenhuma "
+            "diferença chega a 5% pelo teste de postos, qualquer que seja o "
+            "tamanho dela. Adicione seeds antes de comparar."
+        ),
+        "en": (
+            "The floor {floor:.4f} is above 0.05: with these seeds no difference "
+            "can reach 5% by the rank test, whatever its size. Add seeds before "
+            "comparing."
+        ),
+    },
+    "evidence.dataset": {"pt": "Conjunto de dados", "en": "Dataset"},
+    "evidence.col_fingerprint": {"pt": "Impressão digital", "en": "Fingerprint"},
+    "evidence.col_method": {"pt": "Método", "en": "Method"},
+    "evidence.col_files": {"pt": "Arquivos", "en": "Files"},
+    "evidence.not_read": {"pt": "run.json não lido", "en": "run.json not read"},
+    "evidence.no_fingerprint": {"pt": "não registrada", "en": "not recorded"},
+    "evidence.dataset_none": {
+        "pt": "Nenhuma seed terminou: não há dataset a comparar.",
+        "en": "No seed finished: there is no dataset to compare.",
+    },
+    "evidence.dataset_same": {
+        "pt": (
+            "**Mesmo dataset nas {n} réplicas:** mesmo método e mesma impressão "
+            "digital."
+        ),
+        "en": "**Same dataset in all {n} replicates:** same method and fingerprint.",
+    },
+    "evidence.dataset_differs": {
+        "pt": (
+            "**O dataset difere entre réplicas:** a impressão digital das seeds "
+            "{seeds} não bate com a da seed {first}."
+        ),
+        "en": (
+            "**The dataset differs between replicates:** the fingerprint of seeds "
+            "{seeds} does not match seed {first}'s."
+        ),
+    },
+    "evidence.dataset_unverifiable": {
+        "pt": "**Não dá para afirmar que o dataset é o mesmo:** {reason}.",
+        "en": "**Whether the dataset is the same cannot be checked:** {reason}.",
+    },
+    "evidence.reason_unread": {
+        "pt": "run.json ilegível nas seeds {seeds}",
+        "en": "run.json unreadable for seeds {seeds}",
+    },
+    "evidence.reason_missing": {
+        "pt": "sem impressão digital nas seeds {seeds}",
+        "en": "no fingerprint for seeds {seeds}",
+    },
+    "evidence.reason_method": {
+        "pt": "método ou versão de codificação diferente nas seeds {seeds}",
+        "en": "a different method or encoding version for seeds {seeds}",
+    },
+    "evidence.environment": {"pt": "Ambiente", "en": "Environment"},
+    "evidence.env_same": {
+        "pt": "Idêntico nas {n} réplicas.",
+        "en": "Identical across the {n} replicates.",
+    },
+    "evidence.env_differs": {
+        "pt": "Difere entre réplicas em: {keys}.",
+        "en": "Differs between replicates in: {keys}.",
+    },
+    "evidence.env_missing": {
+        "pt": "Sem ambiente registrado nas seeds {seeds}.",
+        "en": "No environment recorded for seeds {seeds}.",
+    },
+    "evidence.env_from_group": {
+        "pt": (
+            "Nenhum run.json de réplica pôde ser lido; o ambiente abaixo é o que "
+            "o grupo copiou de uma delas."
+        ),
+        "en": (
+            "No replicate's run.json could be read; the environment below is the "
+            "one the group copied from one of them."
+        ),
+    },
+    "evidence.limits": {
+        "pt": "Limites: o que não foi medido",
+        "en": "Limits: what was not measured",
+    },
+    "evidence.limit_scope": {
+        "pt": (
+            "A variação é entre seeds de uma configuração num dataset. Outra "
+            "amostra dos dados, outra divisão ou outros hiperparâmetros não "
+            "entram nela."
+        ),
+        "en": (
+            "The variation is between seeds of one configuration on one dataset. "
+            "Another sample of the data, another split or other hyperparameters "
+            "are not part of it."
+        ),
+    },
+    "evidence.limit_no_comparison": {
+        "pt": (
+            "Nada foi comparado: o intervalo descreve só esta configuração. Dizer "
+            "que ela supera outra exige uma comparação pareada nas mesmas seeds "
+            "(comparação replicada)."
+        ),
+        "en": (
+            "Nothing was compared: the interval describes this configuration "
+            "alone. Saying it beats another takes a paired comparison over the "
+            "same seeds (replicated comparison)."
+        ),
+    },
+    "evidence.limit_t_assumption": {
+        "pt": (
+            "O intervalo t supõe que a média das seeds tem distribuição normal, o "
+            "que poucas seeds não mostram; onde ele e o bootstrap divergem, essa "
+            "divergência é o achado."
+        ),
+        "en": (
+            "The t interval assumes the mean over seeds is normally distributed, "
+            "which a few seeds cannot show; where it and the bootstrap disagree, "
+            "that disagreement is the finding."
+        ),
+    },
+    "evidence.limit_test_noise": {
+        "pt": (
+            "O ruído amostral do conjunto de teste de cada modelo não está nestes "
+            "intervalos; o cartão de cada execução o mostra quando foi registrado."
+        ),
+        "en": (
+            "Each model's test-split sampling noise is not in these intervals; "
+            "each run's card shows it when it was recorded."
+        ),
+    },
+    "evidence.limit_no_interval": {
+        "pt": "Com menos de duas seeds concluídas não há intervalo algum.",
+        "en": "With fewer than two finished seeds there is no interval at all.",
+    },
+    "evidence.limit_unfinished": {
+        "pt": "{k} de {n} seeds pedidas não terminaram e estão fora das estatísticas.",
+        "en": "{k} of {n} requested seeds did not finish and are outside the statistics.",
+    },
+    "evidence.limit_stopped": {
+        "pt": "O grupo foi interrompido antes de treinar todas as seeds.",
+        "en": "The group was stopped before every seed trained.",
+    },
+    "evidence.limit_manifest": {
+        "pt": (
+            "A impressão digital do dataset (método manifest) cobre caminhos e "
+            "tamanhos: uma edição que mantém o tamanho do arquivo não é detectada."
+        ),
+        "en": (
+            "The dataset fingerprint (manifest method) covers paths and sizes: an "
+            "edit that keeps a file's size is not detected."
+        ),
     },
     # ── unexpected failures and request validation (gui/api/error_messages.py,
     # ADR-191). The English of ``validation.*`` mirrors Pydantic's own text,

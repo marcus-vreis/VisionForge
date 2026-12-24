@@ -720,6 +720,11 @@ export const pt = {
     token: "Token do GitHub",
     tokenHint: "Crie em Settings → Developer settings → Fine-grained tokens, só para o repositório de experimentos, com a permissão Contents: leitura e escrita. O token fica salvo no servidor para este perfil e não aparece de novo.",
     configured: "Token configurado neste perfil.",
+    oauthConnect: "Conectar com GitHub",
+    oauthHint: "Abre o GitHub para você autorizar este servidor; ao voltar, o token fica salvo neste perfil, como um colado abaixo. O GitHub pede acesso de escrita a todos os seus repositórios (permissão repo); para limitar a um repositório, cole um token fine-grained.",
+    oauthConnected: "GitHub conectado: publicar um run usa essa conta.",
+    oauthDenied: "GitHub não conectado: a autorização foi recusada no GitHub.",
+    oauthFailed: "GitHub não conectado: o GitHub não devolveu um token. Tente de novo ou cole um token.",
     saveToken: "Salvar token",
     removeToken: "Remover token",
     shared: "Servidor compartilhado: perfis não são controle de acesso. Outras pessoas com acesso ao servidor podem usar o token deste perfil.",
@@ -834,6 +839,9 @@ export const pt = {
     foldersTitle: "Neste servidor, o dataset precisa estar em uma destas pastas:",
     foldersTitleRun: "Neste servidor, as imagens precisam estar em uma destas pastas:",
     folderOwn: "sua pasta",
+    tokensEncrypted: "Este servidor guarda o token cifrado em disco.",
+    tokensPlain:
+      "Este servidor guarda o token em texto puro na pasta de configuração; quem administra o servidor pode lê-lo.",
     keyOnce: "Usada só neste download; o servidor não guarda a chave.",
     downloadFolder: "Nome da pasta",
     downloadTarget: "Vai para a sua pasta de datasets:",
@@ -851,7 +859,46 @@ export const pt = {
     tabGet: "Baixar",
     tabExplore: "Explorar",
     tabMine: "Meus datasets",
+    tabTasks: "Minhas tarefas",
     tabsLabel: "Ferramentas de dataset",
+  },
+  ownTaskFiles: {
+    title: "Minhas tarefas neste servidor",
+    intro:
+      "Envie um arquivo de tarefa (.py) com a sua tarefa própria. O arquivo é importado só num processo isolado do servidor.",
+    loading: "carregando…",
+    loadFailed: "Não foi possível listar os seus arquivos de tarefa.",
+    filesHeading: "Arquivos de tarefa",
+    tasksOf: (file: string) => `Tarefas registradas por ${file}`,
+    empty: "Você ainda não enviou nenhum arquivo de tarefa.",
+    send: "Enviar .py",
+    sendLabel: "Arquivo de tarefa (.py)",
+    sending: "Inspecionando…",
+    sendingNote: "O servidor importa o arquivo num processo isolado. Leva alguns segundos.",
+    sent: (name: string) => `O arquivo ${name}.py foi aceito.`,
+    invalidExtension: (file: string) => `${file}: o arquivo de tarefa precisa terminar em .py.`,
+    invalidName: (name: string) =>
+      `O nome "${name}" não serve. Use letras minúsculas, números e _, começando por letra, com até 40 caracteres.`,
+    invalidEmpty: (file: string) => `${file} está vazio.`,
+    invalidSize: (file: string, limit: string) => `${file} passa de ${limit}.`,
+    rejected: "O servidor não aceitou o arquivo:",
+    quotaFull: "Sem espaço na sua pasta:",
+    busy: "O servidor está ocupado, tente de novo daqui a pouco:",
+    failed: "Não foi possível enviar o arquivo:",
+    delete: "Apagar",
+    deleteLabel: (name: string) => `Apagar o arquivo de tarefa ${name}`,
+    confirm: (name: string) => `Apagar ${name}.py e as tarefas dele? Não dá para desfazer.`,
+    confirmYes: "Sim, apagar",
+    confirmNo: "Cancelar",
+    deleting: "apagando…",
+    deleted: (name: string) => `O arquivo ${name}.py foi apagado.`,
+    deleteFailed: "Não foi possível apagar o arquivo:",
+    hiddenTag: "aba oculta",
+    restore: "Restaurar aba",
+    restoreLabel: (label: string) => `Restaurar a aba da tarefa ${label}`,
+    restoring: "restaurando…",
+    restored: (label: string) => `A aba de ${label} voltou.`,
+    restoreFailed: "Não foi possível restaurar a aba:",
   },
   ownDatasets: {
     title: "Meus datasets neste servidor",
@@ -868,6 +915,28 @@ export const pt = {
     deleting: "apagando…",
     deleted: (name: string) => `O dataset ${name} foi apagado.`,
     failed: "Não foi possível apagar o dataset.",
+    uploadIntro:
+      "Envie um dataset do seu computador como .zip: ele vira uma pasta nos seus datasets. Se a conexão cair, retome: só o que falta é enviado de novo.",
+    uploadName: "Nome da pasta nova",
+    uploadNameHint: "Vazio: o nome do arquivo, sem o .zip.",
+    upload: "Enviar .zip",
+    uploadProgress: (percent: number, sent: string, total: string) =>
+      `enviando… ${percent}% (${sent} de ${total})`,
+    uploadFinishing: "conferindo e extraindo no servidor…",
+    uploadResume: "Retomar envio",
+    uploadCancel: "Cancelar envio",
+    uploaded: (name: string) => `O dataset ${name} chegou e está na sua pasta.`,
+    uploadFailed: "O envio parou. Retome para mandar só o que falta.",
+    deleteAfterRun: "Apagar depois do próximo treino",
+    deleteAfterRunHint:
+      "Quando o próximo treino que usa este dataset terminar, concluído, com falha ou parado, o servidor o apaga para liberar o seu espaço. Um treino que ainda espera por ele o mantém até terminar também.",
+    deleteAfterRunBadge: "apagado após o próximo treino",
+  },
+  datasetCleanup: {
+    deleted: (name: string, size: string) =>
+      `O dataset ${name} (${size}) foi apagado depois deste treino, como pedido no envio.`,
+    failed: (name: string, reason: string) =>
+      `Não foi possível apagar o dataset ${name} depois deste treino: ${reason}. Veja os seus datasets para apagá-lo.`,
   },
   datasetLab: {
     kicker: "// laboratório de datasets",
@@ -1653,6 +1722,17 @@ export const pt = {
       browse: "Escolher",
       cancelled: "Cancelado.",
       pickFailed: "Falha ao abrir o seletor.",
+      own: {
+        label: "Meus checkpoints",
+        choose: "Escolher um checkpoint…",
+        loading: "Carregando…",
+        failed: "Não foi possível listar os checkpoints.",
+        empty:
+          "Nenhum checkpoint por aqui ainda. Eles vêm dos seus próprios treinos ou de um dataset que você enviou.",
+        run: "treino",
+        dataset: "dataset",
+        truncated: "Só os mais recentes aparecem; digite o caminho para usar outro.",
+      },
     },
     grid: {
       addValue: "+ valor ao grid",
@@ -2042,6 +2122,9 @@ export const pt = {
       // `nc` is the data.yaml key that holds the class count.
       yamlNote:
         "O data.yaml define splits e nomes de classe. Confirme que `nc` bate com o nº de classes acima.",
+      // Why the K-fold card is disabled with a data.yaml source (ADR-270).
+      kfoldNeedsFolder:
+        "K-Fold indisponível com data.yaml: os folds saem das imagens de treino de uma pasta YOLO, e um data.yaml pode apontar os splits para outro lugar. Na etapa Dados, escolha Pasta YOLO.",
       preprocessingNote:
         "Os filtros são aplicados uma vez e gravados numa cópia temporária do dataset, usada só durante o treino e apagada ao fim. Os rótulos vão junto, inalterados.",
     },
@@ -2467,6 +2550,7 @@ export const pt = {
         small: "pequeno",
         medium: "médio",
         large: "grande",
+        undefined: "indefinido",
       },
       ciMethods: {
         t: "t de Student",
@@ -2475,6 +2559,14 @@ export const pt = {
       ciTitle: (method: string, coverage: string, estimate: string) =>
         `Intervalo de ${method} da diferença a−b, centrado em ${estimate}; cobertura real ${coverage}. Um extremo "aberto" é um que os dados não conseguem limitar (com menos de 6 pares, o de Hodges-Lehmann não chega a 95%).`,
       ciOpen: "aberto",
+      pairsTested: (tested: number, pairs: number, tied: number) =>
+        `${tested} de ${pairs} pares testados (${tied} ${tied === 1 ? "empatado" : "empatados"})`,
+      nonFiniteSeeds: (variant: string, seeds: string) =>
+        `${variant}: ${seeds.includes(",") ? "seeds" : "seed"} ${seeds}`,
+      nonFiniteCount: (variant: string, n: number) =>
+        `${variant}: ${n} ${n === 1 ? "seed" : "seeds"}`,
+      nonFiniteWarning: (entries: string) =>
+        `Fora das médias, do ranking e dos testes por métrica não finita (NaN ou infinita): ${entries}.`,
       underpowered: "poucas seeds",
       underpoweredTitle: (pairs: number, floor: string) =>
         `Com ${pairs} pares o menor p possível é ${floor}, acima de alfa: nenhum resultado, por mais consistente, poderia ser significativo.`,
@@ -3103,8 +3195,12 @@ export const pt = {
     shuffle: "Shuffle",
     shuffleHint: "antes do split",
     foldSeed: "Seed do split",
+    epochRule: "Época por fold",
+    epochRuleHelp:
+      "Qual época avalia cada fold. best fica com a de menor loss de validação no próprio fold, que depois a avalia: estimativa otimista. last avalia a última época, sem escolha feita no fold.",
     // K is at least 2 (the field's minimum), so "folds" is plural only.
     summary: (folds: number) => `${folds} folds · roda pelo botão abaixo`,
+    unavailable: "K-Fold indisponível",
   },
   // The multi-seed launcher (components/ReplicatesCard.tsx).
   // The architecture comparison launcher (components/CompareModelsCard.tsx).
@@ -3215,6 +3311,7 @@ export const pt = {
     close: "fechar",
     options: "⚙ opções",
     hideTitle: "Some com a aba; o arquivo continua em user_tasks/",
+    hideTitleServer: "Some com a aba; o arquivo continua em Minhas tarefas, onde a aba pode ser restaurada",
     hide: "👁 Ocultar aba",
     hideNote: "reversível — o arquivo fica",
     hideFailed: "Falha ao ocultar.",
@@ -3428,6 +3525,10 @@ export const pt = {
     // The server says the run was not cut (`stopped: false`): the stop arrived too late
     // to change anything, or the run had ended on its own.
     stopTooLate: "> a parada não cortou nada: o treino terminou normalmente",
+    // The job finished but its group run.json could not be written (ADR-278):
+    // the report's `history_error`, as the server worded it.
+    historyNotWritten: (reason: string) =>
+      `> treino concluído, mas a entrada do Histórico não foi gravada: ${reason}`,
   },
   // The "Resultados" tab of the training sheet (components/LiveResults.tsx, ADR-160).
   // Shared line chart (components/ui/LineChart).

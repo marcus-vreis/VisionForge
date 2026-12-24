@@ -339,6 +339,42 @@ def _comparison_report(
 
 
 class TestReplicatedComparisonGroup:
+    def test_the_group_keeps_the_seeds_a_non_finite_metric_took_out(
+        self, tmp_path: Path
+    ) -> None:
+        report = _comparison_report(
+            tmp_path,
+            {
+                "base": {1: 0.70, 2: 0.72, 3: 0.71, 4: 0.69, 5: 0.73, 6: 0.70},
+                "lr": {1: 0.80, 2: 0.83, 3: 0.81, 4: 0.79, 5: 0.84, 6: 0.80},
+            },
+            not_run=[],
+        )
+        report["non_finite_seeds"] = {"lr": [3]}
+        report["comparisons"][0]["n_tested"] = 5
+
+        group = build_group("replicated_comparison", report, None)
+
+        assert group["non_finite_seeds"] == {"lr": [3]}
+        assert group["comparisons"][0]["n_tested"] == 5
+
+    def test_a_report_without_non_finite_seeds_gives_an_empty_mapping(
+        self, tmp_path: Path
+    ) -> None:
+        report = _comparison_report(
+            tmp_path,
+            {
+                "base": {1: 0.70, 2: 0.72, 3: 0.71, 4: 0.69, 5: 0.73, 6: 0.70},
+                "lr": {1: 0.80, 2: 0.83, 3: 0.81, 4: 0.79, 5: 0.84, 6: 0.80},
+            },
+            not_run=[],
+        )
+        report.pop("non_finite_seeds")
+
+        group = build_group("replicated_comparison", report, None)
+
+        assert group["non_finite_seeds"] == {}
+
     def test_variants_paired_tests_and_ranking_are_the_reports(
         self, tmp_path: Path
     ) -> None:
@@ -484,6 +520,66 @@ def _kfold_report(models_dir: Path, name: str, values: list[float]) -> dict[str,
     }
 
 
+class TestKFoldAllFailed:
+    """A K-fold none of whose folds finished names the first fold's cause."""
+
+    @staticmethod
+    def _raise(tmp_path: Path, folds: list[Any]) -> str:
+        from visionforge.blocks._cv_common import CrossValidationReport
+        from visionforge.core.run_groups import finish_kfold
+
+        report = CrossValidationReport(
+            n_folds=len(folds), metric="r2", folds=folds, aggregate={}
+        )
+        with pytest.raises(RuntimeError) as raised:
+            finish_kfold(
+                report,
+                n_folds=len(folds),
+                config={"name": "cv"},
+                validated_config={"name": "cv"},
+                run_id="cv_1",
+                token=None,
+                models_dir=tmp_path,
+            )
+        return str(raised.value)
+
+    def test_a_long_cause_is_cut_and_an_empty_fold_is_skipped(
+        self, tmp_path: Path
+    ) -> None:
+        from visionforge.blocks._cv_common import FoldResult
+        from visionforge.utils.messages import tr
+
+        folds = [
+            FoldResult(fold=0, status="failed", train_size=4, val_size=2),
+            FoldResult(
+                fold=1,
+                status="failed",
+                train_size=4,
+                val_size=2,
+                error="x" * 2000,
+                error_type="OSError",
+            ),
+        ]
+
+        message = self._raise(tmp_path, folds)
+
+        assert message.startswith(
+            tr("group.all_folds_failed", fold=2, cause="OSError: x")
+        )
+        assert message.endswith("…")
+        assert len(message) < 700
+
+    def test_without_any_cause_it_says_only_that_all_failed(
+        self, tmp_path: Path
+    ) -> None:
+        from visionforge.blocks._cv_common import FoldResult
+        from visionforge.utils.messages import tr
+
+        folds = [FoldResult(fold=0, status="failed", train_size=4, val_size=2)]
+
+        assert self._raise(tmp_path, folds) == tr("group.all_folds_failed_no_cause")
+
+
 class TestKFoldGroup:
     """A K-fold is a History group whose children are its folds (ADR-123)."""
 
@@ -614,3 +710,57 @@ class TestSweepGroup:
         group = build_group("sweep", report, None)
         assert group["best_index"] is None
         assert group["n_finished"] == 0
+
+
+class TestHistoryEntryNotWritten:
+    """A job whose group cannot be written still finishes, and its report says so.
+
+    On Windows a ``run.json`` past 260 characters fails with ``FileNotFoundError``;
+    here a file where the group's folder goes makes the same ``OSError`` on any OS.
+    """
+
+    @staticmethod
+    def _finish(tmp_path: Path) -> dict[str, Any]:
+        from visionforge.core.run_groups import finish_replicates
+
+        models = tmp_path / "models"
+        trials = _trials(models, "rep", {1: 0.80, 2: 0.90})
+        config = {
+            "name": "rep",
+            "task": "regression",
+            "output": {
+                "models_dir": str(models),
+                "reports_dir": str(tmp_path / "reports"),
+            },
+        }
+        return finish_replicates(
+            trials,
+            seeds=[1, 2],
+            metric="r2",
+            config=config,
+            run_id="rep_20260101",
+            token=None,
+            models_dir=models,
+        )
+
+    def test_the_report_carries_why_the_entry_was_not_written(
+        self, tmp_path: Path
+    ) -> None:
+        blocker = tmp_path / "models" / "rep_replicates"
+        blocker.parent.mkdir(parents=True)
+        blocker.write_text("not a folder", encoding="utf-8")
+
+        report = self._finish(tmp_path)
+
+        assert report["successful_replicates"] == 2
+        assert Path(report["report_dir"], "replicates_summary.json").is_file()
+        reason = report["history_error"]
+        assert reason.split(":", 1)[0] in {"FileExistsError", "NotADirectoryError"}
+        assert blocker.is_file()
+
+    def test_a_written_entry_adds_nothing_to_the_report(self, tmp_path: Path) -> None:
+        report = self._finish(tmp_path)
+
+        assert "history_error" not in report
+        group = tmp_path / "models" / "rep_replicates" / "rep_20260101" / "run.json"
+        assert group.is_file()

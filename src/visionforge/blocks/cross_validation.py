@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import inspect
-import json
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from pathlib import Path
@@ -21,6 +20,7 @@ from sklearn.model_selection import (
 from torch.utils.data import DataLoader, Subset
 from torchvision.datasets import ImageFolder
 
+from visionforge.blocks._cv_common import fold_drop_last, fold_metric_stats
 from visionforge.blocks._search_utils import make_trial_progress_wrapper
 from visionforge.blocks.base import ExperimentBlock
 from visionforge.core.cancellation import (
@@ -37,8 +37,8 @@ from visionforge.core.data import (
 from visionforge.core.dataset_audit import load_group_manifest
 from visionforge.core.evaluator import Evaluator
 from visionforge.core.pin_memory import pin_memory_for
-from visionforge.core.replicates import sample_std
 from visionforge.core.run_groups import write_run_group
+from visionforge.core.strict_json import dumps_strict
 from visionforge.core.trainer import Trainer, TrainResult, seed_before_building
 from visionforge.models.factory import ModelFactory
 from visionforge.utils.config import CrossValidationConfig, DataConfig, ExperimentConfig
@@ -164,13 +164,18 @@ class _FoldDataModule:
         self._class_names: list[str] = list(train_ds.classes)
 
     def train_loader(self) -> DataLoader:  # type: ignore[type-arg]
-        """DataLoader for the fold's training split (shuffled)."""
+        """DataLoader for the fold's training split (shuffled).
+
+        Drops the trailing partial batch by the rule every K-fold shares
+        (``fold_drop_last``): a batch of one breaks BatchNorm in train mode.
+        """
         return DataLoader(
             self._train_ds,
             batch_size=self._batch_size,
             shuffle=True,
             num_workers=self._num_workers,
             pin_memory=self._pin_memory,
+            drop_last=fold_drop_last(len(self._train_ds), self._batch_size),
         )
 
     def val_loader(self) -> DataLoader:  # type: ignore[type-arg]
@@ -271,6 +276,7 @@ class CrossValidationBlock(ExperimentBlock):
         self._config = config
         self._fold_results: list[dict[str, Any]] = []
         self._progress_callback: Callable[[dict[str, Any]], None] | None = None
+        self._group_report: dict[str, Any] | None = None
 
     def run(self) -> None:
         """Execute all folds and write cv_summary.json."""
@@ -458,7 +464,21 @@ class CrossValidationBlock(ExperimentBlock):
         # Also emit a top-level run.json so /api/runs picks the CV experiment
         # up alongside classification runs. Without this, CV results never
         # surface in the HistoryOverlay despite producing real metrics.
-        self._write_top_level_run_json(base_name)
+        self._group_report = self._write_top_level_run_json(base_name)
+
+    def group_report(self) -> dict[str, Any]:
+        """The report the K-fold's History group was written from, after ``run()``.
+
+        The shape every task K-fold's ``finish_kfold`` report has (``n_folds``,
+        ``fold_results``, ``aggregate``, ``report_dir``...): what
+        ``visionforge reproduce`` compares with the record (ADR-271).
+
+        Raises:
+            RuntimeError: before ``run()`` wrote the group.
+        """
+        if self._group_report is None:
+            raise RuntimeError("CrossValidationBlock: run() has not written the group.")
+        return self._group_report
 
     def report(self) -> dict[str, Any]:
         """Return aggregated cross-validation metrics.
@@ -476,16 +496,18 @@ class CrossValidationBlock(ExperimentBlock):
                 "CrossValidationBlock: all folds failed — no metrics available."
             )
 
-        accuracies = [r["accuracy"] for r in successful]
-        f1s = [r["f1"] for r in successful]
+        acc = fold_metric_stats([r["accuracy"] for r in successful])
+        f1 = fold_metric_stats([r["f1"] for r in successful])
 
         return {
             "fold_results": self._fold_results,
             "n_folds_ok": len(successful),
-            "mean_accuracy": float(np.mean(accuracies)) if accuracies else None,
-            "std_accuracy": sample_std(accuracies),
-            "mean_f1": float(np.mean(f1s)) if f1s else None,
-            "std_f1": sample_std(f1s),
+            "mean_accuracy": acc["mean"],
+            "std_accuracy": acc["std"],
+            "n_non_finite_accuracy": acc["n_non_finite"],
+            "mean_f1": f1["mean"],
+            "std_f1": f1["std"],
+            "n_non_finite_f1": f1["n_non_finite"],
             "std_ddof": 1,
             # The stop cut this job (ADR-111): a unit was cut, or units were
             # left unrun -- all of them, if it landed in the first.
@@ -508,8 +530,8 @@ class CrossValidationBlock(ExperimentBlock):
         out_dir.mkdir(parents=True, exist_ok=True)
 
         successful = [r for r in self._fold_results if r["status"] == "success"]
-        accuracies = [r["accuracy"] for r in successful] if successful else []
-        f1s = [r["f1"] for r in successful] if successful else []
+        acc = fold_metric_stats([r["accuracy"] for r in successful])
+        f1 = fold_metric_stats([r["f1"] for r in successful])
 
         cv = self._config.cross_validation
         assert cv is not None
@@ -520,21 +542,23 @@ class CrossValidationBlock(ExperimentBlock):
             "select_on": cv.select_on,
             "folds": self._fold_results,
             "aggregate": {
-                "n": len(accuracies),
+                "n": acc["n"],
                 # Runs before ADR-111 wrote the population std (ddof=0).
                 "std_ddof": 1,
-                "mean_accuracy": float(np.mean(accuracies)) if accuracies else None,
-                "std_accuracy": sample_std(accuracies),
-                "mean_f1": float(np.mean(f1s)) if f1s else None,
-                "std_f1": sample_std(f1s),
+                "mean_accuracy": acc["mean"],
+                "std_accuracy": acc["std"],
+                "n_non_finite_accuracy": acc["n_non_finite"],
+                "mean_f1": f1["mean"],
+                "std_f1": f1["std"],
+                "n_non_finite_f1": f1["n_non_finite"],
             },
         }
 
         (out_dir / "cv_summary.json").write_text(
-            json.dumps(summary, indent=2), encoding="utf-8"
+            dumps_strict(summary), encoding="utf-8"
         )
 
-    def _write_top_level_run_json(self, base_name: str) -> None:
+    def _write_top_level_run_json(self, base_name: str) -> dict[str, Any]:
         """Write the K-fold's History entry, its folds tagged under it (ADR-123).
 
         A group like a replicate set's: one folder per job, so two K-folds of
@@ -543,8 +567,8 @@ class CrossValidationBlock(ExperimentBlock):
         ``metrics.cv_aggregate``, ``best_val_loss``) are kept beside the group.
         """
         successful = [r for r in self._fold_results if r["status"] == "success"]
-        accuracies = [r["accuracy"] for r in successful] if successful else []
-        f1s = [r["f1"] for r in successful] if successful else []
+        acc = fold_metric_stats([r["accuracy"] for r in successful])
+        f1 = fold_metric_stats([r["f1"] for r in successful])
         val_losses = [
             r["best_val_loss"] for r in successful if r["best_val_loss"] is not None
         ]
@@ -552,19 +576,7 @@ class CrossValidationBlock(ExperimentBlock):
         cv = self._config.cross_validation
         assert cv is not None
 
-        mean_acc = float(np.mean(accuracies)) if accuracies else None
-        mean_f1 = float(np.mean(f1s)) if f1s else None
-        std_acc = sample_std(accuracies)
-        std_f1 = sample_std(f1s)
         stopped = self._stopped()
-
-        def aggregate(values: list[float]) -> dict[str, Any]:
-            return {
-                "mean": float(np.mean(values)),
-                "std": sample_std(values),
-                "n": len(values),
-                "std_ddof": 1,
-            }
 
         report: dict[str, Any] = {
             "metric": "accuracy",
@@ -572,6 +584,9 @@ class CrossValidationBlock(ExperimentBlock):
             # Read by the LaTeX caption; a report without it predates ADR-242
             # and selected each fold's best epoch.
             "select_on": cv.select_on,
+            # How the folds were drawn, copied into the group (ADR-268).
+            "shuffle": cv.shuffle,
+            "fold_seed": cv.fold_seed,
             "fold_results": [
                 {
                     "fold": r["fold"],
@@ -588,11 +603,7 @@ class CrossValidationBlock(ExperimentBlock):
                 }
                 for r in self._fold_results
             ],
-            "aggregate": (
-                {"accuracy": aggregate(accuracies), "f1": aggregate(f1s)}
-                if successful
-                else {}
-            ),
+            "aggregate": ({"accuracy": acc, "f1": f1} if successful else {}),
             "stopped": stopped,
             "report_dir": str(self._config.output.reports_dir / base_name),
         }
@@ -624,13 +635,16 @@ class CrossValidationBlock(ExperimentBlock):
                     ),
                     # Runs before ADR-111 wrote the population std (ddof=0).
                     "std_ddof": 1,
-                    "mean_accuracy": mean_acc,
-                    "std_accuracy": std_acc,
-                    "mean_f1": mean_f1,
-                    "std_f1": std_f1,
+                    "mean_accuracy": acc["mean"],
+                    "std_accuracy": acc["std"],
+                    "n_non_finite_accuracy": acc["n_non_finite"],
+                    "mean_f1": f1["mean"],
+                    "std_f1": f1["std"],
+                    "n_non_finite_f1": f1["n_non_finite"],
                 },
             },
         )
+        return report
 
 
 __all__ = ["CrossValidationBlock"]

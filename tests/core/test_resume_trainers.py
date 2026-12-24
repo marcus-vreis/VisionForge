@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
@@ -60,7 +60,7 @@ class TinyClassifier(nn.Module):
         self.fc = nn.Linear(3 * 32 * 32, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 class TinyRegressor(nn.Module):
@@ -69,7 +69,7 @@ class TinyRegressor(nn.Module):
         self.fc = nn.Linear(3 * 32 * 32, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.fc(x.flatten(1))
+        return cast(torch.Tensor, self.fc(x.flatten(1)))
 
 
 class TinySegModel(nn.Module):
@@ -78,7 +78,7 @@ class TinySegModel(nn.Module):
         self.conv = nn.Conv2d(3, num_classes, 1)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return self.conv(x)
+        return cast(torch.Tensor, self.conv(x))
 
 
 class FakeClassificationData:

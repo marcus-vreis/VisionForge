@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import csv
 import gc
-import json
+import math
 from typing import Any
 
 import torch
@@ -18,6 +18,7 @@ from visionforge.core.cancellation import (
 )
 from visionforge.core.learning_rate import comparison_trial_rate
 from visionforge.core.significance import infer_direction
+from visionforge.core.strict_json import dumps_strict
 from visionforge.core.task_runner import ProgressCallback, UnitProgress, rank_by_metric
 from visionforge.utils.config import ExperimentConfig
 
@@ -41,6 +42,8 @@ class ModelComparisonBlock(ExperimentBlock):
         self._config = config
         # Populated by run(); sorted descending by metric after all trials complete.
         self._trials: list[dict[str, Any]] = []
+        # Why the History entry was not written, when it was not (ADR-278).
+        self._history_error: str | None = None
 
     def run(self) -> None:
         """Execute one ClassificationRunner trial per architecture and collect metrics."""
@@ -146,22 +149,25 @@ class ModelComparisonBlock(ExperimentBlock):
         metric = mc.metric
         successful = [t for t in unsorted if t["status"] == "success"]
         failed = [t for t in unsorted if t["status"] != "success"]
+        # A NaN compares False both ways, so sorted() could leave it first; it
+        # ranks like a missing value and is never crowned.
         ranked = rank_by_metric(
-            successful, lambda t: t[metric], infer_direction(metric)
+            successful, lambda t: _finite_or_none(t[metric]), infer_direction(metric)
         )
+        best = next((t for t in ranked if _finite_or_none(t[metric]) is not None), None)
 
         self._trials = ranked + failed
         self._write_artifacts()
         from visionforge.blocks._search_utils import write_sweep_group
 
-        write_sweep_group(
+        self._history_error = write_sweep_group(
             self._config,
             self._trials,
             mode="models",
             overrides_of=lambda t: _trial_overrides(t, mc.lr_policy),
             metric=metric,
             direction=infer_direction(metric),
-            best_index=ranked[0]["trial_index"] if ranked else None,
+            best_index=best["trial_index"] if best is not None else None,
             planned=len(mc.model_names),
             stopped=job_was_stopped(
                 [t["status"] for t in self._trials],
@@ -192,7 +198,7 @@ class ModelComparisonBlock(ExperimentBlock):
                 "ModelComparisonBlock: all architectures failed — no ranking available."
             )
 
-        return {
+        report: dict[str, Any] = {
             "top_3": successful[:3],
             "total_ran": len(self._trials),
             "failed_count": sum(1 for t in self._trials if t["status"] == "failed"),
@@ -201,6 +207,9 @@ class ModelComparisonBlock(ExperimentBlock):
             # left unrun -- all of them, if it landed in the first.
             "stopped": stopped,
         }
+        from visionforge.blocks._search_utils import with_history_error
+
+        return with_history_error(report, self._history_error)
 
     # ── private ───────────────────────────────────────────────────────────────
 
@@ -211,7 +220,7 @@ class ModelComparisonBlock(ExperimentBlock):
 
         # Full dump — all trials including failures, preserving insertion order.
         (out_dir / "comparison_summary.json").write_text(
-            json.dumps(self._trials, indent=2), encoding="utf-8"
+            dumps_strict(self._trials), encoding="utf-8"
         )
 
         successful = [t for t in self._trials if t["status"] == "success"]
@@ -240,6 +249,13 @@ class ModelComparisonBlock(ExperimentBlock):
                         "training_time_s": trial["training_time_s"],
                     }
                 )
+
+
+def _finite_or_none(value: Any) -> float | None:
+    """The metric as a rankable number, or None when missing or not finite."""
+    if value is None or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def _trial_overrides(trial: dict[str, Any], lr_policy: str) -> dict[str, Any]:

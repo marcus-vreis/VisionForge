@@ -24,6 +24,7 @@ import {
   buildDetectionPayload,
   defaultModelForBackend,
   detectionFormFromPayload,
+  detectionKfoldNeedsFolder,
   isValidModelForBackend,
   type DetectionAugmentationForm,
   type DetectionBackend,
@@ -32,7 +33,7 @@ import {
 } from "../lib/detection-models";
 import { exportConfigToYaml, importIntoForm } from "../lib/yaml-config";
 import { usePendingImport, type PendingImportProps } from "../hooks/usePendingImport";
-import type { ValidationError } from "../hooks/useExperiment";
+import { validationLine, type ValidationError } from "../hooks/useExperiment";
 import {
   NumberField,
   SelectField,
@@ -51,6 +52,7 @@ import { ReplicatesCard } from "./ReplicatesCard";
 import { ReplicatedComparisonCard } from "./ReplicatedComparisonCard";
 import type { ReplicatedComparisonPayload } from "../lib/replicated-comparison-form";
 import { SweepCard, type SweepPayload } from "./SweepCard";
+import { CvCard, type CvPayload } from "./CvCard";
 import type { ReplicatesPayload } from "../lib/replicates-form";
 import { ROUTE, useOpenStrategies, useRouteOpen } from "../lib/session";
 
@@ -75,6 +77,8 @@ interface DetectionPanelProps extends PendingImportProps {
   onReplicates?: (payload: ReplicatesPayload) => void;
   /** Launches the paired comparison (ADR-193); without it, no card. */
   onReplicatedComparison?: (payload: ReplicatedComparisonPayload) => void;
+  /** Launches K-fold over the train images (ADR-270); without it, no card. */
+  onCv?: (payload: CvPayload) => void;
   /** Lets App label and route the main Treinar button by the active strategy. */
   onStrategyChange?: (strategy: PanelStrategy) => void;
   /** Incremented by Treinar so the selected strategy's card runs. */
@@ -107,6 +111,7 @@ export function DetectionPanel({
   onReplicates,
   onStrategyChange,
   onReplicatedComparison,
+  onCv,
   runSignal,
   pendingImport,
   onImportApplied,
@@ -221,6 +226,7 @@ export function DetectionPanel({
   const datasetPath = formData.data.source === "yaml" ? formData.data.data_yaml : formData.data.base_dir;
   const strategies = useOpenStrategies<{ value: PanelStrategy; label: string }>("detection", [
     { value: "simple", label: t.paramPanel.blocks.simple },
+    { value: "cv", label: t.paramPanel.blocks.crossValidation },
     { value: "sweep", label: t.taskPanel.sweep },
     { value: "replicates", label: t.taskPanel.replicates },
     { value: "replicatedComparison", label: t.taskPanel.replicatedComparison },
@@ -432,7 +438,15 @@ export function DetectionPanel({
               runSignal={runSignal}
             />
           )}
-
+          {strategy === "cv" && onCv && (
+            <CvCard
+              accent={accent}
+              disabled={busy}
+              onCv={onCv}
+              runSignal={runSignal}
+              blockedReason={detectionKfoldNeedsFolder(formData) ? t.detectionPanel.dataset.kfoldNeedsFolder : null}
+            />
+          )}
         </>
       )
     },
@@ -1008,7 +1022,7 @@ export function DetectionPanel({
     {
       id: "review", content: (
         <>
-          <ReviewStep taskKey="detection" name={formData.name} onNameChange={(name) => setFormData((p) => ({ ...p, name }))} suggestion={suggestion} sections={sections} errors={validationErrors.map((e) => `${e.field.join(" > ")}: ${e.message}`)} ready={!!datasetPath.trim()}
+          <ReviewStep taskKey="detection" name={formData.name} onNameChange={(name) => setFormData((p) => ({ ...p, name }))} suggestion={suggestion} sections={sections} errors={validationErrors.map((e) => validationLine(e.field.join(" > "), e.message, ": "))} ready={!!datasetPath.trim()}
             onExportYaml={() =>
               exportConfigToYaml(
                 buildDetectionPayload(formData),

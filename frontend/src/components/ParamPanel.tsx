@@ -1,6 +1,6 @@
 import { createContext, useContext, useMemo, useState } from "react";
 import { pickCheckpointFile } from "../api/client";
-import { humanizeFieldPath, type ValidationError } from "../hooks/useExperiment";
+import { humanizeFieldPath, validationLine, type ValidationError } from "../hooks/useExperiment";
 import { usePendingImport, type PendingImportProps } from "../hooks/usePendingImport";
 import { useT } from "../i18n/useT";
 import { resolveSchema as resolveNullableSchema } from "../lib/schema-form";
@@ -66,7 +66,9 @@ import {
   Toggle,
   WorkersField,
 } from "./controls";
-import { ROUTE, useOpenStrategies, useRouteOpen } from "../lib/session";
+import { offersOwnCheckpoints } from "../lib/own-checkpoints";
+import { ROUTE, useOpenStrategies, useRouteOpen, useSession } from "../lib/session";
+import { OwnCheckpointChooser } from "./OwnCheckpointChooser";
 
 interface ParamPanelProps extends PendingImportProps {
   task: TaskDefinition;
@@ -333,9 +335,14 @@ function SchedulerFields({
  * researcher wants to fine-tune from a previously trained run of their own.
  */
 function WeightsPathField({
+  task,
+  stepKey,
   value,
   onChange,
 }: {
+  task: string;
+  /** The panel's key in the step navigation (`StepShell`'s `taskKey`). */
+  stepKey: string;
   value: string;
   onChange: (v: string) => void;
 }) {
@@ -344,6 +351,8 @@ function WeightsPathField({
   const [message, setMessage] = useState<string | null>(null);
 
   const canPickCheckpoint = useRouteOpen(ROUTE.pickCheckpoint);
+  // A server has no native dialog: it lists the person's own checkpoints (ADR-258).
+  const ownList = offersOwnCheckpoints(useSession().server_mode, canPickCheckpoint);
   const handlePick = async () => {
     setPicking(true);
     setMessage(null);
@@ -437,6 +446,9 @@ function WeightsPathField({
           </button>
         )}
       </div>
+      {ownList && (
+        <OwnCheckpointChooser task={task} stepKey={stepKey} value={value} onPick={onChange} />
+      )}
       {message && (
         <span
           style={{
@@ -2663,6 +2675,8 @@ export function ParamPanel({
                 />
               )}
               <WeightsPathField
+                task="classification"
+                stepKey={task.key}
                 value={String(modelData["weights_path"] ?? "")}
                 onChange={(v) => setField("model", "weights_path", v === "" ? null : v)}
               />
@@ -2938,7 +2952,7 @@ export function ParamPanel({
           sections={reviewSections}
           learningRatePlan={learningRatePlanRequest(formData)}
           errors={validationErrors.map(
-            (err) => `${humanizeFieldPath(t, err.field)} — ${err.message}`,
+            (err) => validationLine(humanizeFieldPath(t, err.field), err.message),
           )}
           ready={baseDir.trim() !== ""}
         />

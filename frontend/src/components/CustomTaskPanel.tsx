@@ -3,16 +3,22 @@ import { useEffect, useState } from "react";
 import { fetchCustomSchema } from "../api/client";
 import { useT } from "../i18n/useT";
 import {
-  buildCustomForm,
   metricOptions,
+  seedCustomForm,
   type CustomTaskDefinition,
 } from "../lib/custom-tasks";
+import {
+  customStrategyOpen,
+  openCustomStrategies,
+  ownDatasetsDir,
+  useSession,
+} from "../lib/session";
 import { exportConfigToYaml } from "../lib/yaml-config";
 import { suggestCustomTaskName } from "../lib/experiment-name";
 import { resolveSchema, visibleChildren } from "../lib/schema-form";
 import { countChanged, errorsUnder, type StepId } from "../lib/steps";
 import { useAutoExperimentName } from "../lib/use-auto-experiment-name";
-import type { ValidationError } from "../hooks/useExperiment";
+import { validationLine, type ValidationError } from "../hooks/useExperiment";
 import { usePendingImport, type PendingImportProps } from "../hooks/usePendingImport";
 import type { JsonSchema } from "../types/schema";
 import { StrategyCard, type PanelStrategy } from "./ExperimentHeader";
@@ -108,6 +114,7 @@ export function CustomTaskPanel({
   onImportApplied,
 }: CustomTaskPanelProps) {
   const t = useT();
+  const ownDir = ownDatasetsDir(useSession());
   const [schema, setSchema] = useState<JsonSchema | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -129,7 +136,7 @@ export function CustomTaskPanel({
         // Only seed defaults when the form is still empty, so a tab switch
         // back does not discard what the researcher typed.
         setFormData(
-          Object.keys(formData).length > 0 ? formData : buildCustomForm(s),
+          Object.keys(formData).length > 0 ? formData : seedCustomForm(s, ownDir),
         );
       })
       .catch((e: unknown) => {
@@ -138,8 +145,9 @@ export function CustomTaskPanel({
     return () => {
       cancelled = true;
     };
-    // formData is intentionally out of the dep list: it changes on every
-    // keystroke and would refetch the schema each time.
+    // formData and ownDir stay out of the dep list: the first changes on every
+    // keystroke and would refetch the schema each time; the second is fixed by
+    // the session read at page load.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [task.key, setFormData]);
 
@@ -196,11 +204,13 @@ export function CustomTaskSteps({
   onImportApplied,
 }: CustomTaskPanelProps & { schema: JsonSchema }) {
   const t = useT();
-  const [strategy, setStrategy] = useState<PanelStrategy>("simple");
+  const session = useSession();
+  const [chosenStrategy, setStrategy] = useState<PanelStrategy>("simple");
   // App keys the step of every task by its tab key (`activeKey`), which for
   // a researcher's task is its bare key: the Treinar lock reads that entry.
   const taskKey = task.key;
   const chooseStrategy = (s: PanelStrategy) => {
+    if (!customStrategyOpen(session, s)) s = "simple";
     setStrategy(s);
     onStrategyChange?.(s);
   };
@@ -222,16 +232,20 @@ export function CustomTaskSteps({
   });
 
   // Custom tasks have no K-fold endpoint, so the selector offers exactly what the API supports.
-  const strategies: { value: PanelStrategy; label: string }[] = [
+  const allStrategies: { value: PanelStrategy; label: string }[] = [
     { value: "simple", label: t.paramPanel.blocks.simple },
     { value: "sweep", label: t.taskPanel.sweep },
     { value: "replicates", label: t.taskPanel.replicates },
     { value: "replicatedComparison", label: t.taskPanel.replicatedComparison },
   ];
+  const strategies = openCustomStrategies(session, allStrategies);
+  // A strategy chosen before the session said it is closed falls back to simple.
+  const strategy = strategies.some((s) => s.value === chosenStrategy) ? chosenStrategy : "simple";
   const strategyLabel = strategies.find((s) => s.value === strategy)?.label ?? "";
   const metrics = metricOptions(task);
   const name = typeof formData.name === "string" ? formData.name : "";
-  const defaults = buildCustomForm(schema);
+  // The prefilled folder is the starting point, not a change the person made.
+  const defaults = seedCustomForm(schema, ownDatasetsDir(session));
 
   const defs = schema.$defs ?? {};
   // Which top-level fields each step gets; a step with none is not shown.
@@ -385,7 +399,7 @@ export function CustomTaskSteps({
             { step: "model", rows: reviewRows("model") },
             { step: "training", rows: reviewRows("training") },
           ]}
-          errors={validationErrors.map((e) => `${e.field.join(" › ")}: ${e.message}`)}
+          errors={validationErrors.map((e) => validationLine(e.field.join(" › "), e.message, ": "))}
           ready
         />
         {/* Last in the Revisão on purpose: you reach it by scrolling past the

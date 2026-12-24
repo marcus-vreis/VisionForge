@@ -23,13 +23,16 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from loguru import logger
 from pydantic import ValidationError
 
 from visionforge.core.run_trackers import TrackerFactory
 from visionforge.gui.api import submission
+from visionforge.gui.api.custom_code_tour_routes import (
+    router as custom_code_tour_router,
+)
 from visionforge.gui.api.execution import _job_state
 from visionforge.gui.api.http_responses import (
     BAD_REQUEST_TEXT,
@@ -50,6 +53,14 @@ from visionforge.gui.api.submission import (
     profile_dependency,
 )
 from visionforge.gui.api.tracker_exports import exported
+from visionforge.gui.api.user_task_routes import (
+    own_root,
+    set_own_hidden,
+    visible_tasks,
+)
+from visionforge.gui.api.user_task_routes import router as user_task_router
+from visionforge.gui.api.user_task_runs import submit_user_task
+from visionforge.gui.api.user_task_store import stored_task
 from visionforge.tasks.base import TaskSpec
 from visionforge.tasks.registry import get_task, registered_tasks
 from visionforge.utils.messages import tr
@@ -73,6 +84,8 @@ def _generic_task_engine() -> "type[_GenericTaskEngine]":
 
 
 router = APIRouter()
+router.include_router(custom_code_tour_router)
+router.include_router(user_task_router)
 
 
 # Built-in task descriptors — accents mirror frontend/src/types/tasks.ts.
@@ -116,12 +129,18 @@ _BUILTIN_TASK_DESCRIPTORS = [
 
 
 @router.get("/tasks", tags=[TAG_EXPERIMENTS])
-async def list_tasks() -> TaskListResponse:
+async def list_tasks(request: Request) -> TaskListResponse:
     """Every renderable task: the five built-ins + registered custom tasks.
 
     Scans ``user_tasks/`` so a freshly dropped task file appears without a
-    server restart (ADR-058).
+    server restart (ADR-058). On a server that allows a person's own code the
+    custom ones are those of the signed-in person, read from their index and
+    never imported here, without the ones they hid (ADR-255).
     """
+    root = own_root(request)
+    if root is not None:
+        own = visible_tasks(root)
+        return TaskListResponse(tasks=[*_BUILTIN_TASK_DESCRIPTORS, *own])
     from visionforge.tasks.manage import hidden_tasks
     from visionforge.tasks.registry import load_user_tasks
 
@@ -150,25 +169,42 @@ async def list_tasks() -> TaskListResponse:
     responses={404: {"description": NOT_FOUND_TEXT}},
     tags=[TAG_CUSTOM_TASKS],
 )
-async def hide_custom_task(key: str) -> CustomTaskActionResponse:
-    """Stop rendering a custom task's tab, keeping its file untouched."""
+async def hide_custom_task(key: str, request: Request) -> CustomTaskActionResponse:
+    """Stop rendering a custom task's tab, keeping its file untouched.
+
+    On a server the task is one of the signed-in person's (ADR-255).
+    """
     from visionforge.tasks.manage import set_hidden
 
-    _get_custom_task_or_404(key)
-    changed = set_hidden(key, True)
+    root = own_root(request)
+    if root is not None:
+        changed = await set_own_hidden(root, key, True)
+        done = "user_task.hidden"
+    else:
+        _get_custom_task_or_404(key)
+        changed = set_hidden(key, True)
+        done = "custom.hidden"
     return CustomTaskActionResponse(
         key=key,
         action="hidden",
-        detail=tr("custom.hidden") if changed else tr("custom.already_hidden"),
+        detail=tr(done) if changed else tr("custom.already_hidden"),
     )
 
 
-@router.post("/custom/{key}/unhide", tags=[TAG_CUSTOM_TASKS])
-async def unhide_custom_task(key: str) -> CustomTaskActionResponse:
-    """Bring a hidden custom task's tab back."""
+@router.post(
+    "/custom/{key}/unhide",
+    responses={404: {"description": NOT_FOUND_TEXT}},
+    tags=[TAG_CUSTOM_TASKS],
+)
+async def unhide_custom_task(key: str, request: Request) -> CustomTaskActionResponse:
+    """Bring a hidden custom task's tab back; 404 for a key a server person lacks."""
     from visionforge.tasks.manage import set_hidden
 
-    set_hidden(key, False)
+    root = own_root(request)
+    if root is not None:
+        await set_own_hidden(root, key, False)
+    else:
+        set_hidden(key, False)
     return CustomTaskActionResponse(
         key=key, action="unhidden", detail=tr("custom.unhidden")
     )
@@ -214,8 +250,14 @@ def _get_custom_task_or_404(key: str) -> Any:
     responses={404: {"description": NOT_FOUND_TEXT}},
     tags=[TAG_CUSTOM_TASKS],
 )
-async def custom_task_schema(key: str) -> dict[str, Any]:
+async def custom_task_schema(key: str, request: Request) -> dict[str, Any]:
     """JSON Schema of a custom task's Config — drives the generic form."""
+    root = own_root(request)
+    if root is not None:
+        stored = stored_task(root, key)
+        if stored is None:
+            raise HTTPException(404, tr("user_task.unknown", key=key))
+        return _localize_task_schema(stored.config_schema)
     info = _get_custom_task_or_404(key)
     schema: dict[str, Any] = info.spec_cls.Config.model_json_schema()
     return _localize_task_schema(schema)
@@ -232,9 +274,12 @@ _TASK_SCHEMA_HINTS = {
 
 def _localize_task_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """The schema with VisionForge's own field hints in the page's language (ADR-116)."""
-    defs = schema.get("$defs") or {}
+    defs = schema.get("$defs")
     for (model, field), key in _TASK_SCHEMA_HINTS.items():
-        prop = (defs.get(model) or {}).get("properties", {}).get(field)
+        # A person's stored schema (ADR-255) may be shaped like anything.
+        owner = defs.get(model) if isinstance(defs, dict) else None
+        props = owner.get("properties") if isinstance(owner, dict) else None
+        prop = props.get(field) if isinstance(props, dict) else None
         if isinstance(prop, dict) and "description" in prop:
             prop["description"] = tr(key)
     return schema
@@ -261,7 +306,7 @@ def build_custom_task_run_router(
         tags=[TAG_CUSTOM_TASKS],
     )
     async def run_custom_task(
-        key: str, config: dict[str, Any], profile: ProfileDep
+        key: str, config: dict[str, Any], profile: ProfileDep, request: Request
     ) -> RunResponse:
         """Start a custom-task training run in the background (ADR-058).
 
@@ -272,6 +317,11 @@ def build_custom_task_run_router(
             HTTPException: 404 unknown key.
             RequestValidationError: 422 if the config is invalid for the task.
         """
+        root = own_root(request)
+        if root is not None:
+            # On a server the task is the signed-in person's, and its code
+            # runs only in the job's child (ADR-255).
+            return submit_user_task(root, key, config, profile, trackers_for(profile))
         info = _get_custom_task_or_404(key)
         cfg = _validated_task_config(info, profile.scope_dict(config))
         trackers = trackers_for(profile)

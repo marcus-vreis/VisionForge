@@ -11,6 +11,10 @@ walks every field and refuses:
 - a name inside the dataset that climbs out of it (``train_dir: ../x``);
 - a model name that is a path: ``YOLO("../x.pt")`` would unpickle that file;
 - a custom model, which is code a user brings;
+- for detection, a file Ultralytics runs rather than reads, unless the person
+  could not have written it (ADR-256): a checkpoint (unpickled) outside the
+  runs the server wrote, and a dataset YAML (its ``download`` entry is executed)
+  inside the person's own folder;
 - for classification, the two ``block`` values that are not training
   (``batch_prediction``, ``export_onnx``): they are read with the evaluation.
 
@@ -21,11 +25,16 @@ name it offers is checked like the field itself. Paths, names inside the
 dataset, ``block`` and the search spaces themselves cannot be rewritten.
 
 With no scope bound (the local tool) neither does anything.
+
+Every config a server runs passes :func:`confine_config`, so it also notes the
+folders the config reads, for :func:`take_reads`: the job that request queues
+learns which of the person's own datasets it uses (ADR-249).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+from contextvars import ContextVar
 from enum import Enum
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from types import UnionType
@@ -36,6 +45,7 @@ from pydantic import BaseModel
 
 from visionforge.gui.api.dataset_scope import DatasetScope, current_scope
 from visionforge.gui.api.profiles import Profile
+from visionforge.utils.detection_config import DetectionConfig
 from visionforge.utils.messages import tr
 
 # Text fields that name something inside the dataset folder.
@@ -71,6 +81,8 @@ FREE_TEXT = frozenset(
         "data.target_columns",
         "batch_prediction.class_names",
         "batch_prediction.image_extensions",
+        # An onnxruntime provider name, refused unless the build lists it.
+        "export_onnx.benchmark_provider",
         "transfer_learning.unfreeze_from_layer",
     }
 )
@@ -87,6 +99,11 @@ DATASET_FILES = frozenset({"cross_validation.group_manifest"})
 
 # Fields no axis may rewrite, whatever they hold: the strategy itself.
 _LOCKED = FORBIDDEN | REWRITING | {"block"}
+
+# Folders under a profile's ``models`` that hold files the person chose: the
+# filtered copies of their datasets (ADR-084), and the runs of a task file of
+# their own, which that file writes.
+_NOT_THE_SERVERS_RUNS = ("_", "own_code")
 
 # The values of classification's ``block`` a server runs. All go through one
 # route, ``/api/experiment/run``, so the gate cannot tell them apart. The two
@@ -108,12 +125,76 @@ _VALUES = (int, float, bool, str, type(None))
 _CONTAINERS = (list, tuple, Union, UnionType)
 
 
+# The folders the configs confined while serving this request read (ADR-249).
+_READS: ContextVar[tuple[Path, ...]] = ContextVar(
+    "visionforge_config_reads", default=()
+)
+
+
+def take_reads() -> tuple[Path, ...]:
+    """The resolved paths the configs confined in this request read; then none.
+
+    The request that queues a job takes them, so the queue knows which of the
+    person's own datasets the job uses. Empty on a local install.
+    """
+    reads = _READS.get()
+    _READS.set(())
+    return reads
+
+
 def closed_blocks() -> list[str]:
     """The values of classification's ``block`` a server refuses, for the screen."""
     from visionforge.utils.config import ExperimentConfig
 
     every = get_args(ExperimentConfig.model_fields["block"].annotation)
     return sorted(set(every) - OPEN_BLOCKS)
+
+
+def _executed_file(config: BaseModel, own: Path, runs: Path) -> str | None:
+    """Why a detection config names a file the person could have written to be run.
+
+    Ultralytics unpickles ``model.weights_path`` and executes the ``download``
+    entry of ``data.data_yaml``. A person fills their own folder with any file
+    (a dataset upload keeps every file of the archive), so in there only a
+    checkpoint under the runs the server wrote is taken, and no YAML at all.
+    A shared folder is the operator's, and is taken as it is.
+    """
+    if not isinstance(config, DetectionConfig):
+        return None
+    weights = config.model.weights_path
+    if (
+        weights is not None
+        and config.model.backend == "ultralytics"
+        and _within(weights, own)
+        and not a_run_of_the_server(weights, runs)
+    ):
+        return tr("server.detection_weights")
+    spec = config.data.data_yaml
+    if spec is not None and _within(spec, own):
+        return tr("server.detection_yaml")
+    return None
+
+
+def _within(path: Path, folder: Path) -> bool:
+    try:
+        return path.expanduser().resolve().is_relative_to(folder)
+    except (OSError, RuntimeError):
+        # The walk that follows refuses a path that cannot be resolved.
+        return False
+
+
+def is_server_run_name(name: str) -> bool:
+    """True when ``name``, a folder directly in ``models``, can be a server run."""
+    return not name.startswith(_NOT_THE_SERVERS_RUNS)
+
+
+def a_run_of_the_server(path: Path, runs: Path) -> bool:
+    """True when ``path`` is a file inside ``<runs>/<run>/``, a run the server wrote."""
+    resolved = path.expanduser().resolve()
+    if not resolved.is_relative_to(runs):
+        return False
+    parts = resolved.relative_to(runs).parts
+    return len(parts) > 1 and is_server_run_name(parts[0])
 
 
 def profile_root(profile: Profile) -> Path:
@@ -135,12 +216,20 @@ def confine_config(config: BaseModel, profile: Profile) -> None:
     if isinstance(block, str) and block not in OPEN_BLOCKS:
         raise HTTPException(422, tr("server.config_block", block=block))
     own = profile_root(profile)
+    executed = _executed_file(config, own, profile.models_dir.resolve())
+    if executed is not None:
+        raise HTTPException(422, executed)
+    reads: list[Path] = []
     for field, value in _leaves(config, ""):
         problem = _problem(field, value, scope, own)
         if problem is not None:
             raise HTTPException(422, problem)
         if field in REWRITING and isinstance(value, Mapping):
             confine_axes(type(config), value)
+        read = _read_path(field, value)
+        if read is not None:
+            reads.append(read)
+    _READS.set((*_READS.get(), *reads))
 
 
 def confine_axes(config_type: type[BaseModel], axes: Mapping[str, object]) -> None:
@@ -229,6 +318,27 @@ def _leaves(model: BaseModel, prefix: str) -> Iterator[tuple[str, object]]:
             yield f"{prefix}{name}", value
 
 
+def _written(field: str) -> bool:
+    """True for a path the run writes: ``output.*`` and ``*.output*``."""
+    return field.startswith("output.") or field.rsplit(".", 1)[-1].startswith("output")
+
+
+def _read_path(field: str, value: object) -> Path | None:
+    """The resolved folder or file a path field makes the run read, if any.
+
+    A relative file the loader resolves inside the dataset folder adds nothing:
+    the dataset folder is already read.
+    """
+    if not isinstance(value, Path) or _written(field):
+        return None
+    if field in DATASET_FILES and not value.is_absolute():
+        return None
+    try:
+        return value.expanduser().resolve()
+    except (OSError, RuntimeError):
+        return None
+
+
 def _problem(field: str, value: object, scope: DatasetScope, own: Path) -> str | None:
     leaf = field.rsplit(".", 1)[-1]
     if isinstance(value, Path):
@@ -255,10 +365,7 @@ def _path_problem(
     except (OSError, RuntimeError):
         return tr("server.config_path", field=field)
     mine = resolved == own or resolved.is_relative_to(own)
-    written = field.startswith("output.") or field.rsplit(".", 1)[-1].startswith(
-        "output"
-    )
-    if mine or (not written and scope.holds(resolved)):
+    if mine or (not _written(field) and scope.holds(resolved)):
         return None
     return tr("server.config_path", field=field)
 
@@ -286,8 +393,11 @@ __all__ = [
     "MODEL_NAMES",
     "OPEN_BLOCKS",
     "REWRITING",
+    "a_run_of_the_server",
     "closed_blocks",
     "confine_axes",
     "confine_config",
+    "is_server_run_name",
     "profile_root",
+    "take_reads",
 ]

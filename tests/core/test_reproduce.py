@@ -188,8 +188,9 @@ def test_a_bundle_without_any_config_is_refused(tmp_path: Path) -> None:
     run_dir = tmp_path / "run"
     run_dir.mkdir()
     (run_dir / "run.json").write_text('{"artifacts": {}}', encoding="utf-8")
+    bundle = _bundle(tmp_path, run_dir)
     with pytest.raises(ReproduceError, match="no task config"):
-        read_bundle_record(_bundle(tmp_path, run_dir))
+        read_bundle_record(bundle)
 
 
 def test_an_unparsable_config_member_is_refused(tmp_path: Path) -> None:
@@ -197,8 +198,9 @@ def test_an_unparsable_config_member_is_refused(tmp_path: Path) -> None:
     run_dir.mkdir()
     (run_dir / "run.json").write_text('{"artifacts": {}}', encoding="utf-8")
     (run_dir / "config.json").write_text("{not json", encoding="utf-8")
+    bundle = _bundle(tmp_path, run_dir)
     with pytest.raises(ReproduceError, match=r"config\.json"):
-        read_bundle_record(_bundle(tmp_path, run_dir))
+        read_bundle_record(bundle)
 
 
 def test_a_tampered_bundle_fails_verification(tmp_path: Path) -> None:
@@ -233,7 +235,7 @@ def test_a_replicates_group_is_recognised() -> None:
     assert bundle_kind({"group": {"kind": "replicates"}}) == "replicates"
 
 
-@pytest.mark.parametrize("kind", ["kfold", "sweep", "replicated_comparison"])
+@pytest.mark.parametrize("kind", ["ensemble"])
 def test_other_group_kinds_are_not_supported_yet(kind: str) -> None:
     with pytest.raises(ReproduceError, match=f"'{kind}'.*not supported yet"):
         bundle_kind({"block": kind, "group": {"kind": kind}})
@@ -249,9 +251,77 @@ def test_task_of_names_the_runner_task() -> None:
     assert task_of({}, {"block": "classification"}) == "multiclass"
 
 
-def test_custom_tasks_are_not_supported_yet() -> None:
-    with pytest.raises(ReproduceError, match="custom:mine"):
-        task_of({"task": "custom:mine"}, {"task": "custom:mine"})
+def test_a_custom_task_is_dispatched_by_its_recorded_key() -> None:
+    # A custom task's config names no task; run.json stamps ``custom:<key>``.
+    assert task_of({"task": "custom:mine"}, {"name": "mine"}) == "custom:mine"
+
+
+def test_a_custom_task_without_a_key_is_refused() -> None:
+    with pytest.raises(ReproduceError, match="without a key"):
+        task_of({"task": "custom:"}, {"name": "mine"})
+
+
+def _custom_record(tmp_path: Path) -> dict[str, Any]:
+    (tmp_path / "data").mkdir(exist_ok=True)
+    return {
+        "experiment": "mine",
+        "task": "custom:mine",
+        "config": {
+            "name": "mine",
+            "data": {"base_dir": str(tmp_path / "data")},
+            "training": {"epochs": 1, "seed": 5},
+            "output": {"models_dir": str(tmp_path / "old")},
+        },
+        "metrics": {"mae": 0.4, "test_mae": 0.5, "total_epochs": 1},
+        "artifacts": {},
+    }
+
+
+def test_plan_of_a_custom_task_single_run(tmp_path: Path) -> None:
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    (run_dir / "run.json").write_text(
+        json.dumps(_custom_record(tmp_path)), encoding="utf-8"
+    )
+    plan = plan_reproduction(_bundle(tmp_path, run_dir), output=tmp_path / "out")
+    assert (plan.kind, plan.task, plan.seed) == ("single", "custom:mine", 5)
+    assert plan.config["name"] == "mine_repro"
+    assert plan.config["data"]["base_dir"] == str(tmp_path / "data")
+    assert plan.config["output"]["models_dir"] == str(tmp_path / "out" / "models")
+    # A custom task writes its scores under the names it declared, test_ or not.
+    assert recorded_value(plan, "mae", "test") == pytest.approx(0.4)
+    assert recorded_value(plan, "test_mae", "test") == pytest.approx(0.5)
+
+
+def test_plan_of_a_custom_task_replicate_group(tmp_path: Path) -> None:
+    # The group inherits ``task: custom:<key>`` from the child it reads.
+    models = tmp_path / "models"
+    trials = []
+    for seed, mae in ((0, 0.4), (1, 0.6)):
+        child = models / f"mine_s{seed}" / "20260101_000000"
+        child.mkdir(parents=True)
+        (child / "run.json").write_text(
+            json.dumps({"task": "custom:mine", "metrics": {"mae": mae}}),
+            encoding="utf-8",
+        )
+        trials.append(
+            ReplicateTrial(
+                seed=seed, status="success", metrics={"mae": mae}, run_dir=str(child)
+            )
+        )
+    group = write_run_group(
+        kind="replicates",
+        group_id="g-mine",
+        name="mine",
+        config=_custom_record(tmp_path)["config"],
+        report=replicates_report(trials, [0, 1], "mae"),
+        report_json=None,
+        models_dir=models,
+    )
+    plan = plan_reproduction(_bundle(tmp_path, group), seed=1)
+    assert (plan.kind, plan.task, plan.seed) == ("replicates", "custom:mine", 1)
+    assert plan.config["name"] == "mine_s1_repro"
+    assert recorded_value(plan, "mae", "test") == pytest.approx(0.6)
 
 
 def test_a_custom_task_group_stopped_before_any_run_json_is_refused(
@@ -328,7 +398,8 @@ def test_the_default_is_the_first_seed_that_finished(tmp_path: Path) -> None:
     assert record["group"]["children"][0]["seed"] == 9
     seed, child = pick_seed("replicates", record, record["config"], None)
     assert seed == 3
-    assert child is not None and child["status"] == "success"
+    assert child is not None
+    assert child["status"] == "success"
 
 
 def test_a_group_with_no_children_falls_back_to_its_first_seed() -> None:
@@ -529,6 +600,26 @@ def test_prediction_interval_is_clipped_to_the_metric_domain() -> None:
     assert high == 1.0
 
 
+def test_prediction_interval_of_a_percent_scale_metric_is_not_inverted() -> None:
+    # Accuracy recorded on a 0-100 scale: the name says [0, 1], the values do not.
+    aggregate = {**_aggregate(3, 85.0, 1.0), "min": 84.0, "max": 86.0}
+    record = {"group": {"aggregates": {"accuracy": aggregate}}}
+    (low, high) = prediction_intervals(record)["accuracy"]
+    assert low <= high
+    assert low <= 84.0
+    assert high >= 86.0
+    assert low < 85.0 < high
+
+
+def test_prediction_interval_is_clipped_when_every_observed_value_is_in_domain() -> (
+    None
+):
+    aggregate = {**_aggregate(5, 0.97, 0.05), "min": 0.9, "max": 0.99}
+    (low, high) = prediction_intervals({"group": {"aggregates": {R2: aggregate}}})[R2]
+    assert high == 1.0
+    assert low == pytest.approx(0.97 - 0.152072, abs=1e-4)
+
+
 @pytest.mark.parametrize(
     "aggregate",
     [
@@ -687,6 +778,35 @@ def test_a_single_run_reproduction_has_no_interval(tmp_path: Path) -> None:
     assert report["metrics"][0]["delta"] == pytest.approx(-0.05)
     assert report["environment_diff"]["torch"]["same"] is False
     assert report["environment_diff"]["device"]["same"] is True
+
+
+def _warnings_of(plan: ReproductionPlan) -> list[str]:
+    from loguru import logger
+
+    messages: list[str] = []
+    sink = logger.add(messages.append, level="WARNING", format="{message}")
+    try:
+        run_reproduction(plan, lambda task: FakeRunner({R2: 0.8}))
+    finally:
+        logger.remove(sink)
+    return messages
+
+
+def test_a_custom_model_from_user_models_is_named_on_the_log(tmp_path: Path) -> None:
+    run_dir = _single_run(tmp_path)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    record["config"]["model"]["custom_model"] = "my_net"
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    plan = plan_reproduction(_bundle(tmp_path, run_dir))
+    (message,) = [m for m in _warnings_of(plan) if "my_net" in m]
+    assert "user_models/" in message
+    assert "does not carry that code" in message
+    assert "hash is compared" in message
+
+
+def test_no_custom_model_no_warning_about_it(tmp_path: Path) -> None:
+    plan = plan_reproduction(_bundle(tmp_path, _single_run(tmp_path)))
+    assert not [m for m in _warnings_of(plan) if "user_models/" in m]
 
 
 def test_a_replicate_seed_outside_the_interval_is_reported(tmp_path: Path) -> None:
@@ -855,12 +975,20 @@ def test_a_config_section_that_is_not_a_mapping_is_refused(
 ) -> None:
     config = {**_config(tmp_path), section: ["not", "a", "mapping"]}
     with pytest.raises(ReproduceError, match=section):
-        pick_seed("single", {}, config, None)
         reproduction_config(config, name="x", seed=1, data={}, output=None)
+
+
+def test_a_training_section_that_is_not_a_mapping_has_no_seed_to_pick(
+    tmp_path: Path,
+) -> None:
+    config = {**_config(tmp_path), "training": ["not", "a", "mapping"]}
+    with pytest.raises(ReproduceError, match="training"):
+        pick_seed("single", {}, config, None)
 
 
 def test_an_output_that_is_a_file_is_refused(tmp_path: Path) -> None:
     out = tmp_path / "out.txt"
     out.write_text("x", encoding="utf-8")
+    bundle = _bundle(tmp_path, _single_run(tmp_path))
     with pytest.raises(ReproduceError, match="out.txt"):
-        plan_reproduction(_bundle(tmp_path, _single_run(tmp_path)), output=out)
+        plan_reproduction(bundle, output=out)

@@ -42,12 +42,13 @@ but the fix is to not create the situation: `bump-my-version` is the one action.
 
 ## Where the version actually lives
 
-Exactly two files hold a literal, and `bump-my-version` rewrites both:
+Exactly three files hold a literal, and `bump-my-version` rewrites all of them:
 
 | File | Why it cannot be derived |
 |---|---|
 | `pyproject.toml` | it *is* the package metadata |
 | `CITATION.cff` | a data file — it cannot import anything |
+| `uv.lock` | it records the package's own version, and CI's `uv sync --locked` fails when that disagrees with `pyproject.toml` (ADR-261) |
 
 Everything else reads it at runtime. `visionforge.__version__` comes from
 `importlib.metadata`, and the CLI (`visionforge --version`), the FastAPI app,
@@ -65,7 +66,7 @@ training and the evidence CLI. This complements editable-install tests; it does
 not publish packages or replace checking the final published artifact.
 
 ```bash
-pytest && ruff check src/ tests/ && mypy src/
+pytest && ruff check src/ tests/ && mypy src/ tests/
 cd frontend && npx vitest run && npm run typecheck && npm run build && cd ..
 visionforge selftest
 ```

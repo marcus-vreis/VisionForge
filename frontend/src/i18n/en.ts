@@ -692,6 +692,11 @@ export const en: Dict = {
     token: "GitHub token",
     tokenHint: "Create it under Settings → Developer settings → Fine-grained tokens, for the experiments repository only, with the Contents: read and write permission. It is saved on the server for this profile and never shown again.",
     configured: "Token configured for this profile.",
+    oauthConnect: "Connect with GitHub",
+    oauthHint: "Opens GitHub so you authorize this server; when you come back the token is saved in this profile, like one pasted below. GitHub asks for write access to all your repositories (the repo scope); to limit it to one repository, paste a fine-grained token.",
+    oauthConnected: "GitHub connected: publishing a run uses this account.",
+    oauthDenied: "GitHub not connected: the authorization was refused on GitHub.",
+    oauthFailed: "GitHub not connected: GitHub returned no token. Try again or paste a token.",
     saveToken: "Save token",
     removeToken: "Remove token",
     shared: "Shared server: profiles are not access control. Other people who reach this server can use this profile's token.",
@@ -803,6 +808,9 @@ export const en: Dict = {
     foldersTitle: "On this server, the dataset has to be in one of these folders:",
     foldersTitleRun: "On this server, the images have to be in one of these folders:",
     folderOwn: "your folder",
+    tokensEncrypted: "This server keeps the token encrypted on disk.",
+    tokensPlain:
+      "This server keeps the token as plain text in its config folder; whoever runs the server can read it.",
     keyOnce: "Used for this download only; the server does not keep the key.",
     downloadFolder: "Folder name",
     downloadTarget: "It goes into your dataset folder:",
@@ -820,7 +828,46 @@ export const en: Dict = {
     tabGet: "Download",
     tabExplore: "Explore",
     tabMine: "My datasets",
+    tabTasks: "My tasks",
     tabsLabel: "Dataset tools",
+  },
+  ownTaskFiles: {
+    title: "My tasks on this server",
+    intro:
+      "Send a task file (.py) with your own task. The file is imported only in an isolated process on the server.",
+    loading: "loading…",
+    loadFailed: "Failed to list your task files.",
+    filesHeading: "Task files",
+    tasksOf: (file: string) => `Tasks registered by ${file}`,
+    empty: "You have not sent any task file yet.",
+    send: "Send .py",
+    sendLabel: "Task file (.py)",
+    sending: "Inspecting…",
+    sendingNote: "The server imports the file in an isolated process. It takes a few seconds.",
+    sent: (name: string) => `The file ${name}.py was accepted.`,
+    invalidExtension: (file: string) => `${file}: a task file must end in .py.`,
+    invalidName: (name: string) =>
+      `The name "${name}" will not do. Use lowercase letters, digits and _, starting with a letter, up to 40 characters.`,
+    invalidEmpty: (file: string) => `${file} is empty.`,
+    invalidSize: (file: string, limit: string) => `${file} is over ${limit}.`,
+    rejected: "The server did not accept the file:",
+    quotaFull: "No room left in your folder:",
+    busy: "The server is busy, try again shortly:",
+    failed: "Failed to send the file:",
+    delete: "Delete",
+    deleteLabel: (name: string) => `Delete the task file ${name}`,
+    confirm: (name: string) => `Delete ${name}.py and its tasks? This cannot be undone.`,
+    confirmYes: "Yes, delete",
+    confirmNo: "Cancel",
+    deleting: "deleting…",
+    deleted: (name: string) => `The file ${name}.py was deleted.`,
+    deleteFailed: "Failed to delete the file:",
+    hiddenTag: "tab hidden",
+    restore: "Restore tab",
+    restoreLabel: (label: string) => `Restore the tab of task ${label}`,
+    restoring: "restoring…",
+    restored: (label: string) => `The tab of ${label} is back.`,
+    restoreFailed: "Failed to restore the tab:",
   },
   ownDatasets: {
     title: "My datasets on this server",
@@ -837,6 +884,28 @@ export const en: Dict = {
     deleting: "deleting…",
     deleted: (name: string) => `The dataset ${name} was deleted.`,
     failed: "The dataset could not be deleted.",
+    uploadIntro:
+      "Send a dataset from your computer as a .zip: it becomes a folder among your datasets. If the connection drops, resume: only what is missing is sent again.",
+    uploadName: "New folder name",
+    uploadNameHint: "Empty: the file's name, without .zip.",
+    upload: "Send .zip",
+    uploadProgress: (percent: number, sent: string, total: string) =>
+      `sending… ${percent}% (${sent} of ${total})`,
+    uploadFinishing: "checking and unpacking on the server…",
+    uploadResume: "Resume upload",
+    uploadCancel: "Cancel upload",
+    uploaded: (name: string) => `The dataset ${name} arrived and is in your folder.`,
+    uploadFailed: "The upload stopped. Resume it to send only what is missing.",
+    deleteAfterRun: "Delete after the next training",
+    deleteAfterRunHint:
+      "Once the next training that uses this dataset ends, finished, failed or stopped, the server deletes it to free your space. A training still waiting for it keeps it until it ends too.",
+    deleteAfterRunBadge: "deleted after the next training",
+  },
+  datasetCleanup: {
+    deleted: (name: string, size: string) =>
+      `The dataset ${name} (${size}) was deleted after this training, as asked when it was sent.`,
+    failed: (name: string, reason: string) =>
+      `The dataset ${name} could not be deleted after this training: ${reason}. See your datasets to delete it.`,
   },
   datasetLab: {
     kicker: "// dataset lab",
@@ -1605,6 +1674,17 @@ export const en: Dict = {
       browse: "Browse",
       cancelled: "Canceled.",
       pickFailed: "Failed to open the file picker.",
+      own: {
+        label: "My checkpoints",
+        choose: "Choose a checkpoint…",
+        loading: "Loading…",
+        failed: "Failed to list the checkpoints.",
+        empty:
+          "No checkpoints here yet. They come from your own runs or from a dataset you sent.",
+        run: "run",
+        dataset: "dataset",
+        truncated: "Only the newest are shown; type the path to use another.",
+      },
     },
     grid: {
       addValue: "+ add to grid",
@@ -1971,6 +2051,8 @@ export const en: Dict = {
       numClassesHint: "filled in from the dataset below; editable",
       yamlNote:
         "The data.yaml defines the splits and class names. Check that `nc` matches the number of classes above.",
+      kfoldNeedsFolder:
+        "K-Fold is unavailable with a data.yaml: the folds are drawn from the training images of a YOLO folder, and a data.yaml may point its splits elsewhere. In the Data step, choose YOLO folder.",
       preprocessingNote:
         "Filters are applied once and saved to a temporary copy of the dataset, used only during training and deleted afterwards. Labels are carried over unchanged.",
     },
@@ -2344,6 +2426,7 @@ export const en: Dict = {
         small: "small",
         medium: "medium",
         large: "large",
+        undefined: "undefined",
       },
       ciMethods: {
         t: "Student t",
@@ -2352,6 +2435,14 @@ export const en: Dict = {
       ciTitle: (method: string, coverage: string, estimate: string) =>
         `${method} interval of the a−b difference, around ${estimate}; actual coverage ${coverage}. An "open" end is one the data cannot bound (below 6 pairs the Hodges-Lehmann interval cannot reach 95%).`,
       ciOpen: "open",
+      pairsTested: (tested: number, pairs: number, tied: number) =>
+        `${tested} of ${pairs} pairs tested (${tied} tied)`,
+      nonFiniteSeeds: (variant: string, seeds: string) =>
+        `${variant}: ${seeds.includes(",") ? "seeds" : "seed"} ${seeds}`,
+      nonFiniteCount: (variant: string, n: number) =>
+        `${variant}: ${n} ${n === 1 ? "seed" : "seeds"}`,
+      nonFiniteWarning: (entries: string) =>
+        `Left out for a non-finite metric (NaN or infinite), from the means, the ranking and the tests: ${entries}.`,
       underpowered: "few seeds",
       underpoweredTitle: (pairs: number, floor: string) =>
         `With ${pairs} pairs the smallest possible p is ${floor}, above alpha: no result, however consistent, could be significant.`,
@@ -2904,7 +2995,11 @@ export const en: Dict = {
     shuffle: "Shuffle",
     shuffleHint: "before splitting",
     foldSeed: "Fold seed",
+    epochRule: "Epoch per fold",
+    epochRuleHelp:
+      "Which epoch scores each fold. best keeps the epoch with the lowest validation loss on the fold itself, which then scores it: an optimistic estimate. last scores the final epoch, with no choice made on the fold.",
     summary: (folds: number) => `${folds} folds · run it with the button below`,
+    unavailable: "K-Fold unavailable",
   },
   compareModelsCard: {
     title: "Architecture comparison · report",
@@ -2997,6 +3092,7 @@ export const en: Dict = {
     close: "close",
     options: "⚙ options",
     hideTitle: "Hides the tab; the file stays in user_tasks/",
+    hideTitleServer: "Hides the tab; the file stays in My tasks, where the tab can be restored",
     hide: "👁 Hide tab",
     hideNote: "reversible — the file stays",
     hideFailed: "Failed to hide the task.",
@@ -3171,6 +3267,8 @@ export const en: Dict = {
         ? "stopped · memory bank saved, not scored (score it later with “Test on another dataset”)"
         : "stopped during extraction · nothing was kept",
     stopTooLate: "> the stop cut nothing: the run finished normally",
+    historyNotWritten: (reason: string) =>
+      `> training complete, but the History entry was not written: ${reason}`,
   },
   chart: {
     epoch: (n: number) => `Epoch ${n}`,

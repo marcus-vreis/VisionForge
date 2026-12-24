@@ -1,7 +1,7 @@
 """Per-run evaluation endpoints, split out of ``routes.py`` (#204, ADR-132).
 
-Testing a saved checkpoint on another dataset, Grad-CAM overlays, batch
-prediction over a folder and ONNX export: each one reloads a finished run's
+Testing a saved checkpoint on another dataset or under corruptions, Grad-CAM
+overlays, batch prediction over a folder and ONNX export: each one reloads a finished run's
 checkpoint and works in a thread. ``routes.py`` owns the run lookup and the
 profile resolution and passes them in, read per request, so tests that repoint
 ``routes._MODELS_DIR`` or ``routes._find_run_dir`` still reach these routes.
@@ -13,6 +13,7 @@ importing this module stays light (#260).
 """
 
 import asyncio
+import csv
 import json
 from collections.abc import Callable
 from datetime import datetime
@@ -22,6 +23,8 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException
 from loguru import logger
 
+from visionforge.core.run_record_version import load_run_record
+from visionforge.core.strict_json import dumps_strict
 from visionforge.gui.api.config_scope import profile_root
 from visionforge.gui.api.dataset_scope import current_scope
 from visionforge.gui.api.datasets_routes import _remember_dataset_root
@@ -36,10 +39,16 @@ from visionforge.gui.api.http_responses import (
 )
 from visionforge.gui.api.label_suspects_run import (
     LabelSuspectsRequest,
+    confine_stored_config,
     execute_label_suspects,
     saved_report,
 )
 from visionforge.gui.api.profiles import PROFILE_HEADER, Profile
+from visionforge.gui.api.robustness_run import (
+    RobustnessRequest,
+    RobustnessResponse,
+    execute_robustness,
+)
 from visionforge.gui.api.run_history import (
     CUSTOM_TASK_PREFIX,
     RUN_FILENAME,
@@ -57,6 +66,7 @@ from visionforge.gui.api.schemas import (
     RunTestRequest,
     RunTestResponse,
 )
+from visionforge.gui.api.user_task_runs import is_own_code_run
 from visionforge.utils.config import ExperimentConfig
 from visionforge.utils.messages import tr
 
@@ -102,6 +112,33 @@ def build_evaluation_router(
         # Run the actual evaluation in a worker thread (PyTorch + disk I/O).
         return await _run_off_loop(
             _execute_run_test, run_dir, req, run_id, "Test on run {} failed"
+        )
+
+    @router.post(
+        "/runs/{run_id}/robustness",
+        responses={
+            400: {"description": BAD_REQUEST_TEXT},
+            404: {"description": NOT_FOUND_TEXT},
+            409: {"description": _FOREIGN_CHECKPOINT_TEXT},
+            500: {"description": SERVER_ERROR_TEXT},
+        },
+    )
+    async def robustness_run(
+        run_id: str, req: RobustnessRequest, profile: ProfileDep
+    ) -> RobustnessResponse:
+        """Score this run's test split clean and under fixed corruptions (ADR-286).
+
+        Classification only. Each pass is appended to run.json ``tests``, like a
+        test on another dataset.
+        """
+        run_dir = _checkpoint_run_dir(find_run_dir, run_id, profile, "robustness")
+        confine_stored_config(run_dir, profile)
+        return await _run_off_loop(
+            execute_robustness,
+            run_dir,
+            req,
+            run_id,
+            "Robustness suite on run {} failed",
         )
 
     @router.post(
@@ -171,6 +208,7 @@ def build_evaluation_router(
         in ``<run_dir>/label_suspects/``.
         """
         run_dir = _checkpoint_run_dir(find_run_dir, run_id, profile, "label_suspects")
+        confine_stored_config(run_dir, profile)
         return await _run_off_loop(
             execute_label_suspects,
             run_dir,
@@ -181,14 +219,20 @@ def build_evaluation_router(
 
     @router.get(
         "/runs/{run_id}/label_suspects",
-        responses={404: {"description": NOT_FOUND_TEXT}},
+        responses={
+            400: {"description": BAD_REQUEST_TEXT},
+            404: {"description": NOT_FOUND_TEXT},
+        },
     )
     async def label_suspects_saved(run_id: str, profile: ProfileDep) -> dict[str, Any]:
         """The last suspicious-label report of this run; ``report`` None if none."""
         run_dir = find_run_dir(run_id, profile)
         if run_dir is None:
             raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
-        return {"report": await asyncio.to_thread(saved_report, run_dir)}
+        try:
+            return {"report": await asyncio.to_thread(saved_report, run_dir)}
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     @router.post(
         "/runs/{run_id}/export_onnx",
@@ -230,10 +274,38 @@ def _checkpoint_run_dir(
     run_dir = find_run_dir(run_id, profile)
     if run_dir is None:
         raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
+    _reject_own_code_run(run_dir, profile)
     _reject_group_action(run_dir)
     _reject_custom_task_action(run_dir, action)
     _reject_foreign_checkpoint(run_dir, profile)
     return run_dir
+
+
+def _reject_unresumable(run_dir: Path, profile: Profile) -> None:
+    """Refuse to continue a run a person's code wrote, or a replicate group.
+
+    Continuing loads the run's checkpoint in a job whose sandbox writes the
+    whole profile; a forged run folder would carry a person's code there.
+
+    Raises:
+        HTTPException: 400.
+    """
+    _reject_own_code_run(run_dir, profile)
+    _reject_group_action(run_dir)
+
+
+def _reject_own_code_run(run_dir: Path, profile: Profile) -> None:
+    """Refuse a run folder that a person's own code wrote (ADR-255).
+
+    Every file in it, ``run.json`` and the checkpoint included, is whatever
+    that code chose to write, and these actions load the checkpoint in the
+    server's process. The folder decides, not what ``run.json`` says of itself.
+
+    Raises:
+        HTTPException: 400.
+    """
+    if is_own_code_run(run_dir, profile):
+        raise HTTPException(400, tr("user_task.no_run_action"))
 
 
 def _reject_foreign_checkpoint(run_dir: Path, profile: Profile) -> None:
@@ -346,20 +418,21 @@ def _execute_batch_predict(
     """Dispatch folder batch-prediction to the run's task path.
 
     Classification runs go through ``BatchPredictionBlock`` (softmax/sigmoid CSV);
-    regression and anomaly runs reuse the shared ``core.batch_predict`` helper
-    (continuous targets / anomaly score + decision → CSV, ADR-041 slice 3).
-    Detection/segmentation are not yet supported and are rejected. The request
-    supplies ``input_dir``, ``output_csv`` (default: timestamped under
+    regression, anomaly and segmentation runs reuse the shared
+    ``core.batch_predict`` helper (continuous targets / anomaly score + decision
+    / index masks beside the CSV + per-class pixel fractions, ADR-041 slice 3).
+    Detection is not yet supported and is rejected. The request supplies
+    ``input_dir``, ``output_csv`` (default: timestamped under
     ``run_dir/predictions/``) and the recursive flag.
     """
     from visionforge.blocks.batch_prediction import BatchPredictionBlock
     from visionforge.gui.api.torch_batch_predict import (
         batch_predict_anomaly_run,
         batch_predict_regression_run,
+        batch_predict_segmentation_run,
     )
 
-    run_json_path = run_dir / RUN_FILENAME
-    data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
+    data = load_run_record(run_dir / RUN_FILENAME)
     task = str(data.get("config", {}).get("task", ""))
 
     input_dir = Path(req.input_dir)
@@ -375,12 +448,13 @@ def _execute_batch_predict(
         ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         output_csv = run_dir / "predictions" / f"predictions_{ts}.csv"
 
-    if task in ("regression", "anomaly"):
-        runner = (
-            batch_predict_regression_run
-            if task == "regression"
-            else batch_predict_anomaly_run
-        )
+    runners = {
+        "regression": batch_predict_regression_run,
+        "anomaly": batch_predict_anomaly_run,
+        "segmentation": batch_predict_segmentation_run,
+    }
+    runner = runners.get(task)
+    if runner is not None:
         summary = runner(
             run_name=run_dir.name,
             data=data,
@@ -395,7 +469,7 @@ def _execute_batch_predict(
             failed_files=summary.failed_files,
         )
 
-    if task in ("detection", "segmentation"):
+    if task == "detection":
         raise ValueError(tr("testrun.batch_unsupported", task=task))
 
     base_config_dict: dict[str, Any] = data["config"]
@@ -442,14 +516,15 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
     """
     from visionforge.blocks.export_onnx import ExportONNXBlock
     from visionforge.gui.api.torch_onnx_export import (
+        export_anomaly_run,
         export_regression_run,
         export_segmentation_run,
     )
 
-    run_json_path = run_dir / RUN_FILENAME
-    data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
-    # Detection exports via Ultralytics; regression/segmentation via the shared
-    # core helper (their own factory builds the model); classification below.
+    data = load_run_record(run_dir / RUN_FILENAME)
+    # Detection exports via Ultralytics; regression/segmentation/anomaly via the
+    # shared core helper (their own factory builds the model); classification
+    # below.
     task = data.get("config", {}).get("task")
     if task == "detection":
         return export_detection_run(run_dir, req, data)
@@ -457,6 +532,8 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
         return export_regression_run(run_dir, req, data)
     if task == "segmentation":
         return export_segmentation_run(run_dir, req, data)
+    if task == "anomaly":
+        return export_anomaly_run(run_dir, req, data)
     base_config_dict: dict[str, Any] = data["config"]
 
     checkpoint_path = data.get("artifacts", {}).get("model")
@@ -478,6 +555,7 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
             "validate": req.run_validate,
             "benchmark": req.benchmark,
             "benchmark_runs": req.benchmark_runs,
+            "benchmark_provider": req.benchmark_provider,
         },
     }
     config = ExperimentConfig.model_validate(export_config_dict)
@@ -555,7 +633,7 @@ def _evaluate_standalone_run(
         "artifacts": {},
     }
     data.setdefault("tests", []).append(record)
-    (run_dir / RUN_FILENAME).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    (run_dir / RUN_FILENAME).write_text(dumps_strict(data, indent=2), encoding="utf-8")
 
     return RunTestResponse(
         test_id=test_id,
@@ -584,6 +662,8 @@ def _evaluate_regression_checkpoint(
     from visionforge.utils.regression_config import RegressionConfig
 
     reg_config = RegressionConfig.model_validate(config_dict)
+    data = reg_config.data
+    _confine_manifest_images(chosen, data.base_dir / data.images_dir, data.image_column)
     reg_model = RegressionModelFactory.create(reg_config.model)
     reg_model.load_state_dict(
         torch.load(checkpoint, map_location="cpu", weights_only=True)
@@ -595,6 +675,36 @@ def _evaluate_regression_checkpoint(
         raise ValueError(tr("testrun.no_rows", path=chosen))
     mse, rmse, mae, r2 = RegressionTrainer(reg_config).evaluate(reg_model, reg_loader)
     return {"mse": mse, "rmse": rmse, "mae": mae, "r2": r2}
+
+
+def _confine_manifest_images(
+    manifest: Path, images_root: Path, image_column: str
+) -> None:
+    """On a server, refuse a manifest row whose image is outside the scope.
+
+    The chosen CSV is in the scope, but each row names an image relative to
+    ``images_root``, and an absolute path or ``..`` would make the server read
+    someone else's file. The refusal names the line, never the path, and is
+    decided before anything is opened, so it does not tell whether that file
+    exists (ADR-214).
+
+    Raises:
+        ValueError: a row's image resolves outside the request's scope.
+    """
+    scope = current_scope()
+    if scope is None:
+        return
+    with manifest.open(encoding="utf-8", newline="") as stream:
+        for line, row in enumerate(csv.DictReader(stream), start=2):
+            image = (row.get(image_column) or "").strip()
+            if not image:
+                continue  # the loader reports an empty cell itself
+            try:
+                inside = scope.holds((images_root / image).resolve())
+            except (OSError, RuntimeError):
+                inside = False
+            if not inside:
+                raise ValueError(tr("testrun.manifest_image_outside", line=line))
 
 
 def _evaluate_segmentation_checkpoint(
@@ -667,6 +777,12 @@ def _evaluate_anomaly_checkpoint(
         / anom_config.data.train_dir
         / anom_config.data.normal_dir
     )
+    # ``base_dir`` is the chosen folder's parent, which may sit above the
+    # folder a server shares: the split must be in the scope on its own, and
+    # is refused before the disk says whether it exists (ADR-218).
+    scope = current_scope()
+    if scope is not None and not scope.holds(train_normal.resolve()):
+        raise ValueError(tr("testrun.anomaly_train_outside"))
     if not train_normal.is_dir():
         raise ValueError(
             tr(
@@ -715,7 +831,8 @@ def _execute_run_test(run_dir: Path, req: RunTestRequest) -> RunTestResponse:
     from visionforge.models.factory import ModelFactory
 
     run_json_path = run_dir / RUN_FILENAME
-    data: dict[str, Any] = json.loads(run_json_path.read_text(encoding="utf-8"))
+    # A record of a newer contract gets no test appended by this build (ADR-275).
+    data = load_run_record(run_json_path)
     task = _run_task(data)
 
     # Each family evaluates through its own trainer (ADR-080). Detection had a
@@ -823,7 +940,7 @@ def _execute_run_test(run_dir: Path, req: RunTestRequest) -> RunTestResponse:
         "artifacts": artifacts,
     }
     data.setdefault("tests", []).append(record)
-    run_json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    run_json_path.write_text(dumps_strict(data, indent=2), encoding="utf-8")
 
     return RunTestResponse(
         test_id=test_id,
@@ -887,9 +1004,7 @@ def _execute_run_gradcam(run_dir: Path, req: GradCamRequest) -> GradCamResponse:
     from visionforge.core.gradcam import GradCAM, overlay_cam, resolve_target_layer
     from visionforge.gui.api.torch_gradcam import build_gradcam
 
-    data: dict[str, Any] = json.loads(
-        (run_dir / RUN_FILENAME).read_text(encoding="utf-8")
-    )
+    data = load_run_record(run_dir / RUN_FILENAME)
     checkpoint_path = data.get("artifacts", {}).get("model")
     if not checkpoint_path or not Path(checkpoint_path).is_file():
         raise FileNotFoundError(

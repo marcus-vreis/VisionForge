@@ -27,6 +27,16 @@ describe("datasetLabel", () => {
   it("is empty for an empty path", () => {
     expect(datasetLabel("  ")).toBe("");
   });
+
+  it("does not name a profile's datasets folder after the profile", () => {
+    // The folder above `datasets` is the profile, already in every run's path;
+    // naming the run after it doubles it there (aceite 2026-12-05, achado 1).
+    const root = "C:\\vf\\outputs\\profiles\\aceite-lab-test-7a995fe9aa\\datasets";
+    expect(datasetLabel(root)).toBe("");
+    expect(datasetLabel("/srv/vf/outputs/profiles/ana-1f2e/datasets/")).toBe("");
+    expect(datasetLabel(`${root}\\pets`)).toBe("pets");
+    expect(datasetLabel(`${root}\\pets\\train`)).toBe("pets");
+  });
 });
 
 describe("suggestExperimentName", () => {
@@ -112,6 +122,13 @@ describe("suggestCustomTaskName", () => {
     expect(
       suggestCustomTaskName("example_counting", { data: { base_dir: "C:/data/contagem" }, training }, "simple"),
     ).toBe("contagem_e10_lr0.001");
+  });
+
+  it("names a task pointed at the profile's datasets folder after the task", () => {
+    const base_dir = "C:/vf/outputs/profiles/aceite-lab-test-7a995fe9aa/datasets";
+    expect(
+      suggestCustomTaskName("ownt", { data: { base_dir }, training }, "sweep"),
+    ).toBe("ownt_e10_lr0.001_sweep");
   });
 
   it("includes the model when the task's config has one", () => {

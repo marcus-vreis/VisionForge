@@ -13,6 +13,7 @@ from visionforge.core.evaluator import EvalResult, Evaluator, bootstrap_eval_cis
 from visionforge.core.metric_ci import MetricCI
 from visionforge.core.plotter import MetricsPlotter, figure_graphic
 from visionforge.core.run_trackers import TrackerFactory
+from visionforge.core.strict_json import dumps_strict
 from visionforge.core.trainer import Trainer, TrainResult, seed_before_building
 from visionforge.models.factory import ModelFactory
 from visionforge.utils.config import ExperimentConfig
@@ -24,7 +25,6 @@ class ClassificationBlock(ExperimentBlock):
     Modes (config.classification.mode):
     - "train": ModelFactory → DataModule → Trainer → Evaluator → all plots → run.json
     - "evaluate": loads checkpoint → Evaluator on test set
-    - "infer": single-image inference
     """
 
     def setup(self, config: ExperimentConfig) -> None:
@@ -42,8 +42,6 @@ class ClassificationBlock(ExperimentBlock):
             self._run_train()
         elif mode == "evaluate":
             self._run_evaluate()
-        elif mode == "infer":
-            raise NotImplementedError("Infer mode is not implemented.")
 
     def report(self) -> dict[str, Any]:
         """Return a summary of the run for logging and GUI display."""
@@ -245,7 +243,7 @@ class ClassificationBlock(ExperimentBlock):
             }
         data["artifacts"]["graphics"] = [str(p) for p in graphics]
 
-        run_json_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        run_json_path.write_text(dumps_strict(data, indent=2), encoding="utf-8")
 
 
 __all__ = ["ClassificationBlock"]

@@ -183,7 +183,10 @@ class TestRegressionCompare:
             client = TestClient(app, raise_server_exceptions=True)
             resp = client.post(
                 "/api/regression/compare",
-                json={"config": _payload(tmp_path), "model_names": ["a", "b"]},
+                json={
+                    "config": _payload(tmp_path),
+                    "model_names": ["resnet18", "resnet50"],
+                },
             )
             assert resp.status_code == 200
             assert resp.json()["status"] == "queued"

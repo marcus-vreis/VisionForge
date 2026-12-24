@@ -21,7 +21,8 @@ def _exported() -> list[Path]:
 class TestPublishedRuns:
     def test_every_trial_of_the_grid_is_published(self) -> None:
         names = {run_name(d) for d in trial_run_dirs()}
-        assert len(names) == 270
+        # 270 of the registered grid and 180 of Deviation 2's benchmarks.
+        assert len(names) == 450
         assert {p.stem for p in _exported()} == names
 
     def test_each_record_matches_its_trial_in_the_report(self) -> None:
@@ -48,7 +49,7 @@ class TestPublishedRuns:
 
     def test_published_runs_stay_small(self) -> None:
         total = sum(p.stat().st_size for p in _exported())
-        assert total <= 3_000_000
+        assert total <= 3_500_000
 
 
 class TestPublicRecord:

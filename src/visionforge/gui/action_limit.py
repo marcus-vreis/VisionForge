@@ -18,11 +18,14 @@ DEFAULT_MAX_ACTIONS = 2
 # per person and kind (ADR-220).
 HEAVY_ROUTES = frozenset(
     {
+        # A child process imports the person's task files (ADR-255).
+        "PUT /api/custom-sources/{name}",
         # A finished run's checkpoint is loaded and run over a folder of images.
         "POST /api/runs/{run_id}/test",
         "POST /api/runs/{run_id}/gradcam",
         "POST /api/runs/{run_id}/batch_predict",
         "POST /api/runs/{run_id}/export_onnx",
+        "POST /api/runs/{run_id}/label_suspects",
         # A whole dataset is fetched, or every image of one is hashed.
         "POST /api/dataset/download",
         "POST /api/dataset/audit",

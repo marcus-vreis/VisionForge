@@ -35,6 +35,15 @@ export interface Session {
   /** The disk ceiling of this person's folder; absent or null when the server
    *  sets none. */
   quota?: Quota | null;
+  /** Whether "Conectar com GitHub" works here: the operator gave the server a
+   *  GitHub OAuth App (ADR-250). Absent from an older server: no button. */
+  github_oauth?: boolean;
+  /** Whether a saved token is encrypted on the server's disk (ADR-253).
+   *  Absent from a local install and from an older server: nothing is said. */
+  tokens_encrypted?: boolean;
+  /** Whether this server runs a person's own task files, in an isolated
+   *  process (ADR-255). Null on a local install; absent from an older server. */
+  user_code?: boolean | null;
 }
 
 export const LOCAL_SESSION: Session = {
@@ -57,6 +66,7 @@ export const ROUTE = {
   datasetDownload: "POST /api/dataset/download",
   datasetLab: "POST /api/explorer/summary",
   ownDatasets: "GET /api/datasets/own",
+  datasetUpload: "POST /api/uploads",
   datasetAudit: "POST /api/dataset/audit",
   maskAnalysis: "POST /api/explorer/masks",
   targetAnalysis: "POST /api/explorer/targets",
@@ -67,6 +77,14 @@ export const ROUTE = {
   colab: "GET /api/colab/status",
   customTasks: "GET /api/custom/{key}/schema",
   customTaskManage: "POST /api/custom/{key}/hide",
+  /** Deleting a custom task's file by its key; closed on every server, where a
+   *  person deletes the file in "Minhas tarefas" (ADR-255). */
+  customTaskDelete: "DELETE /api/custom/{key}",
+  customSources: "PUT /api/custom-sources/{name}",
+  customTaskSweep: "POST /api/custom/{key}/sweep",
+  customTaskReplicates: "POST /api/custom/{key}/replicates",
+  customTaskReplicatedComparison: "POST /api/custom/{key}/replicated-comparison",
+  customTaskCodeTour: "GET /api/custom/{key}/code-tour",
   credentials: "GET /api/credentials",
   profiles: "GET /api/profiles",
   profileCreate: "POST /api/profiles",
@@ -83,6 +101,7 @@ export const ROUTE = {
   runMarkdown: "GET /api/runs/{run_id}/export_md",
   hubExport: "GET /api/hub/preview",
   githubExport: "GET /api/github/preview",
+  githubOAuth: "POST /api/github/oauth/start",
   zenodoExport: "GET /api/zenodo/preview",
   dvcExport: "GET /api/dvc/preview",
   mlflowRetry: "POST /api/runs/{run_id}/mlflow/retry",
@@ -116,7 +135,11 @@ function strings(value: unknown): string[] {
 export function parseSession(raw: unknown): Session {
   if (typeof raw !== "object" || raw === null) return LOCAL_SESSION;
   const body = raw as Record<string, unknown>;
-  if (body.server_mode !== true) return LOCAL_SESSION;
+  // A local install can offer the GitHub connection too, when its operator
+  // set it up; nothing else of the session applies there.
+  if (body.server_mode !== true) {
+    return body.github_oauth === true ? { ...LOCAL_SESSION, github_oauth: true } : LOCAL_SESSION;
+  }
   return {
     server_mode: true,
     user: typeof body.user === "string" ? body.user : null,
@@ -125,6 +148,11 @@ export function parseSession(raw: unknown): Session {
     closed: strings(body.closed),
     closed_blocks: strings(body.closed_blocks),
     quota: parseQuota(body.quota),
+    github_oauth: body.github_oauth === true,
+    ...(typeof body.tokens_encrypted === "boolean"
+      ? { tokens_encrypted: body.tokens_encrypted }
+      : {}),
+    ...(typeof body.user_code === "boolean" ? { user_code: body.user_code } : {}),
   };
 }
 
@@ -161,6 +189,12 @@ export function diskSize(bytes: number, locale: string): string {
 /** True when nothing that writes will start until the person deletes runs. */
 export function quotaFull(quota: Quota | null | undefined): boolean {
   return !!quota && quota.used_bytes >= quota.limit_bytes;
+}
+
+/** The signed-in person's own datasets folder on a shared server (the server
+ *  lists it first in `dataset_dirs`); null on a local install. */
+export function ownDatasetsDir(session: Session): string | null {
+  return session.server_mode ? (session.dataset_dirs[0] ?? null) : null;
 }
 
 /** True when `route` answers for this session. */
@@ -250,4 +284,24 @@ export function useOpenStrategies<S extends { value: string }>(
   strategies: readonly S[],
 ): S[] {
   return openStrategies(useSession(), task, strategies);
+}
+
+/** The route each strategy of a custom task submits to; "simple" has none. */
+const STRATEGY_ROUTE: Record<string, string> = {
+  sweep: ROUTE.customTaskSweep,
+  replicates: ROUTE.customTaskReplicates,
+  replicatedComparison: ROUTE.customTaskReplicatedComparison,
+};
+
+/** True when this session can submit a custom task's `strategy`. */
+export function customStrategyOpen(session: Session, strategy: string): boolean {
+  return routeOpen(session, STRATEGY_ROUTE[strategy] ?? null);
+}
+
+/** The strategies this session can submit; "simple" always stays. */
+export function openCustomStrategies<S extends { value: string }>(
+  session: Session,
+  strategies: readonly S[],
+): S[] {
+  return strategies.filter((s) => customStrategyOpen(session, s.value));
 }

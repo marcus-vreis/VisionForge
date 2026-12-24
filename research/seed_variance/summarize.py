@@ -30,6 +30,9 @@ RESULTS = HERE / "results"
 RUNS = HERE / "runs"
 REPO = HERE.parents[1]
 DATASETS = ["usk_full", "usk_10pct", "beans"]
+# Deviation 2: benchmarks added after the registered grid. Their cells never
+# enter the registered verdicts; they are judged apart and with the grid.
+EXTENSION = ["pets", "flowers102"]
 ARCHITECTURES = ["resnet18", "convnext_tiny", "swin_t"]
 ABLATIONS = ["no_aug", "res160"]
 REVERSAL_KS = [1, 3, 5]
@@ -205,13 +208,17 @@ def print_tables(rows: list[dict[str, Any]], verdicts: dict[str, Any]) -> None:
         )
 
 
-def build_summary() -> tuple[dict[str, Any], list[str]]:
-    """The summary of every report in ``results/`` and the reports missing from it."""
+def collect(
+    datasets: list[str],
+) -> tuple[
+    list[dict[str, Any]], list[dict[str, Any]], dict[tuple[str, str], float], list[str]
+]:
+    """Per-cell rows, exploratory contrasts, baseline SDs and the reports missing."""
     rows: list[dict[str, Any]] = []
     exploratory: list[dict[str, Any]] = []
     sd: dict[tuple[str, str], float] = {}
     missing = []
-    for dataset in DATASETS:
+    for dataset in datasets:
         for arch in ARCHITECTURES:
             path = RESULTS / f"{dataset}__{arch}.json"
             if not path.is_file():
@@ -235,13 +242,47 @@ def build_summary() -> tuple[dict[str, Any], list[str]]:
             sd[(dataset, arch)] = statistics.stdev(
                 per_seed(report, "baseline").values()
             )
+    return rows, exploratory, sd, missing
+
+
+def extension_summary(registered: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The added benchmarks under H1's and H2's criteria; None before any report.
+
+    H3 is about the 10% subset and has no counterpart here. ``with_registered``
+    applies the same criteria to the registered and the added cells together.
+    """
+    rows, exploratory, _, missing = collect(EXTENSION)
+    if not rows:
+        return None
+    everything = registered + rows
+    return {
+        "datasets": EXTENSION,
+        "cells": rows,
+        "criteria": {"H1": judge_h1(rows), "H2": judge_h2(rows)},
+        "with_registered": {"H1": judge_h1(everything), "H2": judge_h2(everything)},
+        "exploratory_contrasts": exploratory,
+        "missing": missing,
+    }
+
+
+def build_summary() -> tuple[dict[str, Any], list[str]]:
+    """The summary of every report in ``results/`` and the reports missing from it.
+
+    The registered grid's cells and verdicts keep their keys; the extension, once
+    it has a report, is a section of its own.
+    """
+    rows, exploratory, sd, missing = collect(DATASETS)
     verdicts = {"H1": judge_h1(rows), "H2": judge_h2(rows), "H3": judge_h3(sd)}
-    summary = {
+    summary: dict[str, Any] = {
         "cells": rows,
         "hypotheses": verdicts,
         "exploratory_contrasts": exploratory,
         "missing": missing,
     }
+    extension = extension_summary(rows)
+    if extension is not None:
+        summary["extension"] = extension
+        missing = missing + extension["missing"]
     return summary, missing
 
 
@@ -258,6 +299,12 @@ def main() -> int:
         newline="\n",
     )
     print_tables(rows, verdicts)
+    if "extension" in summary:
+        extension = summary["extension"]
+        print("\nExtension (Deviation 2)\n")
+        print_tables(extension["cells"], extension["criteria"])
+        for name, v in extension["with_registered"].items():
+            print(f"- {name} with the registered cells: {v['verdict']}")
     return 1 if missing else 0
 
 

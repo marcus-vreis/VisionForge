@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 import numpy as np
 import torch
@@ -26,6 +27,7 @@ from visionforge.core.replicates import sample_std
 from visionforge.core.resume import discard_resume_state
 from visionforge.core.segmentation_data import SegmentationDataset
 from visionforge.core.trainer import seed_before_building
+from visionforge.utils.config import check_select_on_last
 from visionforge.utils.regression_config import RegressionConfig
 from visionforge.utils.segmentation_config import SegmentationConfig
 
@@ -40,8 +42,15 @@ class FoldResult:
     val_size: int
     metrics: dict[str, float] = field(default_factory=dict)
     error: str = ""
+    # The class name of the exception that failed the fold ("" otherwise), so a
+    # K-fold none of whose folds finished can say what went wrong.
+    error_type: str = ""
     # The fold's own run folder; None when it failed before training.
     run_dir: str | None = None
+    # The rule that picked the fold's epoch (ADR-242) and the epoch it picked;
+    # None when the fold scored nothing.
+    select_on: str = "best"
+    selected_epoch: int | None = None
 
 
 @dataclass
@@ -53,6 +62,23 @@ class CrossValidationReport:
     folds: list[FoldResult]
     # metric -> {"mean": …, "std": …, "n": …}; std is None for a single fold.
     aggregate: dict[str, dict[str, float | int | None]]
+    # The rule that picked each fold's epoch (ADR-242).
+    select_on: str = "best"
+    # How the folds were drawn, so ``visionforge reproduce`` can draw the same
+    # ones again (ADR-268); None from a runner that does not say.
+    shuffle: bool | None = None
+    fold_seed: int | None = None
+
+
+def fold_drop_last(n_train: int, batch_size: int) -> bool:
+    """Whether a K-fold train loader drops its trailing partial batch (ADR-050).
+
+    A trailing size-one batch breaks BatchNorm in train mode, and folds are
+    small. A fold that fits in one batch keeps it, or it would train on nothing.
+    Shared by every K-fold (task K-fold here, classification in
+    ``blocks/cross_validation.py``).
+    """
+    return n_train > batch_size
 
 
 class _FoldDataModule:
@@ -70,14 +96,12 @@ class _FoldDataModule:
 
     def train_loader(self) -> DataLoader:  # type: ignore[type-arg]
         """Return a shuffled, single-process loader for the training fold."""
-        # A trailing size-one batch breaks BatchNorm unless the entire fold is tiny.
-        drop_last = len(self._train) > self._batch_size  # type: ignore[arg-type]
         return DataLoader(
             self._train,
             batch_size=self._batch_size,
             shuffle=True,
             num_workers=0,
-            drop_last=drop_last,
+            drop_last=fold_drop_last(len(self._train), self._batch_size),  # type: ignore[arg-type]
         )
 
     def val_loader(self) -> DataLoader:  # type: ignore[type-arg]
@@ -91,6 +115,7 @@ class FoldTrainingResult(Protocol):
     """Expose the training outcome required to score and stop a fold."""
 
     model_path: Path
+    best_epoch: int
     total_epochs: int
     stopped: bool
 
@@ -133,6 +158,7 @@ class FoldContext:
     split: FoldSplit
     progress_callback: Callable[[dict[str, Any]], None] | None
     cancel_token: CancellationToken | None
+    select_on: Literal["best", "last"] = "best"
 
 
 @dataclass(frozen=True)
@@ -153,6 +179,15 @@ class FoldTask:
     create_model: Callable[[Any], nn.Module]
     create_trainer: Callable[[Any], FoldTrainer]
     metrics: FoldMetrics
+
+
+def fold_splitter(split: FoldSplit) -> KFold:
+    """The sklearn ``KFold`` every task K-fold partitions its samples with."""
+    return KFold(
+        n_splits=split.n_folds,
+        shuffle=split.shuffle,
+        random_state=split.seed if split.shuffle else None,
+    )
 
 
 def _emit_fold_start(
@@ -191,22 +226,40 @@ def _emit_untrained_fold_end(
         )
 
 
+def fold_metric_stats(reported: list[float]) -> dict[str, float | int | None]:
+    """Mean, sample std, finite count and excluded count of one fold metric.
+
+    A NaN or infinite value is not a measurement (ADR-061): it stays out of the
+    mean and std, and ``n_non_finite`` counts it. No finite value gives ``n = 0``
+    and null statistics.
+    """
+    values = [v for v in reported if math.isfinite(v)]
+    return {
+        "mean": float(np.mean(values)) if values else None,
+        "std": sample_std(values),
+        "n": len(values),
+        "n_non_finite": len(reported) - len(values),
+        # Runs before ADR-111 wrote the population std (ddof=0).
+        "std_ddof": 1,
+    }
+
+
 def aggregate_folds(
     folds: list[FoldResult], names: tuple[str, ...]
 ) -> dict[str, dict[str, float | int | None]]:
-    """Mean, sample std and n of each metric over the folds that finished."""
+    """Mean, sample std and n of each metric over the folds that finished.
+
+    A fold whose metric is NaN or infinite (an R² on a constant target) is not
+    a measurement: it stays out of the mean and std, and ``n_non_finite`` counts
+    it, as the replicate aggregate does (ADR-061). A metric with no finite value
+    keeps its entry with ``n = 0`` and null statistics.
+    """
     successful = [f for f in folds if f.status == "success"]
     aggregate: dict[str, dict[str, float | int | None]] = {}
     for name in names:
-        values = [f.metrics[name] for f in successful if name in f.metrics]
-        if values:
-            aggregate[name] = {
-                "mean": float(np.mean(values)),
-                "std": sample_std(values),
-                "n": len(values),
-                # Runs before ADR-111 wrote the population std (ddof=0).
-                "std_ddof": 1,
-            }
+        reported = [f.metrics[name] for f in successful if name in f.metrics]
+        if reported:
+            aggregate[name] = fold_metric_stats(reported)
     return aggregate
 
 
@@ -220,12 +273,24 @@ def _score_fold(
     n_folds: int,
     log_format: str,
     log_fields: tuple[str, ...],
+    select_on: str = "best",
 ) -> None:
-    """Score completed folds with their best weights and original metric order."""
+    """Score completed folds at the epoch ``select_on`` names (ADR-242).
+
+    "best" reloads the checkpoint the fold's own validation split chose; "last"
+    scores the weights the model holds after its final epoch. A fold trains
+    from epoch 1 and never resumes, so its last epoch is the epochs it ran.
+    """
     if not result.total_epochs:
         return
-    state = torch.load(str(result.model_path), map_location="cpu", weights_only=True)
-    model.load_state_dict(state)
+    if select_on == "best":
+        state = torch.load(
+            str(result.model_path), map_location="cpu", weights_only=True
+        )
+        model.load_state_dict(state)
+    record.selected_epoch = (
+        result.best_epoch if select_on == "best" else result.total_epochs
+    )
     values = trainer.evaluate(model, fold_data.val_loader())
     record.status = "success"
     record.metrics = {
@@ -285,9 +350,11 @@ def _run_fold(
             n_folds,
             task.metrics.log_format,
             task.metrics.log_fields,
+            context.select_on,
         )
     except Exception as exc:  # noqa: BLE001
         record.error = str(exc)
+        record.error_type = type(exc).__name__
         # An evaluation failure remains a failure even inside the stop window.
         cut = False
         logger.warning("Fold {}/{} failed: {}", record.fold + 1, n_folds, exc)
@@ -299,14 +366,16 @@ def _run_fold(
 
 def run_folds(context: FoldContext, task: FoldTask) -> CrossValidationReport:
     """Execute K folds with shared failure, progress and cancellation handling."""
+    training = context.config.training
+    check_select_on_last(
+        context.select_on,
+        patience=training.early_stopping_patience,
+        scheduler_kind=training.scheduler.kind,
+    )
     n_folds = context.split.n_folds
     progress_callback = context.progress_callback
     cancel_token = context.cancel_token
-    splitter = KFold(
-        n_splits=n_folds,
-        shuffle=context.split.shuffle,
-        random_state=context.split.seed if context.split.shuffle else None,
-    )
+    splitter = fold_splitter(context.split)
     folds: list[FoldResult] = []
     for fold_idx, (train_idx, val_idx) in enumerate(
         splitter.split(range(len(context.train_ds)))
@@ -315,6 +384,7 @@ def run_folds(context: FoldContext, task: FoldTask) -> CrossValidationReport:
         record = FoldResult(
             fold=fold_idx,
             status="failed",
+            select_on=context.select_on,
             train_size=len(train_idx),
             val_size=len(val_idx),
         )
@@ -335,6 +405,9 @@ def run_folds(context: FoldContext, task: FoldTask) -> CrossValidationReport:
         metric=task.metrics.primary,
         folds=folds,
         aggregate=aggregate_folds(folds, task.metrics.aggregate_names),
+        select_on=context.select_on,
+        shuffle=context.split.shuffle,
+        fold_seed=context.split.seed,
     )
 
 

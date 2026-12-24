@@ -20,14 +20,17 @@ from visionforge import __version__
 from visionforge.gui.api.config_scope import closed_blocks
 from visionforge.gui.api.dataset_scope import current_scope
 from visionforge.gui.api.error_messages import validation_error_handler
+from visionforge.gui.api.github_oauth import oauth_app
 from visionforge.gui.api.http_responses import (
     NOT_FOUND_TEXT,
     OPENAPI_TAGS,
     TAG_SPA,
     TAG_SYSTEM,
 )
+from visionforge.gui.api.job_wrapper import WRAPPER_ENV, wrapper_command
 from visionforge.gui.api.profiles import PROFILE_HEADER
 from visionforge.gui.api.routes import router as api_router
+from visionforge.gui.api.token_cipher import KEY_ENV, token_cipher, tokens_encrypted
 from visionforge.gui.security import (
     HostOriginGuard,
     HostPolicy,
@@ -167,13 +170,25 @@ async def session(request: Request) -> dict[str, Any]:
         "dataset_dirs": [str(p) for p in scope.readable] if scope else [],
         # The routes that answer 404 here, as "METHOD /template": what the
         # screen hides (ADR-216). Empty on a local install, where all answer.
-        "closed": closed_routes() if mode.enabled else [],
+        "closed": closed_routes(mode.user_code) if mode.enabled else [],
+        # Whether a person may keep task files of their own here
+        # (``--allow-user-code``, ADR-255); null on a local install.
+        "user_code": mode.user_code if mode.enabled else None,
         # Classification sends its strategies inside the run, as ``block``:
         # the values this server refuses (ADR-216).
         "closed_blocks": closed_blocks() if mode.enabled else [],
         # What this person's folder holds against the server's ceiling
         # (``--quota-gb``, ADR-225); null when the operator set none.
         "quota": quota,
+        # How many jobs each person may have waiting or running
+        # (``--max-queued``, ADR-245); null on a local install.
+        "max_queued": mode.max_queued if mode.enabled else None,
+        # Whether "Conectar com GitHub" works here: the operator gave the
+        # server a GitHub OAuth App in the environment (ADR-250).
+        "github_oauth": oauth_app() is not None,
+        # Whether a saved token is encrypted on this server's disk (ADR-253);
+        # null on a local install, where the question is not asked.
+        "tokens_encrypted": tokens_encrypted() if mode.enabled else None,
     }
 
 
@@ -253,6 +268,25 @@ async def spa_fallback(path: str) -> FileResponse:
 _SERVER: Any = None
 
 
+def _log_job_sandbox(user_code: bool) -> None:
+    """Say which command jobs start through, and that people's code runs behind it."""
+    wrapper = wrapper_command()
+    if wrapper:
+        logger.info(
+            "Server mode: each job's process starts through {} ({})",
+            wrapper[0],
+            WRAPPER_ENV,
+        )
+    if user_code:
+        logger.warning(
+            "Server mode: people may bring task files of their own "
+            "(--allow-user-code). Their code is imported and run only in "
+            "a job's process, behind {}; what it can reach is what that "
+            "command lets it reach.",
+            wrapper[0] if wrapper else WRAPPER_ENV,
+        )
+
+
 def start_server(
     *,
     host: str = "127.0.0.1",
@@ -288,12 +322,30 @@ def start_server(
             "Server mode: at most {} heavy actions at once outside the queue",
             app.state.server_mode.max_actions,
         )
+        logger.info(
+            "Server mode: a dataset upload may be at most {} bytes",
+            app.state.server_mode.max_upload_bytes,
+        )
+        logger.info(
+            "Server mode: at most {} jobs per person waiting or running; the "
+            "queue takes turns between people",
+            app.state.server_mode.max_queued,
+        )
         if app.state.server_mode.quota_bytes is not None:
             logger.info(
                 "Server mode: each person's folder may hold {} bytes",
                 app.state.server_mode.quota_bytes,
             )
+        if token_cipher() is None:
+            logger.warning(
+                "Server mode: the tokens people save are plain text in the "
+                "config folder; set {} to encrypt them",
+                KEY_ENV,
+            )
+        _log_job_sandbox(app.state.server_mode.user_code)
         open_browser = False
+    if token_cipher() is not None:
+        logger.info("Saved tokens are encrypted with the key in {}", KEY_ENV)
     logger.info(
         "Starting VisionForge GUI at http://{}:{}", host, port
     )  # NOSONAR python:S5332 - local server URL
@@ -309,8 +361,19 @@ def start_server(
             f"http://{page_host}:{port}"  # NOSONAR python:S5332 - local server URL
         )
         webbrowser.open(page_url)
+    # uvicorn would replace the client address with ``X-Forwarded-For`` when the
+    # peer is 127.0.0.1. The server-mode gate knows the login proxy by the peer
+    # that connected, so a forwarded address must never stand in for it: a
+    # proxy on this machine would be refused, and any local process could
+    # claim to be a remote proxy (ADR-213, amended 2026-11-25).
     _SERVER = uvicorn.Server(
-        uvicorn.Config(app, host=host, port=port, log_level="warning")
+        uvicorn.Config(
+            app,
+            host=host,
+            port=port,
+            log_level="warning",
+            proxy_headers=not app.state.server_mode.enabled,
+        )
     )
     _SERVER.run()
 

@@ -184,12 +184,33 @@ visionforge reproduce evidencia.zip --seed 1 --output saida_repro
 
 O comando verifica o bundle (como `verify-bundle`), lê o `run.json` e a
 configuração direto do ZIP, sem extraí-lo, e treina pelo mesmo caminho de
-`visionforge run`. Funciona com um run único e com um conjunto de réplicas;
-K-fold, sweep e comparação pareada ainda não são suportados.
+`visionforge run`. Funciona com um run único, com um conjunto de réplicas, com
+uma comparação pareada, com um sweep e com um K-fold de classificação,
+regressão, segmentação ou detecção (seções abaixo).
+
+- **Tarefa própria:** o bundle de uma tarefa de `user_tasks/` (`custom:<chave>`)
+  também é reproduzido, mas o bundle não carrega o código da tarefa. Coloque o
+  arquivo da tarefa em `user_tasks/` e rode o comando dessa pasta; uma chave que
+  nenhum arquivo dali registra sai com código 2 antes de treinar. O log diz de
+  qual arquivo veio o código. Um config com `model.custom_model` constrói o
+  modelo de `user_models/` da mesma pasta, com o mesmo aviso.
+- **Código do pesquisador:** o `run.json` de um treino que usou um arquivo de
+  `user_tasks/` ou `user_models/` guarda em `user_code` o nome, o caminho (relativo
+  à pasta de trabalho) e um SHA-256 do arquivo, calculado com CRLF lido como LF,
+  de modo que o mesmo arquivo dá o mesmo hash no Windows e no Linux. O
+  `reproduce` compara esses hashes com os do código local e traz o resultado em
+  `user_code` no JSON (`status`: `same`, `different`, `no_record`, `unknown` ou
+  `none`) e no log. É só informação: um arquivo diferente não recusa a
+  reprodução, não muda o veredito nem o código de saída. Um registro anterior ao
+  campo reproduz como antes e o log diz que não há hash para comparar. Só o
+  arquivo que define a tarefa ou o modelo entra no hash; um módulo que ele
+  importa não entra (ADR-266).
 
 - **Semente:** num run único, a semente registrada (ou `--seed`). Num conjunto
   de réplicas, `--seed` precisa ser uma das sementes do conjunto; sem ela, vale
-  a primeira semente que terminou.
+  a primeira semente que terminou. Num sweep, a semente da vencedora (ou
+  `--seed`). Num K-fold, a semente registrada (ou `--seed`), com os mesmos
+  folds.
 - **Dataset:** `--data` substitui o caminho registrado (na detecção, um arquivo
   vira `data_yaml` e uma pasta vira `base_dir`). Sem `--data`, o caminho
   registrado é usado se existir nesta máquina; um bundle público guarda só o
@@ -216,3 +237,163 @@ desvio registrados (n ≥ 2) e cortado ao domínio da métrica como o `ci95`.
 predição ou sem intervalo, 1 fora dele ou treino com falha, 2 entrada inválida
 (bundle, tipo, semente ou dataset), antes de qualquer treino. Os logs do treino
 vão para a saída de erro.
+
+### Comparação pareada
+
+Uma comparação pareada publica uma **diferença** entre variantes, então o
+veredito é sobre ela (ADR-260). O comando retreina cada variante uma vez, na
+mesma semente: `--seed` precisa ser uma semente do grupo que **todas** as
+variantes terminaram; sem ela, vale a primeira assim. Cada variante treina com os
+`overrides` registrados, num run `<nome>_<variante>_s<semente>_repro`. São V
+treinos, contra V·n do original.
+
+Para cada par de variantes (A, B), na ordem do grupo, e cada métrica, as
+diferenças registradas `d_s = x_A(s) − x_B(s)` são refeitas a partir das
+sementes que as duas terminaram (n pares), com média `d̄` e desvio `s_d`. A
+diferença nova `d' = x_A' − x_B'` está dentro se
+
+`d' ∈ d̄ ± t(1 − 0,025/m; n−1) · s_d · √(1 + 1/n)`,
+
+com m = V(V−1)/2 pares: o 5% é dividido entre os pares (Bonferroni). Com duas
+variantes, m = 1 e o quantil é o mesmo das réplicas; com três variantes e cinco
+sementes, ele passa de 2,776 para 3,961. O intervalo não é cortado ao domínio da
+métrica: a diferença de duas métricas em [0, 1] vive em [−1, 1]. Com menos de
+dois pares não há intervalo (`no_interval`); com todas as diferenças iguais
+(`s_d = 0`), só a mesma diferença passa. O sinal é sempre A − B, também numa
+métrica em que menor é melhor (`direction` diz qual é o caso).
+
+Antes de treinar, o comando confere o `mean_difference` e o `n_pairs` de cada
+comparação registrada contra as sementes das variantes; se não batem, o bundle
+é inconsistente e o comando sai com código 2.
+
+O JSON traz `pairs` (por par e métrica: `variant_a`, `variant_b`, `n_pairs`,
+`mean_difference`, `std_difference`, a diferença `recorded` da semente,
+`reproduced`, `delta`, `pi95`, `family_size`, `quantile_level`, `t_quantile` e
+`inside`) e `variants` (por variante: `run_dir`, as métricas julgadas como numa
+semente de réplica e o `verdict` dela). O `verdict` do comando e o código de
+saída são os dos pares: 1 se alguma diferença sair do intervalo. O veredito de
+cada variante é só informativo: as duas variantes podem mudar juntas (outra GPU,
+outra versão de biblioteca) sem que a diferença mude.
+
+O que isso responde: **a diferença pareada se repete numa semente registrada?**
+O que não garante: que a significância ou a conclusão da comparação se repetem;
+uma semente não pode dizer isso. Com poucas sementes o intervalo é largo, e
+"dentro" diz pouco.
+
+### Sweep
+
+Um sweep registra um valor por configuração, todas na mesma semente, e nenhuma
+variação entre sementes. Por isso o comando **não dá veredito** para ele
+(ADR-267): retreina a configuração vencedora e relata a diferença.
+
+- **O que treina:** a tentativa vencedora (`best_index` do grupo), com os
+  `overrides` dela aplicados ao config registrado, na semente dela (a
+  `training.seed` do config, ou o override dela se o sweep variou a semente).
+  O run se chama como o sweep chamou a tentativa, mais `_repro` (por exemplo
+  `<nome>_lr0.003_repro`). `--seed` treina outra semente; aí não há valor
+  registrado para comparar (`recorded` e `delta` nulos). É um treino, contra T
+  do sweep original.
+- **O que compara:** as métricas pelas quais as tentativas foram ordenadas, no
+  mesmo split: as de validação num sweep `grid`, `random` ou `optuna`, e as
+  finais (teste) numa comparação de modelos de uma seed, que o Histórico grava
+  como sweep (`mode: models`). As métricas finais do retreino vêm em
+  `evaluation_metrics`, sem valor registrado: o grupo do sweep não guarda o
+  teste das tentativas.
+- **Sem veredito:** `verdict` é sempre `no_interval` e o código de saída é 0,
+  qualquer que seja o delta (1 só se o treino falhar). `no_verdict` diz por
+  quê: não há intervalo contra o qual julgar o delta, e o valor da vencedora é
+  o maior de T valores com ruído, o que tende a superestimá-lo (viés de
+  seleção; Cawley & Talbot 2010, Dodge et al. 2019).
+
+O JSON traz, além das chaves de um run único, `mode`, `ranked_by`,
+`metric_direction`, `trial_index`, `overrides`, `split`, `evaluation_metrics`,
+`question`, `no_verdict` e `not_guaranteed`.
+
+O que isso responde: **o valor registrado da vencedora se repete na semente
+dela?** O que não garante: que a ordem do sweep ou a escolha da vencedora se
+repetem. Para afirmar que uma configuração é melhor que outra, use uma
+comparação pareada com várias sementes, que tem veredito (seção acima).
+
+- **Classificação:** o sweep de classificação (blocos `grid_search`,
+  `random_search` e `model_comparison`) segue a mesma regra, sem veredito
+  (ADR-273). A vencedora treina como o treino de classificação simples que ela
+  foi (`block: classification`, sem a seção da busca). A busca em grade e a
+  aleatória ordenam por `best_val_loss` (validação) e gravam também
+  `test_accuracy` e `test_f1` de cada tentativa; as linhas do JSON são essas
+  três, com o valor do retreino (`best_val_loss` do `run.json` novo, as de
+  teste das métricas finais). `split` continua `validation`, o split de
+  `ranked_by`. A comparação de modelos compara as métricas de teste, como a das
+  outras tarefas. Numa grade em `suggested_multiplier`, o `lr_multiplier` dos
+  `overrides` é descartado: a taxa em que a tentativa treinou já está em
+  `training.learning_rate`.
+- **Bundle inconsistente:** sai com código 2, antes de procurar o dataset, um
+  grupo cujo `mode` não é o do bloco (`grid`, `random`, `models`), um config sem
+  a seção do bloco, uma grade ou busca aleatória sem `best_index` (os filhos
+  estão na ordem em que rodaram, então não há como saber a vencedora) e uma
+  tentativa sem o `model.name` (comparação de modelos) ou sem a taxa que a busca
+  escolheu para ela. O `run.json` de uma tentativa isolada, que traz o bloco da
+  busca sem o grupo, também sai com código 2.
+
+### K-fold
+
+Um K-fold registra, por métrica, a média, o desvio e o número de folds. O
+comando roda o K-fold **inteiro** de novo (K treinos, o custo do original) e
+julga a média nova (ADR-268). O veredito é **provisório**; o motivo está no fim
+desta seção.
+
+- **O que treina:** o config registrado, com o nome `<nome>_repro`, o mesmo
+  K, os mesmos folds e a mesma regra de época. Para isso o grupo do K-fold
+  passou a gravar `select_on` (época melhor ou última), `shuffle` e `fold_seed`
+  (como o `KFold` do scikit-learn sorteou os folds). Na semente registrada; com
+  `--seed`, outra semente nos mesmos folds.
+- **Bundle antigo:** um K-fold gravado antes desses campos sai com código 2,
+  antes de procurar o dataset, com uma mensagem que nomeia os campos que
+  faltam. Rodar o K-fold de novo com esta versão gera um bundle reproduzível.
+- **Classificação:** o K-fold de classificação (bloco `cross_validation`) segue
+  a mesma regra (ADR-271). Ele também sorteia os folds por `stratified`
+  (`StratifiedKFold` ou `KFold`) e, quando há, pelo CSV de grupos
+  (`group_manifest`); esses dois vêm da seção `cross_validation` do config
+  gravado, que sempre os guardou. Se essa seção não diz `stratified` ou
+  discorda do grupo em `n_folds`, `shuffle`, `fold_seed` ou `select_on`, o
+  bundle é inconsistente e sai com código 2. O CSV de grupos é procurado
+  dentro do dataset usado (`--data` ou o caminho registrado); se não está lá,
+  sai com código 2 antes de treinar. As métricas julgadas são `accuracy` e
+  `f1`, as que o K-fold de classificação agrega. Os folds estratificados ou por
+  grupo também têm `n//K` ou `n//K + 1` amostras só aproximadamente; o
+  `n_te/n_tr ≈ 1/(K−1)` fica como aproximação.
+- **Veredito:** para cada métrica, a média nova `m̄'` está dentro se
+
+  `m̄' ∈ m̄ ± t(0,975; n−1) · s · √(2 · (1/n + n_te/n_tr))`,
+
+  com `m̄`, `s` e `n` registrados e `n_te/n_tr ≈ 1/(K−1)` (o `KFold` faz folds
+  de `n//K` ou `n//K + 1` amostras). Com K = 5 a meia-largura é 2,63·s; com
+  K = 10, 1,47·s. O intervalo é cortado ao domínio da métrica, como o `pi95`
+  das réplicas. Códigos de saída como nas réplicas: 0 dentro ou sem intervalo,
+  1 fora.
+- **Por fold:** cada fold novo é comparado com o registrado (delta, sem
+  intervalo) quando a semente é a registrada. Nenhum fold é julgado.
+
+O JSON traz, além das chaves de um run único, `n_folds`, `shuffle`,
+`fold_seed`, `select_on`, `report_dir`, `folds`, `question`, `not_guaranteed`,
+`provisional` e `provisional_reason`; cada métrica traz `pi95`, `t_quantile`,
+`test_train_ratio`, `half_width_factor` e o desvio e o n registrados e novos.
+
+O que isso responde: **a média do K-fold se repete quando ele é rodado de novo
+nos folds registrados?** O que não garante: que cada fold se repete, nem que a
+estimativa do K-fold esteja certa. Não existe estimador não viesado da
+variância de um K-fold (Bengio & Grandvalet 2004), então qualquer intervalo
+sobre a média depende de uma aproximação.
+
+**Por que provisório.** A correção `1/n + n_te/n_tr` da variância da média é a
+de Nadeau–Bengio, publicada (Nadeau & Bengio 2003; Bouckaert & Frank 2004;
+Benavoli et al. 2017, que notam que ela foi pensada para subamostragem e é usada
+como aproximação no K-fold). O **fator 2** não é: ele trata o registro e a
+reprodução como duas estimativas com essa variância, e é uma inferência deste
+projeto, sem essa forma na literatura. A única checagem foi uma simulação de
+brinquedo (regressão linear, um dataset sintético, 1000 repetições por cenário):
+o intervalo cobriu um K-fold com partição e semente novas em 0,968–1,000 das
+repetições e um dataset novo em 0,935–0,986. Não é uma rede, não mediu o
+intervalo nos mesmos folds e não substitui uma checagem com um K-fold real. O
+intervalo foi derivado para uma partição e uma semente novas; nos mesmos folds
+e na mesma semente, a média deve mudar menos (inferência), então o veredito
+tende a ser mais tolerante do que lá.

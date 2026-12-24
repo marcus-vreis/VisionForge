@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import random
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 import pytest
 import torch
 from loguru import logger
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Dataset
 
 from visionforge.core.resume import (
     RESUME_FILENAME,
@@ -135,7 +135,9 @@ def test_rng_roundtrip_is_safe_and_restores_all_cpu_sources(tmp_path: Path) -> N
     random.gauss(0, 1)
     np.random.normal()
     generator = torch.Generator().manual_seed(53)
-    loader = DataLoader(list(range(8)), shuffle=True, generator=generator)
+    loader: DataLoader[int] = DataLoader(
+        cast("Dataset[int]", list(range(8))), shuffle=True, generator=generator
+    )
     state = _state()
     state.rng_state = capture_rng_state(loader)
     save_resume_state(tmp_path, state)
@@ -219,7 +221,9 @@ def test_atomic_save_failure_preserves_previous_checkpoint(
 
 def test_missing_loader_generator_is_rejected_before_rng_restore() -> None:
     """Changing loader generator topology cannot silently claim exact resume."""
-    loader = DataLoader([1], generator=torch.Generator().manual_seed(1))
+    loader: DataLoader[int] = DataLoader(
+        cast("Dataset[int]", [1]), generator=torch.Generator().manual_seed(1)
+    )
     state = capture_rng_state(loader)
     before = torch.get_rng_state()
     with pytest.raises(ValueError, match="loader generators differ"):
@@ -259,7 +263,7 @@ def test_incompatible_cuda_and_worker_rng_limits_are_reported(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A different device layout or worker processes cannot promise exact resume."""
-    loader = DataLoader([1], num_workers=1)
+    loader: DataLoader[int] = DataLoader(cast("Dataset[int]", [1]), num_workers=1)
     state = capture_rng_state(loader)
     state["cuda"] = [torch.tensor([1], dtype=torch.uint8)]
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)

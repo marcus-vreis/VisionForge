@@ -11,6 +11,8 @@ from pathlib import Path
 from typing import Any
 
 from visionforge import __version__
+from visionforge.cli_export import add_export_parser, run_export_command
+from visionforge.cli_server import add_server_parser, run_server_command
 
 # Map ExperimentConfig.block snake_case literals to BlockRegistry class names.
 # A URL, not `user_tasks/README.md`: that file ships only in the source tree,
@@ -43,6 +45,9 @@ strategies (strategy.kind):
                          options: search_space, mode, n_trials, seed, metric
   cv                     K-fold cross-validation (regression, segmentation)
                          options: n_folds, shuffle, fold_seed
+  model_comparison       train each architecture once on one seed; ranking
+                         (detection, regression, segmentation, anomaly)
+                         options: model_names [..], metric
 
 example:
   strategy:
@@ -204,11 +209,15 @@ def _run_reproduce_command(
 ) -> None:
     """Re-train one seed of a verified bundle and print the comparison as JSON.
 
-    Exit 2 before any training when the bundle, its kind, the seed or the
-    dataset cannot be reproduced; 1 when the training fails or a metric falls
-    outside the recorded interval; 0 otherwise.
+    A paired comparison re-trains every variant on that seed and is judged on
+    the paired differences (ADR-260); a sweep re-trains its winner and reports
+    the delta with no verdict (ADR-267); a K-fold re-runs on its recorded folds
+    and is judged on its means (ADR-268). Exit 2 before any training when the
+    bundle, its kind, the seed or the dataset cannot be reproduced; 1 when a
+    training fails or a metric (a comparison: a difference) falls outside the
+    recorded interval; 0 otherwise.
     """
-    from visionforge.cli_strategies import runner_for
+    from visionforge.cli_strategies import reproduce_kfold, reproduce_runner_for
     from visionforge.core.reproduce import (
         exit_code,
         plan_reproduction,
@@ -229,7 +238,7 @@ def _run_reproduce_command(
         except OSError as exc:
             parser.exit(2, f"visionforge: {_one_line(exc)}\n")
         try:
-            report = run_reproduction(plan, runner_for)
+            report = run_reproduction(plan, reproduce_runner_for, reproduce_kfold)
         except ValueError as exc:
             parser.exit(2, f"visionforge: {_one_line(exc)}\n")
         except RuntimeError as exc:
@@ -362,20 +371,8 @@ def _add_offline_flag(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def main() -> None:
-    """Run a VisionForge experiment or start the GUI from the command line."""
-    _use_utf8_console()
-    from visionforge.utils.logger import setup_logger
-    from visionforge.utils.third_party_privacy import (
-        apply_env_opt_outs,
-        apply_opt_outs,
-        enable_offline_mode,
-        offline_requested,
-    )
-
-    # Before any SDK is imported: they read their switches at import time.
-    apply_env_opt_outs()
-
+def _build_parser() -> argparse.ArgumentParser:
+    """Build the ``visionforge`` command-line parser with every subcommand."""
     parser = argparse.ArgumentParser(
         prog="visionforge",
         description="VisionForge — Computer Vision experimentation platform.",
@@ -467,6 +464,35 @@ def main() -> None:
             "in --server mode, how many heavy actions (evaluating a run, "
             "downloading or auditing a dataset, publishing) run at once outside "
             "the queue; the next one is told the server is busy. Default: 2"
+        ),
+    )
+    gui_parser.add_argument(
+        "--max-upload-gb",
+        type=float,
+        default=None,
+        metavar="GB",
+        help=(
+            "in --server mode, the largest .zip a person may send as a dataset "
+            "in one upload. Default: 5"
+        ),
+    )
+    gui_parser.add_argument(
+        "--allow-user-code",
+        action="store_true",
+        help=(
+            "in --server mode, let each person keep task files of their own. "
+            "Their code is imported and run only in a job's process, so this "
+            "needs VISIONFORGE_JOB_WRAPPER set to a command that confines it"
+        ),
+    )
+    gui_parser.add_argument(
+        "--max-queued",
+        type=int,
+        default=None,
+        metavar="N",
+        help=(
+            "in --server mode, how many trainings each person may have waiting "
+            "or running; the next one is refused until one ends. Default: 3"
         ),
     )
     gui_parser.add_argument(
@@ -607,7 +633,11 @@ def main() -> None:
         "--seed",
         type=int,
         metavar="N",
-        help="seed to train (a replicate group: one of its seeds; default: the first)",
+        help=(
+            "seed to train (a replicate group: one of its seeds; a paired "
+            "comparison: one every variant finished; default: the first; a "
+            "sweep or a K-fold: any seed, by default the recorded one)"
+        ),
     )
     reproduce_parser.add_argument(
         "--output",
@@ -616,16 +646,140 @@ def main() -> None:
         help="where the new run goes (default: the usual outputs folder)",
     )
     _add_offline_flag(reproduce_parser)
+    add_export_parser(subparsers)
+    add_server_parser(subparsers)
+    return parser
 
+
+def _run_new_task_command(args: argparse.Namespace) -> None:
+    from visionforge.tasks.scaffold import scaffold_task
+    from visionforge.utils.logger import logger
+
+    try:
+        target = scaffold_task(args.key, package=args.package, force=args.force)
+    except (ValueError, FileExistsError) as exc:
+        logger.error("{}", exc)
+        sys.exit(1)
+    logger.success("Task template created: {}", target)
+    logger.info(
+        "Next: edit the TODOs in {}, then `visionforge gui` — the "
+        "'{}' tab appears automatically. Guide: {}",
+        target,
+        args.key,
+        _TASK_GUIDE_URL,
+    )
+
+
+def _run_doctor_command(
+    args: argparse.Namespace, parser: argparse.ArgumentParser
+) -> None:
+    from visionforge.utils.doctor import _default_confirm, run_doctor
+
+    if args.json and args.fix:
+        parser.error("doctor: --json cannot be combined with --fix")
+    sys.exit(
+        run_doctor(fix=args.fix, confirm_fn=_default_confirm, json_output=args.json)
+    )
+
+
+def _run_gui_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    if args.smoke and not args.check:
+        parser.error("gui: --smoke only works together with --check")
+
+    if args.check:
+        from visionforge.gui.preflight import run_gui_check
+
+        sys.exit(run_gui_check(args.host, args.port, smoke=args.smoke))
+
+    from visionforge.gui.api.job_wrapper import JobWrapperError, wrapper_command
+    from visionforge.gui.api.token_cipher import TokenKeyError, token_cipher
+    from visionforge.gui.server import start_server
+    from visionforge.gui.server_mode import ServerMode, ServerModeError
+
+    try:
+        # A key that cannot seal is refused here, before a person saves a token.
+        token_cipher()
+        if args.server:
+            # A sandbox command that is not there would fail every job later.
+            wrapper = wrapper_command()
+            if args.allow_user_code and not wrapper:
+                raise JobWrapperError(
+                    "--allow-user-code needs VISIONFORGE_JOB_WRAPPER: a person's "
+                    "code may only run behind the sandbox command the variable "
+                    "names."
+                )
+        server_mode = ServerMode.from_options(
+            enabled=args.server,
+            trusted_proxies=args.trusted_proxy,
+            user_header=args.user_header,
+            datasets_dirs=args.datasets_dir,
+            quota_gb=args.quota_gb,
+            max_actions=args.max_actions,
+            max_upload_gb=args.max_upload_gb,
+            max_queued=args.max_queued,
+            user_code=args.allow_user_code,
+        )
+    except (ServerModeError, TokenKeyError, JobWrapperError) as exc:
+        parser.error(str(exc))
+
+    # The updater relaunches with VISIONFORGE_NO_BROWSER rather than the flag:
+    # the relaunch runs the *new* version, and an environment variable it does
+    # not know is ignored where an unknown flag would stop it (ADR-120).
+    quiet = args.no_browser or bool(os.environ.get("VISIONFORGE_NO_BROWSER"))
+    start_server(
+        host=args.host,
+        port=args.port,
+        open_browser=not quiet,
+        allowed_hosts=args.allowed_host,
+        server_mode=server_mode,
+    )
+
+
+def _run_run_command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
+    from visionforge.utils.logger import logger
+
+    logger.info("Loading config: {}", args.config)
+    if _run_strategy_command(args.config, parser):
+        return
+    config, block = build_task_block(args.config)
+
+    logger.info(
+        "Experiment: {} | task: {} | block: {}",
+        config.name,
+        config.task,
+        type(block).__name__,
+    )
+    logger.info("Running {}...", type(block).__name__)
+    block.run()
+
+    report = block.report()
+    logger.success("Done. Report: {}", report)
+
+
+def main() -> None:
+    """Run a VisionForge experiment or start the GUI from the command line."""
+    _use_utf8_console()
+    from visionforge.utils.logger import setup_logger
+    from visionforge.utils.third_party_privacy import (
+        apply_env_opt_outs,
+        apply_opt_outs,
+        enable_offline_mode,
+        offline_requested,
+    )
+
+    # Before any SDK is imported: they read their switches at import time.
+    apply_env_opt_outs()
+
+    parser = _build_parser()
     args = parser.parse_args()
     _bind_language_from_env()
     if getattr(args, "offline", False) or offline_requested():
         # Before apply_opt_outs imports ultralytics, which reads YOLO_OFFLINE.
         enable_offline_mode()
-    if args.command != "gui":
+    if args.command not in {"gui", "server"}:
         # Imports ultralytics (~1.7 s) to switch its events off. The GUI imports
         # it only when a run needs it, and each of those imports does this first
-        # (ADR-180, #258).
+        # (ADR-180, #258); the operator commands never import it.
         apply_opt_outs()
 
     if args.command in {"audit-data", "bundle", "verify-bundle"}:
@@ -636,102 +790,27 @@ def main() -> None:
         _run_reproduce_command(args, parser)
         return
 
+    if args.command == "export":
+        run_export_command(args, parser)
+        return
+
+    if args.command == "server":
+        run_server_command(args, parser)
+        return
+
     setup_logger()
 
     if args.command == "selftest":
-        _run_selftest_command(args)
+        _run_selftest_command(args)  # always exits
 
     if args.command == "new-task":
-        import sys as _sys
-
-        from visionforge.tasks.scaffold import scaffold_task
-        from visionforge.utils.logger import logger
-
-        try:
-            target = scaffold_task(args.key, package=args.package, force=args.force)
-        except (ValueError, FileExistsError) as exc:
-            logger.error("{}", exc)
-            _sys.exit(1)
-        logger.success("Task template created: {}", target)
-        logger.info(
-            "Next: edit the TODOs in {}, then `visionforge gui` — the "
-            "'{}' tab appears automatically. Guide: {}",
-            target,
-            args.key,
-            _TASK_GUIDE_URL,
-        )
-        return
-
-    if args.command == "doctor":
-        import sys as _sys
-
-        from visionforge.utils.doctor import _default_confirm, run_doctor
-
-        if args.json and args.fix:
-            parser.error("doctor: --json cannot be combined with --fix")
-        _sys.exit(
-            run_doctor(fix=args.fix, confirm_fn=_default_confirm, json_output=args.json)
-        )
-
-    if args.command == "gui" and args.smoke and not args.check:
-        parser.error("gui: --smoke only works together with --check")
-
-    if args.command == "gui" and args.check:
-        import sys as _sys
-
-        from visionforge.gui.preflight import run_gui_check
-
-        _sys.exit(run_gui_check(args.host, args.port, smoke=args.smoke))
-
-    if args.command == "gui":
-        from visionforge.gui.server import start_server
-        from visionforge.gui.server_mode import ServerMode, ServerModeError
-
-        try:
-            server_mode = ServerMode.from_options(
-                enabled=args.server,
-                trusted_proxies=args.trusted_proxy,
-                user_header=args.user_header,
-                datasets_dirs=args.datasets_dir,
-                quota_gb=args.quota_gb,
-                max_actions=args.max_actions,
-            )
-        except ServerModeError as exc:
-            parser.error(str(exc))
-
-        # The updater relaunches with VISIONFORGE_NO_BROWSER rather than the flag:
-        # the relaunch runs the *new* version, and an environment variable it does
-        # not know is ignored where an unknown flag would stop it (ADR-120).
-        quiet = args.no_browser or bool(os.environ.get("VISIONFORGE_NO_BROWSER"))
-        start_server(
-            host=args.host,
-            port=args.port,
-            open_browser=not quiet,
-            allowed_hosts=args.allowed_host,
-            server_mode=server_mode,
-        )
-        return
-
-    if args.command == "run":
-        from visionforge.utils.logger import logger
-
-        logger.info("Loading config: {}", args.config)
-        if _run_strategy_command(args.config, parser):
-            return
-        config, block = build_task_block(args.config)
-
-        logger.info(
-            "Experiment: {} | task: {} | block: {}",
-            config.name,
-            config.task,
-            type(block).__name__,
-        )
-        logger.info("Running {}...", type(block).__name__)
-        block.run()
-
-        report = block.report()
-        logger.success("Done. Report: {}", report)
-
+        _run_new_task_command(args)
+    elif args.command == "doctor":
+        _run_doctor_command(args, parser)
+    elif args.command == "gui":
+        _run_gui_command(args, parser)
+    elif args.command == "run":
+        _run_run_command(args, parser)
     else:
         parser.print_help()
 

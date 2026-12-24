@@ -4,18 +4,25 @@ No ``from __future__ import annotations``: ``ProfileDep`` is built inside the
 builder, and FastAPI resolves string annotations against module globals only.
 """
 
-import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 from loguru import logger
 
 from visionforge.core.dataset_fingerprint import dataset_identity
 from visionforge.core.history_keys import upgrade_run_history
+from visionforge.core.run_record_version import load_run_record
+from visionforge.gui.api.evidence_routes import EvidenceExports
+from visionforge.gui.api.execution import _LANES, _run_state
 from visionforge.gui.api.folder_opener import can_reveal
+from visionforge.gui.api.group_evidence import (
+    is_replicate_group,
+    read_group_children,
+    render_group_evidence_markdown,
+)
 from visionforge.gui.api.http_responses import (
     BAD_REQUEST,
     BAD_REQUEST_TEXT,
@@ -38,25 +45,27 @@ from visionforge.gui.api.run_history import (
 )
 from visionforge.gui.api.schemas import (
     CometStatus,
+    DatasetCleanup,
     DatasetInfo,
     MlflowStatus,
     RunDetail,
     RunSummary,
     WandbStatus,
 )
-from visionforge.utils.messages import tr
+from visionforge.gui.server_mode import mode_of
+from visionforge.utils.messages import LANG_HEADER, parse_lang, tr, using_lang
 
 
 def build_runs_router(
     find_run_dir: Callable[[str, Profile], Path | None],
     resolve_profile: Callable[[str | None], Profile],
-    run_state: Callable[[str], dict[str, Any] | None],
     client_host: Callable[[Request], str | None],
+    exports: EvidenceExports,
 ) -> APIRouter:
     """Build the history endpoints; routes.py owns the lookups, read per request.
 
-    ``run_state`` returns the state of the job with that run id, if one started,
-    so a delete can refuse a running one without this module holding a copy.
+    A delete asks the queue (``execution.py``, ADR-185) and ``exports`` whether
+    the folder is still in use, so it refuses a run being written or exported.
     """
     router = APIRouter(tags=[TAG_RUNS])
 
@@ -87,7 +96,45 @@ def build_runs_router(
         run_dir = find_run_dir(run_id, profile)
         if run_dir is None:
             raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
-        return _build_run_detail(run_dir, _read_run_json(run_dir), client_host(request))
+        # In server mode the client is the login proxy, never the person's machine.
+        host = None if mode_of(request.app).enabled else client_host(request)
+        return _build_run_detail(run_dir, _read_run_json(run_dir), host)
+
+    @router.get(
+        "/runs/{run_id}/evidence_md",
+        responses={
+            400: {"description": BAD_REQUEST_TEXT},
+            404: {"description": NOT_FOUND_TEXT},
+            500: {"description": SERVER_ERROR_TEXT},
+        },
+    )
+    async def export_group_evidence(
+        run_id: str,
+        profile: ProfileDep,
+        x_vf_lang: Annotated[str | None, Header(alias=LANG_HEADER)] = None,
+    ) -> Response:
+        """Render a replicate group's evidence report (markdown), like the run card.
+
+        English when the request names no language, as the card. Each seed's
+        record is read only from inside the profile's models folder.
+        """
+        run_dir = find_run_dir(run_id, profile)
+        if run_dir is None:
+            raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
+        data = _read_run_json(run_dir)
+        if not is_replicate_group(data):
+            raise HTTPException(400, tr("evidence.not_replicates", run_id=run_id))
+        children = read_group_children(
+            data, profile.models_dir, confine=not profile.is_default
+        )
+        with using_lang(parse_lang(x_vf_lang) or "en"):
+            md = render_group_evidence_markdown(run_dir, data, children)
+        filename = f"{data.get('experiment', run_dir.name)}_{run_dir.name}_evidence.md"
+        return Response(
+            content=md,
+            media_type="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
 
     @router.delete(
         "/runs/{run_id}",
@@ -103,13 +150,20 @@ def build_runs_router(
         Safety:
         - Must resolve to a directory under the profile's models folder (no path
           traversal), which is ``_MODELS_DIR`` for the default profile (ADR-114).
-        - Refuses to delete the run that is currently executing.
+        - Refuses a run that is executing, queued (a resume writes into the old
+          folder) or being exported, and holds exports off while it deletes.
         """
         run_dir = find_run_dir(run_id, profile)
         if run_dir is None:
             raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
-
-        _delete_run_directory(run_id, run_dir, profile, run_state(run_id))
+        if not exports.reserve(run_dir):
+            raise HTTPException(409, tr("run.delete_busy"))
+        try:
+            if _LANES.is_writing(run_id, run_dir, profile.slug):
+                raise HTTPException(409, tr("run.delete_busy"))
+            _delete_run_directory(run_id, run_dir, profile, _run_state(run_id))
+        finally:
+            exports.release(run_dir)
         return {"run_id": run_id, "status": "deleted"}
 
     return router
@@ -118,10 +172,8 @@ def build_runs_router(
 def _read_run_json(run_dir: Path) -> dict[str, Any]:
     """Read the run file and map parsing errors to the existing HTTP response."""
     try:
-        data: dict[str, Any] = json.loads(
-            (run_dir / RUN_FILENAME).read_text(encoding="utf-8")
-        )
-        return data
+        # A newer contract version is refused here too, with its message (ADR-275).
+        return load_run_record(run_dir / RUN_FILENAME)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(500, tr(RUN_BAD_JSON_KEY, error=exc)) from exc
 
@@ -141,6 +193,20 @@ def _run_dataset(data: dict[str, Any]) -> DatasetInfo | None:
         digest=fingerprint.get("digest") or None,
         note=fingerprint.get("note"),
     )
+
+
+def _dataset_cleanup(data: dict[str, Any]) -> list[DatasetCleanup]:
+    """The datasets deleted after the run (ADR-249); a damaged entry is skipped."""
+    entries = data.get("dataset_cleanup")
+    if not isinstance(entries, list):
+        return []
+    cleanup: list[DatasetCleanup] = []
+    for entry in entries:
+        try:
+            cleanup.append(DatasetCleanup.model_validate(entry))
+        except ValueError:
+            continue
+    return cleanup
 
 
 def read_mlflow_status(run_dir: Path) -> MlflowStatus | None:
@@ -211,6 +277,7 @@ def _build_run_detail(
         stopped=bool(data.get("stopped")),
         group_id=data.get("group_id"),
         group=data.get("group") if isinstance(data.get("group"), dict) else None,
+        dataset_cleanup=_dataset_cleanup(data),
         task=task,
         can_reveal=can_reveal(host),
         metric_directions=metric_directions(task, metrics, history),
@@ -240,5 +307,11 @@ def _delete_run_directory(
     if not resolved.is_dir():
         raise HTTPException(404, tr("run.dir_missing", path=resolved))
 
-    shutil.rmtree(resolved)
+    try:
+        shutil.rmtree(resolved)
+    except OSError as exc:
+        # A file still open elsewhere (Windows) must not become a 500.
+        raise HTTPException(
+            409, tr("run.delete_failed", error=exc.strerror or exc)
+        ) from exc
     logger.info("GUI: deleted run {} at {}", run_id, resolved)

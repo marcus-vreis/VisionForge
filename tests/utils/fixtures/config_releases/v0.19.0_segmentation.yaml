@@ -1,0 +1,46 @@
+# Fixture: verbatim copy of `git show v0.19.0:configs/segmentation.yaml` (config schema v1, no schema_version field).
+# Do not edit: tests/utils/test_config_migration_from_releases.py migrates it.
+# Example semantic-segmentation config (paired image/mask dataset). Copy, point
+# `data` at your dataset, then run:  visionforge run configs/segmentation.yaml
+name: segmentation_example
+task: segmentation
+
+model:
+  # unet, deeplabv3_resnet50/101, deeplabv3_mobilenet_v3_large,
+  # fcn_resnet50/101, lraspp_mobilenet_v3_large
+  name: deeplabv3_resnet50
+  num_classes: 2              # including background
+  pretrained: true
+
+data:
+  # Per-split dirs, each with an images and a masks subdir; image/mask pair by
+  # filename stem (img001.jpg <-> img001.png). Masks are single-channel class ids.
+  base_dir: datasets/my_segmentation_dataset
+  images_subdir: images
+  masks_subdir: masks
+  train_dir: train
+  val_dir: val
+  test_dir: test              # optional
+  image_size: 512
+  ignore_index: 255           # void pixels excluded from loss/metrics
+
+training:
+  learning_rate: 0.001
+  epochs: 50
+  batch_size: 8
+  loss: cross_entropy         # cross_entropy | dice | combined
+  optimizer: adam
+  early_stopping_patience: 10
+
+# Optional transfer learning over a pretrained backbone (ADR-047). Best for the
+# torchvision families (ImageNet-pretrained); U-Net has no pretrained weights.
+# Omit the whole block for standard full-network training (the default).
+# transfer_learning:
+#   mode: feature_extraction      # feature_extraction (freeze backbone, train head) | fine_tuning
+#   backbone_lr_multiplier: 0.1   # fine_tuning only: backbone LR = learning_rate * this
+
+output:
+  models_dir: outputs/models
+
+device:
+  kind: cuda

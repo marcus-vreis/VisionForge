@@ -155,11 +155,16 @@ def load_user_tasks(directory: Path | str | None = None) -> list[TaskInfo]:
 
 
 def _import_file(path: Path) -> None:
+    import_task_file(path)
+
+
+def import_task_file(path: Path) -> str | None:
+    """Import one task file so its decorators run; why it failed, or None."""
     module_name = user_task_module_name(path)
     spec = importlib.util.spec_from_file_location(module_name, path)
     if spec is None or spec.loader is None:
         logger.warning("Could not load user-task file: {}", path)
-        return
+        return "not a Python file that can be loaded"
     module = importlib.util.module_from_spec(spec)
     # Registered in sys.modules *before* executing, which is what lets Pydantic
     # resolve the task Config's annotations. The scaffold starts every task file
@@ -176,6 +181,8 @@ def _import_file(path: Path) -> None:
     except Exception as exc:  # noqa: BLE001
         sys.modules.pop(module_name, None)
         logger.warning("Failed to import user-task file {}: {}", path, exc)
+        return f"{type(exc).__name__}: {exc}"
+    return None
 
 
 def get_task(key: str, *, user_tasks_dir: Path | str | None = None) -> TaskInfo:
@@ -206,6 +213,7 @@ __all__ = [
     "TaskInfo",
     "clear_task_registry",
     "get_task",
+    "import_task_file",
     "load_user_tasks",
     "register_task",
     "registered_tasks",
