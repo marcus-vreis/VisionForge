@@ -24,6 +24,9 @@ de fazer o primeiro commit.
 - **Pesos, nunca.** Eles têm outros destinos: Hugging Face Hub e Zenodo.
 - O dataset.
 - Os caminhos locais do `run.json` e o usuário e a senha dos endereços nele.
+- Atenção: o README não passa por essa limpeza. Se o nome do modelo, numa tarefa
+  própria ou num `run.json` importado, tiver um caminho local ou um endereço com
+  credencial, ele sai inteiro na linha "Model". Confira antes de enviar.
 - Épocas além da 200ª na tabela do README (o `run.json` guarda todas).
 - Um repositório novo: o VisionForge **não cria** repositório.
 
