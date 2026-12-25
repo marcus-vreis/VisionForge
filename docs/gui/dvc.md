@@ -30,7 +30,8 @@ continua em stage. Com um remoto padrão configurado, roda também o
 - Nenhum `git push`: publicar o repositório fica com você.
 - Nenhuma configuração de remoto: use `dvc remote add` fora da página; ela só
   usa o remoto padrão.
-- Os caminhos locais do `run.json` e do `params.yaml`.
+- Os caminhos locais do `run.json` e do `params.yaml`, e o usuário e a senha dos
+  endereços neles.
 
 ## Token e escopo mínimo
 

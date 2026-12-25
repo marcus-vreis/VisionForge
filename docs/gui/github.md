@@ -23,7 +23,7 @@ de fazer o primeiro commit.
 
 - **Pesos, nunca.** Eles têm outros destinos: Hugging Face Hub e Zenodo.
 - O dataset.
-- Os caminhos locais do `run.json`.
+- Os caminhos locais do `run.json` e o usuário e a senha dos endereços nele.
 - Épocas além da 200ª na tabela do README (o `run.json` guarda todas).
 - Um repositório novo: o VisionForge **não cria** repositório.
 

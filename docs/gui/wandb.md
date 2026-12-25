@@ -26,7 +26,8 @@ comparações, réplicas e continuações não são enviados.
 - O `run.json`: ele traz o caminho do dataset e as pastas da config.
 - Código, git, console, estatísticas do sistema, nome da máquina,
   `requirements.txt` e linha de comando: tudo isso é desligado no envio.
-- Parâmetros com nome de segredo ou caminho, como no MLflow.
+- Parâmetros com nome de segredo ou caminho, e o usuário e a senha de um
+  endereço, como no MLflow.
 - Dataset, pesos e gráficos.
 - O que o `wandb login` do ambiente guarda: o envio usa só a chave do perfil.
 - Atenção: o log `logs/debug.log` do W&B fica neste computador e cita a sua

@@ -37,7 +37,7 @@ The fields that `tests/core/test_run_json_contract.py` holds (the list is `tests
 - The values: numbers, paths, timestamps, the order of keys or of list items.
 - Keys of `environment` and of `dataset_fingerprint` beyond the ones above; their content changed over time and is not dated by release.
 - Anything the readers do not look up inside `config`: the config follows its own `schema_version`.
-- The derived files: the public `run.json` of the GitHub, DVC and Zenodo packages (the record with local paths reduced to names, ADR-174) follows this page, but the Hub package's `run.json` is a metrics projection with its own `export_format`.
+- The derived files: the public `run.json` of the GitHub, DVC and Zenodo packages (the record with local paths reduced to names and addresses without user and password, ADR-174) follows this page, but the Hub package's `run.json` is a metrics projection with its own `export_format`.
 
 ### Gaps: what the tests do not show
 
@@ -108,7 +108,7 @@ Os campos que `tests/core/test_run_json_contract.py` sustenta (a lista está em 
 - Os valores: números, caminhos, horários, a ordem das chaves ou dos itens de lista.
 - Chaves de `environment` e de `dataset_fingerprint` além das citadas; o conteúdo delas mudou com o tempo e não é datado por versão.
 - O que os leitores não consultam dentro de `config`: a config segue a própria `schema_version`.
-- Os arquivos derivados: o `run.json` público dos pacotes de GitHub, DVC e Zenodo (o registro com os caminhos locais reduzidos ao nome, ADR-174) segue esta página, mas o `run.json` do pacote do Hub é uma projeção de métricas com `export_format` próprio.
+- Os arquivos derivados: o `run.json` público dos pacotes de GitHub, DVC e Zenodo (o registro com os caminhos locais reduzidos ao nome e os endereços sem usuário nem senha, ADR-174) segue esta página, mas o `run.json` do pacote do Hub é uma projeção de métricas com `export_format` próprio.
 
 ### Lacunas: o que os testes não mostram
 

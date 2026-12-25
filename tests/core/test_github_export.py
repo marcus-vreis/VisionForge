@@ -316,6 +316,30 @@ def test_text_from_the_record_cannot_break_the_report(tmp_path: Path) -> None:
     assert "\n# injected" not in readme
 
 
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ("https://ana:canary@host.org/m.pt", "https://host.org/m.pt"),
+        ("C:\\Users\\canary\\m.pt", "m.pt"),
+        ("/home/canary/m.pt", "m.pt"),
+    ],
+)
+def test_the_report_follows_the_rule_of_the_public_record(
+    tmp_path: Path, name: str, shown: str
+) -> None:
+    """The README is read from the reduced record, as the run.json beside it."""
+    run_dir = _run(tmp_path)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    record["config"]["task"] = "custom:x"
+    record["config"]["model"] = {"name": name}
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+
+    readme = preview_run(run_dir)["readme"]
+
+    assert "canary" not in readme
+    assert f"- **Model:** {shown}" in readme
+
+
 class _Answer(io.BytesIO):
     def __enter__(self) -> _Answer:
         return self

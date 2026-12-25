@@ -75,10 +75,32 @@ def test_a_path_is_left_out_whatever_the_key_is_called(path: str) -> None:
         r"\Users\ana\labels.csv",
         r"--labels=C:\Users\ana\labels.csv",
         "/data/my folder/labels.csv",
+        "~ms/step/labels.csv",
+        "~ms/step, read from ~/labels.csv",
+        # In a web address the ~ms is an account, whatever follows it.
+        "https://example.org/~ms/step",
     ],
 )
 def test_a_text_that_holds_a_path_in_another_form_is_left_out(text: str) -> None:
     assert public_parameters({"annotations": text, "epochs": 2}) == {"epochs": 2}
+
+
+@pytest.mark.parametrize(
+    ("text", "sent"),
+    [
+        ("https://ana:canary@host.org/x.zip", "https://host.org/x.zip"),
+        ("https://canary@github.com/lab/repo", "https://github.com/lab/repo"),
+        ("ssh://git@github.com/lab/repo", "ssh://git@github.com/lab/repo"),
+        ('https://a.com","b@c.com', 'https://a.com","b@c.com'),
+    ],
+)
+def test_an_address_goes_without_its_user_and_password(text: str, sent: str) -> None:
+    assert public_parameters({"source": text}) == {"source": sent}
+
+
+def test_a_credential_does_not_bring_back_a_text_with_a_path() -> None:
+    text = "https://ana:canary@host.org/x saved in /data/ana/x"
+    assert public_parameters({"source": text, "epochs": 2}) == {"epochs": 2}
 
 
 @pytest.mark.parametrize(
@@ -96,6 +118,9 @@ def test_a_text_that_holds_a_path_in_another_form_is_left_out(text: str) -> None
         "hf-hub:timm/resnet18",
         r"\d+_\w+\.png",
         "~0.5",
+        "~ms/step",
+        "costs ~ms/step on the CPU",
+        "(~imgs/s)",
     ],
 )
 def test_a_text_that_is_not_a_local_path_is_kept(value: str) -> None:
