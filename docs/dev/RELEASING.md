@@ -136,8 +136,9 @@ Other repository settings that are on:
 ADR-139 replaces actions declaring Node 20 with releases declaring Node 24.
 Those releases were checked against upstream `action.yml` on 2026-10-21;
 Dependabot has moved several since. The table follows the workflows:
-`tests/test_releasing_action_versions.py` fails when a version here differs, so
-a Dependabot PR that moves one of these actions needs the row updated too.
+`tests/test_releasing_action_versions.py` fails when a version here differs or
+an action a workflow uses has no row, so a Dependabot PR that moves or adds one
+of these actions needs the row updated too.
 
 | Action | Version |
 |---|---|
@@ -150,6 +151,10 @@ a Dependabot PR that moves one of these actions needs the row updated too.
 | [setup-uv](https://github.com/astral-sh/setup-uv/releases/tag/v10.4.2) | `v10.4.2` |
 | [action-gh-release](https://github.com/softprops/action-gh-release/releases/tag/v3.1.0) | `v3.1.0` |
 | [sonarqube-scan-action](https://github.com/SonarSource/sonarqube-scan-action/releases/tag/v9.0.0) | `v9.0.0` |
+| [setup-buildx-action](https://github.com/docker/setup-buildx-action/releases/tag/v4.4.1) | `v4.4.1` |
+| [build-push-action](https://github.com/docker/build-push-action/releases/tag/v7.4.0) | `v7.4.0` |
+| [gh-action-pypi-publish](https://github.com/pypa/gh-action-pypi-publish/tree/release/v1) | `release/v1` |
+| [openjournals-draft-action](https://github.com/openjournals/openjournals-draft-action/tree/master) | `master` |
 
 The pre-commit composite action was replaced with explicit install/cache/run
 steps because its internal cache action still declared Node 20. Hosted runners
