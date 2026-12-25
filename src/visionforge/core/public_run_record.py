@@ -19,6 +19,16 @@ from typing import Any
 # quote or > followed by a delimiter closes the address, as in "https://a.com","b@c.com";
 # any other may be part of a password.
 _USER_INFO = re.compile(r"://((?:(?![\"'>][\s,;:)\]}>])[^\s/?#])*)@")
+# The short form of a Git remote, user@host:path, with no scheme. The user starts the
+# text or follows a delimiter, never a slash, where the @ is in a path. The host has a
+# letter or is an IP, which leaves mAP@0.5:0.95 alone, and the path has a slash or ends
+# in .git, which tells it from an e-mail address or a port. pkg@https://... is no host.
+_DELIMITER = r"\s'\"`<>()\[\]{}|,;:="
+_SHORT_HOST = r"(?:[\d.-]*[A-Za-z][\w.-]*|\d+(?:\.\d+){3}|\[[\da-fA-F:.]+\])"
+_SHORT_USER = re.compile(
+    rf"(?<![^{_DELIMITER}])([^{_DELIMITER}\\/]+)@"
+    rf"(?={_SHORT_HOST}:(?!//)[^\s'\"<>|,;@]*?(?:/|\.git\b))"
+)
 # The user every Git host shares over SSH: no secret, and the address needs it.
 _SHARED_GIT_USER = "git"
 # A file: address (file:///home/..., file:///C:/..., file://server/...) names the
@@ -62,12 +72,20 @@ def without_local_paths(value: Any) -> Any:
 
 
 def without_user_info(text: str) -> str:
-    """``text`` with no user or password in an address; ``git@`` alone stays."""
-    return _USER_INFO.sub(_address_start, text)
+    """``text`` with no user or password in an address; ``git@`` alone stays.
+
+    Both forms count: ``scheme://user:password@host`` and ``user@host:path``.
+    """
+    text = _USER_INFO.sub(_address_start, text)
+    return _SHORT_USER.sub(_short_address_start, text)
 
 
 def _address_start(address: re.Match[str]) -> str:
     return address.group() if address.group(1) == _SHARED_GIT_USER else "://"
+
+
+def _short_address_start(user: re.Match[str]) -> str:
+    return user.group() if user.group(1) == _SHARED_GIT_USER else ""
 
 
 def _text_without_local_paths(text: str) -> str:

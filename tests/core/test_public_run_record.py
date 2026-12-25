@@ -128,6 +128,80 @@ def test_an_address_without_a_credential_is_unchanged(value: str) -> None:
     assert without_local_paths(value) == value
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("canary@interno.example:repos/x.git", "interno.example:repos/x.git"),
+        ("canary@interno.example:x.git", "interno.example:x.git"),
+        ("canary@servidor:dados/gatos", "servidor:dados/gatos"),
+        ("canary@10.0.0.5:repos/x.git", "10.0.0.5:repos/x.git"),
+        ("canary@[::1]:repos/x.git", "[::1]:repos/x.git"),
+        ("canary@host.org:~/x.git", "host.org:x.git"),
+        ("canary@host.org:/home/ana/x.git", "host.org:x.git"),
+        # The login may be an e-mail address.
+        ("canary@lab.org@host.org:repos/x.git", "host.org:repos/x.git"),
+        (
+            "clonado de canary@host.org:lab/x.git, em ~/x.csv",
+            "clonado de host.org:lab/x.git, em x.csv",
+        ),
+        ("--origin=canary@host.org:lab/x.git", "--origin=host.org:lab/x.git"),
+        ('{"origin":"canary@host.org:lab/x.git"}', '{"origin":"host.org:lab/x.git"}'),
+        (
+            "git@github.com:lab/x.git e canary@host.org:lab/y.git",
+            "git@github.com:lab/x.git e host.org:lab/y.git",
+        ),
+    ],
+)
+def test_a_short_git_address_loses_its_user(value: str, expected: str) -> None:
+    assert without_local_paths(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        # An e-mail address in free text.
+        "a@b.com",
+        "Contato: ana@lab.org.",
+        "ana@lab.org: ver pasta dados/gatos",
+        "mailto:ana@lab.org",
+        "ana@lab.org:urgente",
+        # A host and its port.
+        "localhost:8080",
+        "host.org:5432/dados",
+        "ana@lab.org:8080",
+        # Text with a colon.
+        "treino: dados/gatos",
+        "10:30",
+        # A metric, a digest and a package version also hold an @ and a colon.
+        "mAP@0.5:0.95",
+        "mAP@0.5:0.95/val",
+        "mAP@50:95",
+        "lab/imagem@sha256:0a1b2c",
+        "torch@https://host.org/x.whl",
+        # The @ is in the path of an address or of a file.
+        "https://host.org/lab/x@v1:a/b",
+        "dados/ana@lab:a/b.csv",
+    ],
+)
+def test_text_that_is_not_a_short_git_address_is_unchanged(value: str) -> None:
+    assert without_local_paths(value) == value
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (r"C:\dados\x.csv", "x.csv"),
+        ("C:/dados/ana@lab.org/x.csv", "x.csv"),
+        (r"lido de C:\dados\ana@lab.org: a/b", "lido de ana@lab.org: a/b"),
+        ("lido de C:/dados/ana@lab:a/b agora", "lido de b agora"),
+    ],
+)
+def test_a_windows_path_with_an_at_sign_is_only_a_path(
+    value: str, expected: str
+) -> None:
+    assert without_local_paths(value) == expected
+
+
 def test_nested_records_are_rebuilt_and_other_values_kept() -> None:
     record = {
         "config": {
