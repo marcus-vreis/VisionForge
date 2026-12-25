@@ -1,5 +1,3 @@
-# Fixture: verbatim copy of `git show v0.22.0:research/workflow_benchmark/results/real-v1/det/seed37/vf/config.yaml` (config schema v1).
-# Do not edit: tests/utils/test_config_migration_from_releases.py migrates it.
 schema_version: 1
 name: real_det_s37
 task: detection

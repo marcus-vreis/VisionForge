@@ -1,5 +1,3 @@
-# Fixture: verbatim copy of `git show v0.22.3:configs/baseline.yaml` (config schema v2).
-# Do not edit: tests/utils/test_config_migration_from_releases.py migrates it.
 # Example classification config (ResNet50 binary classification). Copy, point
 # `data.base_dir` at your dataset (train/val/test class subdirs), then run:
 #   visionforge run configs/baseline.yaml

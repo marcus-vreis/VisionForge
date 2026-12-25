@@ -1,17 +1,23 @@
 """Configs written by 0.x releases migrate to the current schema (ADR-039).
 
 Every fixture in ``fixtures/config_releases/`` is a file a release shipped or a
-run of that release wrote, copied verbatim from its git tag (the tag and path
-are in ``RELEASES`` and in the first line of each YAML). The steps of
-``migrate_config_dict`` so far (v1 -> v2, ADR-158; v2 -> v3, ADR-242) change
-no shape: the fields they added have defaults that keep an old file training
-as written. So each test checks that a real file reaches the current version,
-validates in the current schema and keeps every value it wrote.
+run wrote, copied byte for byte from its git tag. The example
+configs in ``configs/`` are there for every tag from ``v0.1.0`` to ``v0.24.0``,
+one fixture per distinct content: ``Release.tags`` lists the tags that hold it
+and ``Release.blob`` is its git object id, so ``git rev-parse <tag>:<source>``
+checks the copy. The steps of ``migrate_config_dict`` so far (v1 -> v2, ADR-158;
+v2 -> v3, ADR-242) change no shape: the fields they added have defaults that
+keep an old file training as written. So each test checks that a real file
+reaches the current version, validates in the current schema and keeps every
+value it wrote. A field the file leaves out is not covered: it takes the default
+of the build that loads it (see the README of the fixtures).
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
+from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,14 +39,40 @@ from visionforge.utils.segmentation_config import load_segmentation_config
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "config_releases"
 
+# Every 0.x tag, oldest first. 0.2.0 has a CHANGELOG entry and no tag.
+TAGS = tuple(
+    """
+    v0.1.0 v0.3.0 v0.3.1 v0.4.0 v0.5.0 v0.5.1 v0.6.0 v0.7.0 v0.8.0 v0.9.0 v0.9.1
+    v0.10.0 v0.11.0 v0.12.0 v0.13.0 v0.14.0 v0.15.0 v0.16.0 v0.17.0 v0.18.0 v0.18.1
+    v0.18.2 v0.19.0 v0.20.0 v0.20.1 v0.20.2 v0.21.0 v0.22.0 v0.22.1 v0.22.2 v0.22.3
+    v0.23.0 v0.24.0
+    """.split()
+)
+
+# The config files each of those tags ships, and the loader of the task of each.
+SHIPPED: dict[str, Callable[[Path], BaseModel]] = {
+    "configs/baseline.yaml": load_config,
+    "configs/synthetic_test.yaml": load_config,
+    "configs/regression.yaml": load_regression_config,
+    "configs/segmentation.yaml": load_segmentation_config,
+    "configs/anomaly.yaml": load_anomaly_config,
+    "configs/detection.yaml": load_detection_config,
+}
+
+
+def _tags(first: str, last: str) -> tuple[str, ...]:
+    """The tags from ``first`` to ``last``, both included."""
+    return TAGS[TAGS.index(first) : TAGS.index(last) + 1]
+
 
 @dataclass(frozen=True)
 class Release:
-    """A config file from a 0.x release and the loader its task uses."""
+    """A config file from 0.x releases and the loader its task uses."""
 
     fixture: str
-    tag: str
+    tags: tuple[str, ...]  # every tag whose ``source`` is this exact file
     source: str
+    blob: str  # ``git rev-parse <tag>:<source>``
     written_version: int | None  # ``None``: the file has no ``schema_version``
     loader: Callable[[Path], BaseModel]
 
@@ -50,70 +82,110 @@ class Release:
         return 1 if self.written_version is None else self.written_version
 
 
+def _shipped(
+    fixture: str, first: str, last: str, source: str, blob: str, version: int | None
+) -> Release:
+    return Release(fixture, _tags(first, last), source, blob, version, SHIPPED[source])
+
+
 RELEASES = [
-    Release(
-        "v0.19.0_synthetic_test.yaml",
-        "v0.19.0",
+    _shipped(
+        "v0.1.0_synthetic_test.yaml",
+        "v0.1.0",
+        "v0.6.0",
         "configs/synthetic_test.yaml",
+        "10ed365efd9d8c9072f529562f7d72e2457588dd",
         None,
-        load_config,
     ),
-    Release(
+    _shipped(
+        "v0.19.0_synthetic_test.yaml",
+        "v0.7.0",
+        "v0.24.0",
+        "configs/synthetic_test.yaml",
+        "8179e8db5fc07e489ff9784a789be7263055292c",
+        None,
+    ),
+    _shipped(
         "v0.19.0_regression.yaml",
-        "v0.19.0",
+        "v0.1.0",
+        "v0.24.0",
         "configs/regression.yaml",
+        "466b6ca394286f1f487a13b6ba58ade98f9e7542",
         None,
-        load_regression_config,
     ),
-    Release(
+    _shipped(
         "v0.19.0_segmentation.yaml",
-        "v0.19.0",
+        "v0.1.0",
+        "v0.24.0",
         "configs/segmentation.yaml",
+        "4a80fd655953ea62b1383feb2dd3fe080d966b1c",
         None,
-        load_segmentation_config,
     ),
-    Release(
+    _shipped(
         "v0.19.0_anomaly.yaml",
-        "v0.19.0",
+        "v0.1.0",
+        "v0.24.0",
         "configs/anomaly.yaml",
+        "53c552cf285e805507282f96fdc91ea055fbe92c",
         None,
-        load_anomaly_config,
     ),
-    Release(
+    _shipped(
         "v0.19.0_detection.yaml",
-        "v0.19.0",
+        "v0.1.0",
+        "v0.24.0",
         "configs/detection.yaml",
+        "3abc6391e0983a864d48a0fb388a7a9ffeeee430",
         None,
-        load_detection_config,
     ),
-    Release(
-        "v0.19.0_baseline.yaml", "v0.19.0", "configs/baseline.yaml", 1, load_config
+    _shipped(
+        "v0.19.0_baseline.yaml",
+        "v0.1.0",
+        "v0.21.0",
+        "configs/baseline.yaml",
+        "cd8c74446ada79a3e363c66fddecb66a0ca238b3",
+        1,
+    ),
+    _shipped(
+        "v0.22.3_baseline.yaml",
+        "v0.22.0",
+        "v0.23.0",
+        "configs/baseline.yaml",
+        "b0ffc0af932a58d2638a362ff1f06fffa7f6cbd7",
+        2,
+    ),
+    _shipped(
+        "v0.24.0_baseline.yaml",
+        "v0.24.0",
+        "v0.24.0",
+        "configs/baseline.yaml",
+        "ebece06639539c4aba2b6ab2f7452eff8ce7aef8",
+        3,
     ),
     # The `config` block of a run.json a v1 build wrote. `visionforge
     # reproduce` writes this block back to a YAML and loads it.
     Release(
         "v0.22.0_seed_variance_run.json",
-        "v0.22.0",
+        _tags("v0.22.0", "v0.24.0"),
         "research/seed_variance/runs/seedvar_beans_convnext_tiny_baseline_s0.json",
+        "090a26af468507363910ed6cd7119cf6ca14d84b",
         1,
         load_config,
     ),
     Release(
         "v0.22.0_workflow_benchmark_seg.yaml",
-        "v0.22.0",
+        _tags("v0.22.0", "v0.24.0"),
         "research/workflow_benchmark/results/real-v1/seg/seed37/vf/config.yaml",
+        "fc66c6b07bda57cd77f5cea5b930020c4677b61c",
         1,
         load_segmentation_config,
     ),
     Release(
         "v0.22.0_workflow_benchmark_det.yaml",
-        "v0.22.0",
+        _tags("v0.22.0", "v0.24.0"),
         "research/workflow_benchmark/results/real-v1/det/seed37/vf/config.yaml",
+        "4ca7a5d3d9caa63bebbdd6b209bd6e05dea97efc",
         1,
         load_detection_config,
-    ),
-    Release(
-        "v0.22.3_baseline.yaml", "v0.22.3", "configs/baseline.yaml", 2, load_config
     ),
 ]
 
@@ -169,13 +241,37 @@ def _same(written: Any, loaded: Any) -> bool:
 
 def test_every_schema_below_the_current_one_has_a_real_config() -> None:
     """A schema bump fails here until a real file of the old version is added."""
-    covered = {release.schema_version for release in RELEASES}
-    assert covered == set(range(1, CURRENT_SCHEMA_VERSION))
+    versions = {release.schema_version for release in RELEASES}
+    # A file of the current version may be here too; one of a later version may not.
+    assert versions - {CURRENT_SCHEMA_VERSION} == set(range(1, CURRENT_SCHEMA_VERSION))
     assert None in {release.written_version for release in RELEASES}
+
+
+def test_every_tag_has_each_config_it_shipped() -> None:
+    """Each tag and file under ``configs/`` is held by exactly one fixture."""
+    held = Counter(
+        (tag, release.source)
+        for release in RELEASES
+        if release.source in SHIPPED
+        for tag in release.tags
+    )
+    assert held == Counter((tag, source) for tag in TAGS for source in SHIPPED)
+
+
+def test_every_fixture_on_disk_is_listed() -> None:
+    on_disk = {p.name for p in _FIXTURES.iterdir() if p.name != "README.md"}
+    assert on_disk == {release.fixture for release in RELEASES}
 
 
 @pytest.mark.parametrize("release", RELEASES, ids=lambda r: r.fixture)
 class TestReleaseConfigMigrates:
+    def test_the_fixture_is_the_file_git_has(self, release: Release) -> None:
+        """Byte for byte: the git object id is the hash of the file's content."""
+        content = (_FIXTURES / release.fixture).read_bytes()
+        header = b"blob %d\0" % len(content)
+        digest = hashlib.sha1(header + content, usedforsecurity=False).hexdigest()
+        assert digest == release.blob
+
     def test_the_fixture_has_the_version_it_is_listed_with(
         self, release: Release
     ) -> None:

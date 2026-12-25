@@ -81,14 +81,23 @@ _TASK_OF = {
 }
 # The release that wrote each real record kept as a fixture, and what it was.
 OLD_RECORDS = {
+    "v0.17.0_classification.json": ("classification", "v0.17.0"),
+    "v0.17.0_classification_stopped.json": ("classification", "v0.17.0"),
     "v0.18.2_classification.json": ("classification", "v0.18.2"),
     "v0.18.2_segmentation.json": ("segmentation", "v0.18.2"),
     "v0.18.2_detection.json": ("detection", "v0.18.2"),
-    # Kept with the config-migration fixtures (tests/utils/fixtures/config_releases).
+    "v0.23.0_classification.json": ("classification", "v0.23.0"),
+    # Kept with the config-migration fixtures (tests/utils/fixtures/config_releases),
+    # and named there after the tag that published it.
     "../../../utils/fixtures/config_releases/v0.22.0_seed_variance_run.json": (
         "classification",
-        "v0.22.0",
+        "v0.14.0",
     ),
+}
+# The records whose own file says "unknown": the release comes from another file of the
+# same tag (see the README of the fixtures).
+DATED_ELSEWHERE = {
+    "../../../utils/fixtures/config_releases/v0.22.0_seed_variance_run.json"
 }
 
 
@@ -555,15 +564,12 @@ def old_run(
 class TestRecordsOfEarlierReleases:
     """``run.json`` files that real releases wrote still go through every reader."""
 
-    def test_the_fixtures_are_what_their_name_says(
-        self, old_run: tuple[Path, Record, str, str]
-    ) -> None:
-        _, record, _task, release = old_run
-        recorded = record["environment"].get("visionforge")
-        # The seed-variance export predates the run record carrying a release: it says
-        # "unknown", and its release is the tag the file was found at (see README).
-        if recorded != "unknown":
-            assert f"v{recorded}" == release
+    @pytest.mark.parametrize("name", sorted(OLD_RECORDS))
+    def test_the_release_is_the_one_the_record_says(self, name: str) -> None:
+        _task, release = OLD_RECORDS[name]
+        recorded = _read(_old(name))["environment"]["visionforge"]
+        expected = "unknown" if name in DATED_ELSEWHERE else release.removeprefix("v")
+        assert recorded == expected
 
     def test_no_field_of_an_old_record_is_missing_from_the_inventory(
         self, old_run: tuple[Path, Record, str, str]
@@ -616,7 +622,8 @@ class TestRecordsOfEarlierReleases:
         sent: list[tuple[str, Any]] = []
         run_trackers.export_run_record([lambda _dir: _Recorder(sent)], run_dir)  # type: ignore[list-item,return-value]
         assert [kind for kind, _ in sent].count("epoch") == len(record["history"])
-        assert sent[-1] == ("finish", "FINISHED")
+        status = "KILLED" if record["stopped"] else "FINISHED"
+        assert sent[-1] == ("finish", status)
 
     def test_it_goes_into_a_bundle_and_back_out(
         self, old_run: tuple[Path, Record, str, str], tmp_path: Path
@@ -635,11 +642,12 @@ class TestRecordsOfEarlierReleases:
     def test_reproduce_reads_the_recorded_numbers_and_the_environment(
         self, old_run: tuple[Path, Record, str, str], tmp_path: Path
     ) -> None:
-        run_dir, record, task, _ = old_run
+        run_dir, record, _, _ = old_run
         bundle = tmp_path / "old.zip"
         experiment_bundle.export_experiment_bundle(run_dir, bundle)
         read = reproduce.read_bundle_record(bundle)
-        assert reproduce.task_of(read.record, read.config) in {task, "multiclass"}
+        # Classification is known by its problem type: "binary" or "multiclass".
+        assert reproduce.task_of(read.record, read.config) == record["config"]["task"]
         diff = reproduce.environment_diff(record, record)
         assert diff["torch"]["recorded"] == record["environment"].get("torch")
         # A record that predates a field is read as "not recorded", never as a crash.
