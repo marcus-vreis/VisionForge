@@ -161,6 +161,10 @@ def test_the_preview_has_a_report_the_record_and_the_charts_but_no_weights(
     assert "| 2 | 0.3 | 0.9 |" in readme
     assert "![loss](figures/loss.png)" in readme
     assert "weights are not in this repository" in readme
+    assert (
+        "with this computer's paths reduced to their final name and its addresses "
+        "without user or password." in readme
+    )
     # The same run elsewhere on disk is the same package.
     assert preview_run(_run(tmp_path / "again"))["digest"] == preview["digest"]
 

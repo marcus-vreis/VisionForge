@@ -115,7 +115,7 @@ def _readme(data: dict[str, Any], folder: str, figures: list[str], weights: str)
         "## Files",
         "",
         "- `run.json`: the run record, with this computer's paths reduced to their "
-        "final name.",
+        "final name and its addresses without user or password.",
         weights,
         "",
         "Exported by VisionForge.",
