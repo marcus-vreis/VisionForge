@@ -41,7 +41,8 @@ mostra que a exportação ficou indisponível.
   e as chaves terminadas em `_dir`) ficam de fora, e também todo texto em que
   um caminho da sua máquina é reconhecido, qualquer que seja o nome. Um
   endereço com credencial (`https://usuario:token@host/...`) vai sem usuário nem
-  senha. É a mesma seleção usada pelo Weights & Biases e pelo Comet. O Hugging Face Hub não
+  senha, e um remoto git na forma curta (`usuario@host:pasta/repo.git`) vai sem
+  o usuário, salvo se for `git`. É a mesma seleção usada pelo Weights & Biases e pelo Comet. O Hugging Face Hub não
   recebe parâmetros da config, só o nome da arquitetura e as métricas.
 - O dataset, os pesos e os gráficos não são copiados.
 - Atenção: o `run.json` anexado é o registro completo, com os caminhos da
