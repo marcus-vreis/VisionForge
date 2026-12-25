@@ -1,7 +1,7 @@
 """Configs written by 0.x releases migrate to the current schema (ADR-039).
 
 Every fixture in ``fixtures/config_releases/`` is a file a release shipped or a
-run of that release wrote, copied byte for byte from its git tag. The example
+run wrote, copied byte for byte from its git tag. The example
 configs in ``configs/`` are there for every tag from ``v0.1.0`` to ``v0.24.0``,
 one fixture per distinct content: ``Release.tags`` lists the tags that hold it
 and ``Release.blob`` is its git object id, so ``git rev-parse <tag>:<source>``

@@ -86,11 +86,18 @@ OLD_RECORDS = {
     "v0.18.2_classification.json": ("classification", "v0.18.2"),
     "v0.18.2_segmentation.json": ("segmentation", "v0.18.2"),
     "v0.18.2_detection.json": ("detection", "v0.18.2"),
-    # Kept with the config-migration fixtures (tests/utils/fixtures/config_releases).
+    "v0.23.0_classification.json": ("classification", "v0.23.0"),
+    # Kept with the config-migration fixtures (tests/utils/fixtures/config_releases),
+    # and named there after the tag that published it.
     "../../../utils/fixtures/config_releases/v0.22.0_seed_variance_run.json": (
         "classification",
-        "v0.22.0",
+        "v0.14.0",
     ),
+}
+# The records whose own file says "unknown": the release comes from another file of the
+# same tag (see the README of the fixtures).
+DATED_ELSEWHERE = {
+    "../../../utils/fixtures/config_releases/v0.22.0_seed_variance_run.json"
 }
 
 
@@ -557,15 +564,12 @@ def old_run(
 class TestRecordsOfEarlierReleases:
     """``run.json`` files that real releases wrote still go through every reader."""
 
-    def test_the_fixtures_are_what_their_name_says(
-        self, old_run: tuple[Path, Record, str, str]
-    ) -> None:
-        _, record, _task, release = old_run
-        recorded = record["environment"].get("visionforge")
-        # The seed-variance export predates the run record carrying a release: it says
-        # "unknown", and its release is the tag the file was found at (see README).
-        if recorded != "unknown":
-            assert f"v{recorded}" == release
+    @pytest.mark.parametrize("name", sorted(OLD_RECORDS))
+    def test_the_release_is_the_one_the_record_says(self, name: str) -> None:
+        _task, release = OLD_RECORDS[name]
+        recorded = _read(_old(name))["environment"]["visionforge"]
+        expected = "unknown" if name in DATED_ELSEWHERE else release.removeprefix("v")
+        assert recorded == expected
 
     def test_no_field_of_an_old_record_is_missing_from_the_inventory(
         self, old_run: tuple[Path, Record, str, str]

@@ -1,7 +1,7 @@
 # Configs from 0.x releases
 
-Byte-for-byte copies of configs that a VisionForge release shipped or that a run of
-that release wrote. `tests/utils/test_config_migration_from_releases.py` migrates each
+Byte-for-byte copies, taken from git tags, of configs that a VisionForge release shipped
+or that a run wrote. `tests/utils/test_config_migration_from_releases.py` migrates each
 to the current `schema_version` (ADR-039) and checks that it validates and keeps every
 value it wrote. The test also holds the git object id of each file, so
 `git show <tag>:<path>` and the fixture cannot drift apart.
@@ -31,13 +31,14 @@ touches `configs/`.
 ## Configs a run wrote
 
 A sample of the ones published with the research artifacts, one per task those cover; the
-same in every tag from `v0.22.0` to `v0.24.0`.
+same in every tag from `v0.22.0` to `v0.24.0`. The name of each file is the tag that
+published it, not the release that wrote it.
 
-| Fixture | Source (`git show v0.22.0:<path>`) | `schema_version` in the file |
-|---|---|---|
-| `v0.22.0_seed_variance_run.json` | `research/seed_variance/runs/seedvar_beans_convnext_tiny_baseline_s0.json` | 1 |
-| `v0.22.0_workflow_benchmark_seg.yaml` | `research/workflow_benchmark/results/real-v1/seg/seed37/vf/config.yaml` | 1 |
-| `v0.22.0_workflow_benchmark_det.yaml` | `research/workflow_benchmark/results/real-v1/det/seed37/vf/config.yaml` | 1 |
+| Fixture | Written by | Source (`git show v0.22.0:<path>`) | `schema_version` in the file |
+|---|---|---|---|
+| `v0.22.0_seed_variance_run.json` | `0.14.0` (see `tests/core/fixtures/run_json_releases/README.md`) | `research/seed_variance/runs/seedvar_beans_convnext_tiny_baseline_s0.json` | 1 |
+| `v0.22.0_workflow_benchmark_seg.yaml` | `0.18.2` | `research/workflow_benchmark/results/real-v1/seg/seed37/vf/config.yaml` | 1 |
+| `v0.22.0_workflow_benchmark_det.yaml` | `0.18.2` | `research/workflow_benchmark/results/real-v1/det/seed37/vf/config.yaml` | 1 |
 
 ## Known limits
 
