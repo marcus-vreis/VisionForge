@@ -317,9 +317,9 @@ on every field being plain JSON.
 *Since* is the first release tag whose source holds the line that writes the field,
 found with `git grep` over the tags (the oldest tag is `v0.1.0`, 2026-07-29); a field no
 tag holds yet is *unreleased* (after `v0.23.0`, 2026-11-24). It dates the writer, not
-every task. Only releases `0.17.0`, `0.18.2` and `0.22.0` have a real record in git
-(fixtures in `tests/core/fixtures/run_json_releases/`), so no record proves a field for
-the releases between `0.1.0` and `0.16.0`. The keys inside `environment` and the content of
+every task. The real records in git were written by `0.14.0`, `0.17.0`, `0.18.2` and
+`0.23.0` only (`tests/core/fixtures/run_json_releases/README.md` lists them and says how
+each was dated), so no record proves a field for any other release. The keys inside `environment` and the content of
 `dataset_fingerprint` changed over time and are *undetermined* by release.
 
 Inside the records, a reader depends on these names (the tests fail when one goes):
@@ -371,13 +371,14 @@ re-running on other folds.
 checked field by field (names, JSON types, no undeclared field). The readers: a spy
 records the fields that each consumer reads and the test asserts the set, so a consumer
 that starts depending on a new field, or a writer that drops a field a consumer reads,
-fails. Old records: two real `0.17.0` records (classification, one finished and one
-stopped), three `0.18.2` records (classification, segmentation, detection) and one
-`0.22.0` public record go through every reader. A test keeps the
+fails. Old records: one real `0.14.0` record and one `0.23.0` record (classification,
+public form), two `0.17.0` records (classification, one finished and one stopped) and
+three `0.18.2` records (classification, segmentation, detection) go through every reader. A test keeps the
 table above equal to the spec.
 
 **What it does not hold.** No real record of regression or anomaly from an earlier
-release is in git, and none from `0.1.0` to `0.16.0`; no old group record (replicates,
+release is in git, and none of any task from `0.1.0` to `0.13.0`, from `0.15.0`, `0.16.0`,
+`0.18.0` or `0.18.1`, or from `0.19.0` to `0.22.3`; no old group record (replicates,
 K-fold, comparison, sweep) is in git either. `metric_cis` and `dataset_cleanup` are not
 written on the test corpus (a tiny test split gives no interval; the cleanup is a
 server-mode job); `tests/core/test_run_json_rare_fields.py` writes and reads them apart,
