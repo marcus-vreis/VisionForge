@@ -1186,7 +1186,7 @@ DETECTION: tuple[Section, ...] = (
             Note(_TRAIN_MODE, "code.detection.validate.train_mode"),
             Note(_NO_GRAD, _KEY_VALIDATE_NO_GRAD),
             Note(
-                "total += float(sum(loss_dict.values()).item())",
+                "total += float(_total_loss(loss_dict).item())",
                 "code.detection.validate.loss",
             ),
         ),
