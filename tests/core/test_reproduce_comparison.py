@@ -353,7 +353,8 @@ def test_a_comparison_without_a_recorded_difference_is_not_checked(
 
 
 def _pair_row(report: dict[str, Any], name: str = R2) -> dict[str, Any]:
-    return next(r for r in report["pairs"] if r["name"] == name)
+    row: dict[str, Any] = next(r for r in report["pairs"] if r["name"] == name)
+    return row
 
 
 def test_a_difference_just_inside_its_interval_passes(tmp_path: Path) -> None:

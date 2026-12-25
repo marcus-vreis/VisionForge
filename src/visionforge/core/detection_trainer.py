@@ -14,7 +14,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import torch
 from loguru import logger
@@ -199,6 +199,13 @@ def _train_loss_metrics(trainer: Any) -> dict[str, Any]:
         logger.warning("Could not read the training losses: {}", exc)
         return {}
     return labelled if isinstance(labelled, dict) else {}
+
+
+def _total_loss(losses: dict[str, torch.Tensor]) -> torch.Tensor:
+    """Add the loss terms of a torchvision detector into one scalar tensor."""
+    # sum() starts from the int 0, which it returns only for an empty dict;
+    # a detector in train mode always reports its loss terms.
+    return cast(torch.Tensor, sum(losses.values()))
 
 
 def _report_epoch(
@@ -884,7 +891,7 @@ class DetectionTrainer:
             images = [img.to(device) for img in images]
             targets = [{k: v.to(device) for k, v in t.items()} for t in targets]
             loss_dict = model(images, targets)
-            loss = sum(loss_dict.values())
+            loss = _total_loss(loss_dict)
             optimizer.zero_grad(set_to_none=True)
             loss.backward()
             optimizer.step()
@@ -920,7 +927,7 @@ class DetectionTrainer:
                     images = [img.to(device) for img in images]
                     targets = [{k: v.to(device) for k, v in t.items()} for t in targets]
                     loss_dict = model(images, targets)
-                    total += float(sum(loss_dict.values()).item())
+                    total += float(_total_loss(loss_dict).item())
                     n += 1
         finally:
             for m, was_training in batch_norms:

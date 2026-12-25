@@ -129,7 +129,8 @@ def _jet_colormap(cam: np.ndarray) -> np.ndarray:
     r = np.clip(1.5 - np.abs(4.0 * x - 3.0), 0.0, 1.0)
     g = np.clip(1.5 - np.abs(4.0 * x - 2.0), 0.0, 1.0)
     b = np.clip(1.5 - np.abs(4.0 * x - 1.0), 0.0, 1.0)
-    return (np.stack([r, g, b], axis=-1) * 255).astype(np.uint8)
+    rgb: np.ndarray = (np.stack([r, g, b], axis=-1) * 255).astype(np.uint8)
+    return rgb
 
 
 def _denormalize(image: torch.Tensor) -> np.ndarray:
@@ -137,7 +138,8 @@ def _denormalize(image: torch.Tensor) -> np.ndarray:
     mean = torch.tensor(_IMAGENET_MEAN).view(3, 1, 1)
     std = torch.tensor(_IMAGENET_STD).view(3, 1, 1)
     img = (image.detach().cpu() * std + mean).clamp(0.0, 1.0)
-    return (img.permute(1, 2, 0).numpy() * 255).astype(np.uint8)
+    rgb: np.ndarray = (img.permute(1, 2, 0).numpy() * 255).astype(np.uint8)
+    return rgb
 
 
 def overlay_cam(

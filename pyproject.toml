@@ -102,9 +102,9 @@ cu130 = ["torch>=2.13", "torchvision>=0.28"]
 # to install ships with the package (ADR-106, ADR-243). Those names
 # stay so an install line saved in a requirements file or a README elsewhere
 # keeps resolving instead of failing.
-mlflow = ["mlflow==3.18.0"]
-wandb = ["wandb==0.31.2"]
-comet = ["comet-ml==3.59.0"]
+mlflow = ["mlflow==3.19.0"]
+wandb = ["wandb==0.32.0"]
+comet = ["comet-ml==3.59.1"]
 dvc = ["dvc==3.67.1"]
 detection = []
 timm = []
@@ -125,7 +125,7 @@ dev = [
     # Exact pin: CI installs the newest release and mypy 2.x flagged code the
     # local hook (1.x) accepted. Keep this, .pre-commit-config.yaml `rev` and
     # uv.lock on the same version so the hook, CI and `uv run mypy` agree.
-    "mypy==2.4.1",
+    "mypy==2.5.0",
     "codespell>=2.3",
     "pre-commit>=4.0",
     "bump-my-version>=0.24",
