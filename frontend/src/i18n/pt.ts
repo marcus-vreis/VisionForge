@@ -780,7 +780,7 @@ export const pt = {
     close: "Fechar",
   },
   hub: {
-    checkpointWarning: "Os caminhos locais reconhecidos no checkpoint ficam só com o nome final; ele ainda pode conter metadados internos e labels. Revise a origem do arquivo antes de enviar.",
+    checkpointWarning: "Os caminhos locais reconhecidos no checkpoint ficam só com o nome final, e os endereços reconhecidos vão sem usuário nem senha; ele ainda pode conter metadados internos e labels. Revise a origem do arquivo antes de enviar.",
     title: "Enviar ao Hugging Face Hub",
     open: "Revisar envio ao Hugging Face Hub",
     // The service's name on its closed button, beside its mark.
