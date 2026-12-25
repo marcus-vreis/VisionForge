@@ -4,6 +4,8 @@ import re
 import tomllib
 from pathlib import Path
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[1]
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
 PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -42,10 +44,17 @@ def test_images_are_pinned_to_explicit_versions() -> None:
 
 
 def test_node_image_matches_ci_major() -> None:
-    ci_majors = set(re.findall(r'node-version:\s*"(\d+)"', CI))
+    # Every setup-node step, not any of them: one job left on an older major
+    # builds or tests the SPA on a runtime the image does not ship.
+    ci_majors = {
+        str(step.get("with", {}).get("node-version")).split(".")[0]
+        for job in yaml.safe_load(CI)["jobs"].values()
+        for step in job.get("steps", [])
+        if step.get("uses", "").startswith("actions/setup-node@")
+    }
     node = re.search(r"^FROM node:(\d+)\.", DOCKERFILE, re.M)
     assert node is not None
-    assert node.group(1) in ci_majors
+    assert ci_majors == {node.group(1)}
 
 
 def test_final_install_replaces_the_stub_package() -> None:

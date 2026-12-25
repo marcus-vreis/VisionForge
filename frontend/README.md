@@ -58,3 +58,7 @@ npm run build
 
 Writes to `../src/visionforge/gui/static` (emptied first). Commit the regenerated
 bundle together with the source change that caused it.
+
+The `frontend` CI job rebuilds it and fails when the committed files differ. A
+Dependabot PR whose update changes the bundle fails there on purpose: rebuild on
+its branch and commit the result.
