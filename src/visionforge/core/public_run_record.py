@@ -1,10 +1,12 @@
-"""Local paths out of a run record that is about to leave the computer (ADR-174).
+"""Local paths and address credentials out of a run record that leaves the computer.
 
 A run.json written on this machine names the run folder and the dataset folder
 by absolute path, and a path under the home folder carries the account name
 (``C:\\Users\\<name>\\...``, ``/home/<name>/...``). A record shared on a public
 archive keeps only the final name of each path: the dataset stays recognizable
-(``exemplo-anomalia``) and the fingerprint still identifies its contents.
+(``exemplo-anomalia``) and the fingerprint still identifies its contents. A web
+address loses its user and password (ADR-174). The Hub checkpoint (ADR-288) and the
+tracker parameters (ADR-170) follow the same rules.
 """
 
 from __future__ import annotations
@@ -13,6 +15,12 @@ import re
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Any
 
+# https://user:token@host/... A user alone may be a token too (GitHub takes one). A
+# quote or > followed by a delimiter closes the address, as in "https://a.com","b@c.com";
+# any other may be part of a password.
+_USER_INFO = re.compile(r"://((?:(?![\"'>][\s,;:)\]}>])[^\s/?#])*)@")
+# The user every Git host shares over SSH: no secret, and the address needs it.
+_SHARED_GIT_USER = "git"
 # A file: address (file:///home/..., file:///C:/..., file://server/...) names the
 # same folders as the path in it.
 _FILE_ADDRESS = re.compile(r"\bfile:[\\/][^\s'\"<>|]*", re.I)
@@ -30,16 +38,19 @@ _UNIT = (
     r"|imgs?|images?|frames?|samples?|tokens?)"
 )
 _RATE = rf"{_UNIT}/{_UNIT}(?![\w\\/-]|\.\w)"
-# A home folder, ~/x, ~\x or ~ana/x; the ~ana of a web address is not one.
-_HOME = re.compile(rf"~(?!{_RATE})(?:[A-Za-z_][\w.-]*)?[\\/]")
-_EMBEDDED_HOME = re.compile(rf"(?<![\w~\\/]){_HOME.pattern}[^\s'\"<>|]*")
+# A home folder, ~/x, ~\x or ~ana/x. After a slash the ~ms is an account in a web
+# address, never a rate. tracking_privacy reads the same rule.
+HOME_FOLDER = rf"(?:(?<=[\\/~])~|~(?!{_RATE}))(?:[A-Za-z_][\w.-]*)?[\\/]"
+_HOME = re.compile(HOME_FOLDER)
+# The ~ana of a web address is not a folder of this machine.
+_EMBEDDED_HOME = re.compile(rf"(?<![\w~\\/]){HOME_FOLDER}[^\s'\"<>|]*")
 
 
 def without_local_paths(value: Any) -> Any:
-    """``value`` with every local absolute path reduced to its final name.
+    """``value`` with local absolute paths reduced to their final name.
 
-    Dictionaries and lists are rebuilt; numbers, booleans and ``None`` pass
-    through unchanged.
+    An address in it also loses its user and password. Dictionaries and lists
+    are rebuilt; numbers, booleans and ``None`` pass through unchanged.
     """
     if isinstance(value, dict):
         return {key: without_local_paths(item) for key, item in value.items()}
@@ -50,7 +61,17 @@ def without_local_paths(value: Any) -> Any:
     return value
 
 
+def without_user_info(text: str) -> str:
+    """``text`` with no user or password in an address; ``git@`` alone stays."""
+    return _USER_INFO.sub(_address_start, text)
+
+
+def _address_start(address: re.Match[str]) -> str:
+    return address.group() if address.group(1) == _SHARED_GIT_USER else "://"
+
+
 def _text_without_local_paths(text: str) -> str:
+    text = without_user_info(text)
     if _is_absolute(text):
         return _final_name(text)
     for embedded in (

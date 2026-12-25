@@ -474,6 +474,32 @@ def test_no_member_of_a_public_bundle_names_the_home_folder(tmp_path: Path) -> N
     assert leaking == []
 
 
+def test_no_member_of_a_public_bundle_holds_the_credential_of_an_address(
+    tmp_path: Path,
+) -> None:
+    import yaml
+
+    run_dir = tmp_path / "run"
+    run_dir.mkdir()
+    config = {"data": {"source": "https://ana:canary@host.org/gatos.zip"}}
+    record = {"run_dir": str(run_dir), "config": config, "history": []}
+    (run_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
+    (run_dir / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    destination = tmp_path / "public.zip"
+
+    export_experiment_bundle(run_dir, destination, public=True)
+
+    expected = {"data": {"source": "https://host.org/gatos.zip"}}
+    with zipfile.ZipFile(destination) as bundle:
+        assert not [
+            name for name in bundle.namelist() if b"canary" in bundle.read(name)
+        ]
+        assert json.loads(bundle.read("config.json")) == expected
+        assert yaml.safe_load(bundle.read("config.yaml")) == expected
+        assert json.loads(bundle.read("run.json"))["config"] == expected
+
+
 def test_a_public_bundle_rewrites_configs_and_declares_what_it_left_out(
     tmp_path: Path,
 ) -> None:

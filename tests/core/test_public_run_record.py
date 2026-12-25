@@ -87,6 +87,47 @@ def test_text_that_is_not_a_local_path_is_unchanged(value: str) -> None:
     assert without_local_paths(value) == value
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("https://ana:canary@host.org/dados.zip", "https://host.org/dados.zip"),
+        ("https://canary@github.com/lab/repo", "https://github.com/lab/repo"),
+        ("ssh://git:canary@host.org/repo", "ssh://host.org/repo"),
+        (
+            "falhou em https://ana:canary@host.org/x e em ~/x.csv",
+            "falhou em https://host.org/x e em x.csv",
+        ),
+        ("file://ana:canary@servidor/lab/gatos", "gatos"),
+        # A quote may be part of a password; only one that closes the address ends it.
+        ('https://ana:can"ary@host.org/x', "https://host.org/x"),
+        ("https://ana:can'ary@host.org/x", "https://host.org/x"),
+        ('["https://ana:canary@a.com","b@c.com"]', '["https://a.com","b@c.com"]'),
+    ],
+)
+def test_an_address_loses_its_user_and_password(value: str, expected: str) -> None:
+    assert without_local_paths(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "git@github.com:lab/repo.git",
+        "ssh://git@github.com/lab/repo.git",
+        "https://host.org/@lab/repo",
+        "https://host.org/busca?autor=ana@lab.org",
+        "https://a.com ou b@c.com",
+        # The @ belongs to the text after the address, not to a user in it.
+        'https://a.com","b@c.com',
+        r"https://a.com\",\"b@c.com",
+        "['https://a.com','b@c.com']",
+        '{"https://a.com:8080":"b@c.com"}',
+        '<a href="https://a.com">b@c.com</a>',
+    ],
+)
+def test_an_address_without_a_credential_is_unchanged(value: str) -> None:
+    assert without_local_paths(value) == value
+
+
 def test_nested_records_are_rebuilt_and_other_values_kept() -> None:
     record = {
         "config": {

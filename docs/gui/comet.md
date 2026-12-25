@@ -38,7 +38,8 @@ comparações, réplicas e continuações não são enviados.
   internos ao Comet: o VisionForge desliga os três antes de importar o SDK.
 - O e-mail de resumo que o SDK manda ao fim de um experimento novo: o título
   dele traz o usuário do sistema.
-- Parâmetros com nome de segredo ou caminho, como no MLflow e no W&B.
+- Parâmetros com nome de segredo ou caminho, e o usuário e a senha de um
+  endereço, como no MLflow e no W&B.
 - Dataset, pesos e gráficos.
 - O que o `comet login` ou a variável `COMET_API_KEY` guardam: o envio usa só
   a chave do perfil.
