@@ -83,7 +83,10 @@ def test_the_preview_lists_the_bundle_and_is_stable(tmp_path: Path) -> None:
     assert first["files"] == ["best_model.pth", "manifest.json", "run.json"]
     assert {
         "artifact": "run.json",
-        "reason": "local paths reduced to their final name",
+        "reason": (
+            "local paths reduced to their final name; "
+            "addresses without user or password"
+        ),
     } in first["notes"]
     assert first["size"] > 0
     assert preview_run(run_dir)["digest"] == first["digest"]

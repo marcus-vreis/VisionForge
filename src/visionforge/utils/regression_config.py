@@ -64,9 +64,6 @@ class RegressionModelConfig(BaseModel):
         "vit_b_16",
         "swin_t",
         "convnext_tiny",
-        "vit_b_16",
-        "swin_t",
-        "convnext_tiny",
     ] = "resnet18"  # see classification: a first run should be quick
     num_targets: int = Field(default=1, ge=1)
     pretrained: bool = True

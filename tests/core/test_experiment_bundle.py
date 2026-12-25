@@ -407,7 +407,10 @@ def test_a_public_bundle_has_no_local_path_and_leaves_the_run_alone(
     assert str(tmp_path) not in text
     assert {
         "artifact": "run.json",
-        "reason": "local paths reduced to their final name",
+        "reason": (
+            "local paths reduced to their final name; "
+            "addresses without user or password"
+        ),
     } in manifest["notes"]
     assert (run_dir / "run.json").read_bytes() == on_disk
 

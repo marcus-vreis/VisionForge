@@ -6277,6 +6277,11 @@ renamed branch with a months-old analysis is not an up-to-date baseline; scannin
 the integration branch after each merge keeps the reference tied to real code
 without relabeling a PR head as its base or requiring a paid organization plan.
 
+**Update (2026-12-24):** not every pull request is scanned. Since #539 the
+`sonarqube` job is skipped when `github.actor` is `dependabot[bot]`: GitHub
+withholds Actions secrets from runs Dependabot starts, so without `SONAR_TOKEN`
+the scan could only fail there.
+
 ## ADR-145 — Artifact paths pass lexical authorization before resolution
 
 **Date:** 2026-10-23

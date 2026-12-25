@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import ast
+import inspect
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -178,3 +180,18 @@ class TestLoadRegressionConfig:
         cfg_path.write_text("- just\n- a\n- list\n", encoding="utf-8")
         with pytest.raises(ValueError, match="must contain a YAML mapping"):
             load_regression_config(cfg_path)
+
+
+def test_the_backbone_names_are_written_once_each() -> None:
+    """``Literal`` drops repeats at runtime, so the source is what is read."""
+    tree = ast.parse(inspect.getsource(RegressionModelConfig))
+    field = next(
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.AnnAssign) and ast.unparse(node.target) == "name"
+    )
+    assert isinstance(field.annotation, ast.Subscript)
+    assert isinstance(field.annotation.slice, ast.Tuple)
+    written = [ast.literal_eval(item) for item in field.annotation.slice.elts]
+
+    assert written == list(dict.fromkeys(written))

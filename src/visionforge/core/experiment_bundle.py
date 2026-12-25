@@ -24,7 +24,9 @@ BUNDLE_SIZE_LIMIT_ERROR = "bundle exceeds size limit"
 RUN_FILENAME = "run.json"
 MANIFEST_FILENAME = "manifest.json"
 
-_PUBLIC_NOTE = "local paths reduced to their final name"
+_PUBLIC_NOTE = (
+    "local paths reduced to their final name; addresses without user or password"
+)
 _CHECKPOINT_NOTE = "checkpoint left out of a public bundle: it may embed local paths"
 _UNREADABLE_CONFIG_NOTE = "unreadable config left out of a public bundle"
 _MAX_MEMBERS = 4096
@@ -131,7 +133,8 @@ def export_experiment_bundle(
 
     ``public`` writes a run.json fit for a public archive (ADR-174): the
     artifacts named as they sit in the bundle, ``run_dir`` as ``.``, and every
-    other local path reduced to its final name. It also leaves out the
+    other local path reduced to its final name; an address loses its user and
+    password. It also leaves out the
     ``weights/*.pt`` checkpoints, which pickle their training arguments, and
     reduces the paths of ``config.*`` the same way (ADR-188). The manifest notes
     each of these. The files on disk are untouched.
@@ -254,7 +257,7 @@ def _public_members(
 
 
 def _public_config(path: Path) -> bytes:
-    """A JSON or YAML config with every local path reduced to its final name.
+    """A JSON or YAML config without local paths or address credentials.
 
     Raises:
         ValueError: the config is too large or does not parse.
