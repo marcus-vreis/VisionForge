@@ -339,6 +339,17 @@ jobs:
         working-directory: frontend
         run: npm run build
 
+      # The server and the wheel ship the committed bundle, so it has to be the
+      # one this source builds. `status`, not `diff`: a new chunk is untracked.
+      - name: Committed SPA bundle matches the frontend
+        run: |
+          changes="$(git status --porcelain -- src/visionforge/gui/static)"
+          if [ -n "$changes" ]; then
+            echo "$changes"
+            echo "::error::src/visionforge/gui/static is out of date. Run 'npm ci && npm run build' in frontend/ and commit src/visionforge/gui/static."
+            exit 1
+          fi
+
   e2e:
     name: e2e (GUI in a browser, Playwright)
     runs-on: ubuntu-latest
