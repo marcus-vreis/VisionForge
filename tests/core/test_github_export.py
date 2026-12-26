@@ -324,6 +324,7 @@ def test_text_from_the_record_cannot_break_the_report(tmp_path: Path) -> None:
     ("name", "shown"),
     [
         ("https://ana:canary@host.org/m.pt", "https://host.org/m.pt"),
+        ("canary@interno.example:repos/m.git", "interno.example:repos/m.git"),
         ("C:\\Users\\canary\\m.pt", "m.pt"),
         ("/home/canary/m.pt", "m.pt"),
     ],

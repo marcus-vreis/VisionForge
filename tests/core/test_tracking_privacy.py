@@ -92,6 +92,10 @@ def test_a_text_that_holds_a_path_in_another_form_is_left_out(text: str) -> None
         ("https://canary@github.com/lab/repo", "https://github.com/lab/repo"),
         ("ssh://git@github.com/lab/repo", "ssh://git@github.com/lab/repo"),
         ('https://a.com","b@c.com', 'https://a.com","b@c.com'),
+        ("canary@interno.example:repos/x.git", "interno.example:repos/x.git"),
+        ("git@github.com:lab/repo.git", "git@github.com:lab/repo.git"),
+        ("ana@lab.org", "ana@lab.org"),
+        ("mAP@0.5:0.95", "mAP@0.5:0.95"),
     ],
 )
 def test_an_address_goes_without_its_user_and_password(text: str, sent: str) -> None:

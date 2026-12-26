@@ -484,7 +484,12 @@ def test_no_member_of_a_public_bundle_holds_the_credential_of_an_address(
 
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    config = {"data": {"source": "https://ana:canary@host.org/gatos.zip"}}
+    config = {
+        "data": {
+            "source": "https://ana:canary@host.org/gatos.zip",
+            "mirror": "canary@interno.example:repos/gatos.git",
+        }
+    }
     record = {"run_dir": str(run_dir), "config": config, "history": []}
     (run_dir / "config.json").write_text(json.dumps(config), encoding="utf-8")
     (run_dir / "config.yaml").write_text(yaml.safe_dump(config), encoding="utf-8")
@@ -493,7 +498,12 @@ def test_no_member_of_a_public_bundle_holds_the_credential_of_an_address(
 
     export_experiment_bundle(run_dir, destination, public=True)
 
-    expected = {"data": {"source": "https://host.org/gatos.zip"}}
+    expected = {
+        "data": {
+            "source": "https://host.org/gatos.zip",
+            "mirror": "interno.example:repos/gatos.git",
+        }
+    }
     with zipfile.ZipFile(destination) as bundle:
         assert not [
             name for name in bundle.namelist() if b"canary" in bundle.read(name)

@@ -113,6 +113,7 @@ def test_an_oversized_pickle_is_refused(
             "falhou em https://ana:canary@host.org/repo agora",
             "falhou em https://host.org/repo agora",
         ),
+        ("canary@interno.example:repos/x.git", "interno.example:repos/x.git"),
     ],
 )
 def test_the_credential_of_an_address_stays_behind(

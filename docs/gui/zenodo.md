@@ -12,8 +12,9 @@ bundle da prévia: se algo mudou, o servidor recusa e pede outra prévia.
   selecionadas e um manifesto com SHA-256 e tamanho de cada arquivo.
 - O `run.json` do bundle é público: `run_dir` vira `.`, os artefatos viram
   nomes de membros do bundle, os caminhos locais ficam só com o nome final e os
-  endereços (`https://usuario:token@host/...`) perdem usuário e senha. A
-  execução no disco não muda.
+  endereços (`https://usuario:token@host/...`) perdem usuário e senha, também na
+  forma curta do git (`usuario@host:pasta/repo.git`); só o usuário `git` é
+  mantido. A execução no disco não muda.
 - Os checkpoints `weights/*.pt` ficam fora: podem trazer caminhos locais
   dentro deles. O manifesto lista cada um que ficou fora e o motivo (ADR-188).
   A config vai reescrita, sem caminhos locais e sem credencial em endereço.
