@@ -551,7 +551,7 @@ export async function cancelQueuedRun(
 }
 
 export async function fetchResult(runId: string): Promise<RunResult> {
-  return request<RunResult>(`/experiment/result/${runId}`);
+  return request<RunResult>(`/experiment/result/${encodeURIComponent(runId)}`);
 }
 
 export async function fetchRuns(): Promise<RunSummary[]> {
@@ -1618,8 +1618,11 @@ export async function downloadRunMarkdown(runId: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
+/** The address of a file the server wrote. Its folders carry the experiment's
+ *  name, where a "#" or a "?" would otherwise end the path. */
 export function artifactUrl(path: string): string {
-  return `${BASE}/artifacts/${path}`;
+  const segments = path.replaceAll("\\", "/").split("/").map(encodeURIComponent);
+  return `${BASE}/artifacts/${segments.join("/")}`;
 }
 
 /** Whether each dataset provider has a stored key, and its masked form.

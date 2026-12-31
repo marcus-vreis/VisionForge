@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  artifactUrl,
   createProfile,
   updateProfile,
   retryMLflowExport,
@@ -8,6 +9,7 @@ import {
   deleteRun,
   downloadRunMarkdown,
   fetchProfiles,
+  fetchResult,
   fetchRunDetail,
   fetchRuns,
   fetchStatus,
@@ -43,6 +45,27 @@ function sentHeader(fetchMock: ReturnType<typeof stubFetch>, name: string, n = 0
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("an experiment name with URL characters", () => {
+  /** The path a browser asks for; a "#" in the address never reaches the server. */
+  const asked = (url: string) => decodeURIComponent(new URL(url, "http://localhost").pathname);
+
+  it("asks for the whole run id when it fetches a result", async () => {
+    const fetchMock = stubFetch({});
+    await fetchResult("teste #3_20270101_120000");
+    const [url] = fetchMock.mock.calls[0] as unknown as [string];
+    expect(asked(url)).toBe("/api/experiment/result/teste #3_20270101_120000");
+  });
+
+  it.each([
+    ["a folder", "outputs/models/teste #3/loss.png", "outputs/models/teste #3/loss.png"],
+    ["a query mark and a percent", "outputs/50% ok?/loss.png", "outputs/50% ok?/loss.png"],
+    ["a Windows path", "C:\\runs\\teste #3\\loss.png", "C:/runs/teste #3/loss.png"],
+    ["a POSIX path", "/srv/runs/teste #3/loss.png", "/srv/runs/teste #3/loss.png"],
+  ])("points at the artifact: %s", (_, path, file) => {
+    expect(asked(artifactUrl(path))).toBe(`/api/artifacts/${file}`);
+  });
+});
 
 describe("withProfile", () => {
   it("adds the profile header to an init that had none", () => {

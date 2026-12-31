@@ -59,6 +59,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Acompanhamento do treino: ao passar a seguir outra execução com uma consulta da anterior ainda em voo, a resposta atrasada da anterior encerrava o acompanhamento da nova e punha o resultado antigo no lugar. Respostas de uma execução que a página não acompanha mais agora são descartadas.
 - Se a conexão caísse justamente ao buscar o resultado de um treino que terminou bem, a folha dizia que o treino falhou e parava de acompanhar. Agora a busca é refeita como a das outras consultas, e o treino aparece como concluído quando o resultado chega.
 - Quando o servidor recusava um envio com um motivo próprio (por exemplo, o perfil ainda não entrou numa conta Google para treinar no Colab), a interface dizia sempre "Já existe um experimento em execução". Agora ela mostra o motivo que o servidor deu.
+- Experimento com `#`, `?` ou `%` no nome (por exemplo, "teste #3"): o resultado do treino não era encontrado no fim, e as figuras do Histórico, das explicações e dos resultados não abriam. Os endereços agora levam o nome inteiro.
 
 ## [0.24.0] — 2026-12-24
 
