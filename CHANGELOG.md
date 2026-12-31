@@ -57,6 +57,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Download de dataset do torchvision (CIFAR, MNIST...): baixar de novo para a mesma pasta respondia 500 no Windows e deixava as imagens de validação também em treino, o que infla a métrica de validação. Agora os dois splits continuam separados, também quando o limite de imagens muda entre um download e outro, e em todos os sistemas. Quem repetiu um download no Windows e viu o erro deve baixar outra vez ou apagar a pasta ([ADR-068](docs/dev/DECISIONS.md)).
 - GUI: quando o bloco de treino não podia ser importado (instalação danificada, DLL do torch que não carrega), a execução ficava "em andamento" para sempre, sem mensagem. Agora ela termina como falha, com o erro da importação, e a fila segue ([ADR-185](docs/dev/DECISIONS.md)).
 - Exportar o cartão do modelo (`GET /api/runs/{id}/export_md`) ou a evidência de réplicas de um experimento com travessão, grego, japonês ou outro caractere fora do latin-1 no nome dava erro 500. Agora baixa. A GUI salva o arquivo com `_` no lugar desses caracteres; o nome exato vai no campo `filename*` da resposta ([ADR-146](docs/dev/DECISIONS.md)).
+- GUI: as estatísticas, as amostras e as miniaturas de um dataset ignoravam arquivos `.tif` (só liam `.tiff`), então um conjunto que o treino lê aparecia com 0 imagens. O tamanho de imagem sugerido também os ignorava. Agora os dois são lidos.
 
 ## [0.24.0] — 2026-12-24
 

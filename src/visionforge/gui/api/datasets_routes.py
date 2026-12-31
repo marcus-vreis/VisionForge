@@ -102,7 +102,7 @@ _TEST_ALIASES = {"test", "testing", "teste", "ts", "holdout", "hold_out"}
 
 # Image extensions accepted both for dataset stats / sample probes and for the
 # /dataset/file thumbnail endpoint.
-_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".webp"}
+_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 
 # Dataset roots the user has explicitly probed this session — populated by
 # /dataset/pick, /dataset/stats, /dataset/samples, /dataset/preview_preprocess

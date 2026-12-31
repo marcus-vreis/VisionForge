@@ -188,6 +188,11 @@ class TestImageSize:
 
         assert median_image_side(root) == 32
 
+    def test_it_reads_tif_images(self, tmp_path: Path) -> None:
+        Image.new("RGB", (48, 40)).save(tmp_path / "1.tif")
+
+        assert median_image_side(tmp_path) == 40
+
     def test_tiny_images_are_not_upscaled_to_224(self, tmp_path: Path) -> None:
         """CIFAR-sized data at 224 is a sevenfold upscale for invented pixels."""
         root = self._dataset(tmp_path, 32)
