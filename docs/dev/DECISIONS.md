@@ -7323,6 +7323,8 @@ therefore reconciles the stored epoch values before writing missing metrics.
 
 **Amended 2026-12-24 (one rule with the public record):** `tracking_privacy.py` had its own copy of the home-folder pattern and left out a text such as `~ms/step`, which `without_local_paths` already kept as a rate. Both now read `HOME_FOLDER` in `core/public_run_record.py`; nothing else that was left out is sent. A text parameter with an address such as `https://user:token@host/...` was sent whole to MLflow, W&B and Comet. It now goes without the user and password, by the rule of the public record (ADR-174, amended the same day). The run.json attached to the local MLflow is still the full record.
 
+**Amended 2026-12-31 (a database of another MLflow version):** MLflow refuses a database whose schema is not the one it expects, and History showed only `MlflowException`. The tracker now records `DatabaseSchemaMismatch` in `tracking.json`, and History and the log say to copy the file and run `mlflow db upgrade`, or to update MLflow. VisionForge runs no migration: MLflow asks for a backup first, and that is the user's call. The case is told by the text of the exception (`out-of-date database schema`), because MLflow raises its general class with no code of its own; if the text changes, the class name is shown again. Checked against MLflow 3.18.0, which gives the same text for a database newer than itself, where the upgrade command fails; so the message covers both directions. MLflow migrates by itself, without this error, an older database that lacks one of its tables.
+
 ## ADR-171 — Explicit private Hugging Face Hub export from History
 
 **Date:** 2026-11

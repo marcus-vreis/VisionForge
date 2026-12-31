@@ -22,6 +22,10 @@ from visionforge.core.tracking_privacy import (
 _LOCK = RLock()
 _STATUSES = {"FINISHED", "KILLED", "FAILED"}
 _SIDECAR = "tracking.json"
+# MLflow raises one plain MlflowException, with this text, for a database older than
+# itself and for a newer one. History shows what to do under the name below.
+_SCHEMA_MISMATCH = "out-of-date database schema"
+_SCHEMA_ERROR = "DatabaseSchemaMismatch"
 
 
 class MlflowTracker:
@@ -119,7 +123,7 @@ class MlflowTracker:
         from mlflow import MlflowClient
 
         self._store.parent.mkdir(parents=True, exist_ok=True)
-        self._client = MlflowClient(tracking_uri=f"sqlite:///{self._store.as_posix()}")
+        self._client = MlflowClient(tracking_uri=self._database_uri())
         experiment_id = self._experiment_id()
         self._run_id = (
             self._verified_run(saved_run_id, experiment_id)
@@ -129,6 +133,9 @@ class MlflowTracker:
         self._save()
         for key, value in self._parameters(config).items():
             self._client.log_param(self._run_id, key, value)
+
+    def _database_uri(self) -> str:
+        return f"sqlite:///{self._store.as_posix()}"
 
     def _load_sidecar(self) -> str | None:
         """Restore the saved run ID and status; ``None`` when nothing was saved."""
@@ -249,6 +256,15 @@ class MlflowTracker:
 
     def _fail(self, exc: Exception) -> None:
         self._state = "disabled" if isinstance(exc, ImportError) else "failed"
-        self._error = type(exc).__name__
-        logger.warning("MLflow export unavailable ({})", self._error)
+        if _SCHEMA_MISMATCH in str(exc):
+            self._error = _SCHEMA_ERROR
+            logger.warning(
+                "MLflow export unavailable: another MLflow version wrote the database. "
+                "If the installed one is newer, back up the file and run: mlflow db "
+                'upgrade "{}". If it is older, update MLflow instead.',
+                self._database_uri(),
+            )
+        else:
+            self._error = type(exc).__name__
+            logger.warning("MLflow export unavailable ({})", self._error)
         self._save_safely()

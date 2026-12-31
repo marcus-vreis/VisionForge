@@ -566,6 +566,7 @@ export const en: Dict = {
     saveFailed: "Failed to save MLflow setting.",
     warning: "MLflow export incomplete",
     notInstalled: "MLflow is not installed on this computer. Install the VisionForge mlflow extra and retry the export.",
+    schemaMismatch: "Another MLflow version wrote the MLflow database, and the installed one cannot open it. If the installed one is newer, copy outputs/mlflow/mlflow.db, run mlflow db upgrade sqlite:///outputs/mlflow/mlflow.db in the VisionForge folder and retry the export. If it is older, update MLflow.",
     retry: "Retry export",
     retrying: "Exporting…",
     retryFailed: "Failed to retry export.",
