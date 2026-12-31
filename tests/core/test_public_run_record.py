@@ -150,6 +150,36 @@ def test_an_address_without_a_credential_is_unchanged(value: str) -> None:
             "git@github.com:lab/x.git e canary@host.org:lab/y.git",
             "git@github.com:lab/x.git e host.org:lab/y.git",
         ),
+        # A Windows account comes with its domain, or a dot for this computer.
+        (r"DOM\canary@interno.example:repos/x.git", "interno.example:repos/x.git"),
+        (r"DOM\\canary@servidor:dados/gatos", "servidor:dados/gatos"),
+        (r".\canary@servidor:dados/gatos", "servidor:dados/gatos"),
+        (
+            r"clonado de lab.example\canary@host.org:lab/x.git, em ~/x.csv",
+            "clonado de host.org:lab/x.git, em x.csv",
+        ),
+        # An IPv6 host may name its network interface.
+        ("canary@[fe80::1%eth0]:repos/x.git", "[fe80::1%eth0]:repos/x.git"),
+        ("canary@[fe80::1%25eth0]:repos/x.git", "[fe80::1%25eth0]:repos/x.git"),
+        # The path of a Windows host starts at a drive.
+        (r"canary@servidor:C:\dados\x", "servidor:x"),
+        (r"DOM\canary@servidor:C:\dados\x", "servidor:x"),
+        # No e-mail address has a bare IP for a host: a single name is a path.
+        ("canary@10.0.0.5:repo", "10.0.0.5:repo"),
+        ("canary@[::1]:repo", "[::1]:repo"),
+        # A port, or a folder that is a number: the user is an account either way.
+        ("canary@host.org:8080/lab", "host.org:8080/lab"),
+        ("canary@host.org:0.24/x.git", "host.org:0.24/x.git"),
+        ("[canary@host.org:2222]:repos/x.git", "[host.org:2222]:repos/x.git"),
+        # A host may be called like the metric.
+        ("canary@iou:repos/x.git", "iou:repos/x.git"),
+        ("canary@iou.example:0.5/x.git", "iou.example:0.5/x.git"),
+        # On that host only the name of the metric is told from an account.
+        ("canary@iou:0.5/x.git", "iou:0.5/x.git"),
+        ("canary@IoU:.5/x.git", "IoU:.5/x.git"),
+        ("canaryAP@iou:0.5/x.git", "iou:0.5/x.git"),
+        (r"DOM\canary@iou:0.5/x.git", "iou:0.5/x.git"),
+        ("ap@iou:0.5/x.git", "iou:0.5/x.git"),
     ],
 )
 def test_a_short_git_address_loses_its_user(value: str, expected: str) -> None:
@@ -165,10 +195,14 @@ def test_a_short_git_address_loses_its_user(value: str, expected: str) -> None:
         "ana@lab.org: ver pasta dados/gatos",
         "mailto:ana@lab.org",
         "ana@lab.org:urgente",
+        r"DOM\ana@lab.org: ver pasta dados/gatos",
+        r"ana@lab.org:sim\nao",
         # A host and its port.
         "localhost:8080",
         "host.org:5432/dados",
         "ana@lab.org:8080",
+        "ana@10.0.0.5:8080",
+        "ana@10.0.0.5: ver a pasta",
         # Text with a colon.
         "treino: dados/gatos",
         "10:30",
@@ -176,11 +210,16 @@ def test_a_short_git_address_loses_its_user(value: str, expected: str) -> None:
         "mAP@0.5:0.95",
         "mAP@0.5:0.95/val",
         "mAP@50:95",
+        "AP@[.5:.95]:val",
+        "AP@IoU:0.5/0.95",
+        "mAP@IoU:.5/.95",
+        "melhor AP@iou:0.75/val",
         "lab/imagem@sha256:0a1b2c",
         "torch@https://host.org/x.whl",
         # The @ is in the path of an address or of a file.
         "https://host.org/lab/x@v1:a/b",
         "dados/ana@lab:a/b.csv",
+        r"dados\fotos\ana@lab:a/b.csv",
     ],
 )
 def test_text_that_is_not_a_short_git_address_is_unchanged(value: str) -> None:
