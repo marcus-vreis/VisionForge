@@ -567,10 +567,16 @@ export async function fetchRuns(): Promise<RunSummary[]> {
  */
 export async function fetchSession(): Promise<Session> {
   try {
-    return parseSession(await request<unknown>("/session"));
+    return await refreshSession();
   } catch {
     return LOCAL_SESSION;
   }
+}
+
+/** The same read once the page is open: a failure is thrown, so the caller
+ *  keeps the session it has instead of taking a server for a local install. */
+export async function refreshSession(): Promise<Session> {
+  return parseSession(await request<unknown>("/session"));
 }
 
 /** Every profile on the server, the default one first (ADR-114). */
