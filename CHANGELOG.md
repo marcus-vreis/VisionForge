@@ -59,6 +59,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Exportar o cartão do modelo (`GET /api/runs/{id}/export_md`) ou a evidência de réplicas de um experimento com travessão, grego, japonês ou outro caractere fora do latin-1 no nome dava erro 500. Agora baixa. A GUI salva o arquivo com `_` no lugar desses caracteres; o nome exato vai no campo `filename*` da resposta ([ADR-146](docs/dev/DECISIONS.md)).
 - GUI: as estatísticas, as amostras e as miniaturas de um dataset ignoravam arquivos `.tif` (só liam `.tiff`), então um conjunto que o treino lê aparecia com 0 imagens. O tamanho de imagem sugerido também os ignorava. Agora os dois são lidos.
 - Estatísticas e amostras de dataset de detecção: um `classes.txt` ou `names.txt` salvo em ANSI, com acento nos nomes, dava erro 500 sem dizer qual arquivo corrigir. Agora a resposta é 400, com o nome do arquivo e o pedido para salvá-lo em UTF-8. Um arquivo de rótulos com um byte fora do UTF-8 não derruba mais as estatísticas.
+- Tarefas criadas pelo pesquisador: uma métrica devolvida como `np.float32` (o que o numpy e o scikit-learn costumam dar) ou como tensor derrubava a execução na hora de gravar o `run.json`, e o treino terminado se perdia do histórico. Agora ela é gravada como número, nas tarefas com e sem loop próprio.
 
 ## [0.24.0] — 2026-12-24
 

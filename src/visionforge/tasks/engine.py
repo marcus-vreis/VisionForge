@@ -55,6 +55,18 @@ ProgressCallback = Callable[[dict[str, Any]], None]
 _CHECKPOINT_NAME = "best_model.pth"
 
 
+def _plain_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
+    """The metrics with numpy and torch scalars as ``float``.
+
+    A task returns what scikit-learn or numpy gave it, and JSON takes no
+    ``np.float32``: the finished run would fail while its record is written.
+    """
+    return {
+        key: float(value) if hasattr(value, "item") else value
+        for key, value in metrics.items()
+    }
+
+
 @dataclass
 class TaskEpochResult:
     """One epoch of a custom-task run: train loss + the task's val metrics."""
@@ -156,7 +168,7 @@ class GenericTaskEngine:
                 emit=emit,
             )
             emit({"event": "start", "total_epochs": 1, "device": self._device_label})
-            metrics = spec.run(cfg, ctx) or {}
+            metrics = _plain_metrics(spec.run(cfg, ctx) or {})
             result = TaskRunResult(
                 metrics=metrics,
                 best_epoch=1,
@@ -228,7 +240,9 @@ class GenericTaskEngine:
                 require_finite("train_loss", epoch, train_loss, best_epoch)
 
                 model.eval()
-                val_metrics = spec.compute_metrics(model, val_loader, cfg)
+                val_metrics = _plain_metrics(
+                    spec.compute_metrics(model, val_loader, cfg)
+                )
                 value = self._primary_metric_value(val_metrics, primary)
                 require_finite(primary, epoch, value, best_epoch)
                 history.append(TaskEpochResult(epoch, train_loss, dict(val_metrics)))
