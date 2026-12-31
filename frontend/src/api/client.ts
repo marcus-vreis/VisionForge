@@ -58,6 +58,7 @@ import {
   type Pronoun,
 } from "../lib/profile";
 import { LOCAL_SESSION, parseSession, type Session } from "../lib/session";
+import { validationSummary } from "../lib/validation-message";
 import type { JsonSchema } from "../types/schema";
 import type {
   DatasetCleanup,
@@ -244,11 +245,12 @@ async function request<T>(path: string, init?: RequestInit, profile?: string): P
       "detail" in body &&
       Array.isArray((body as { detail: unknown }).detail)
     ) {
+      const { detail } = body as { detail: FastApiValidationError[] };
       throw new ApiError(
         res.status,
-        errorTexts().validation,
+        validationSummary(detail) || errorTexts().validation,
         undefined,
-        (body as { detail: FastApiValidationError[] }).detail,
+        detail,
       );
     }
 

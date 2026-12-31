@@ -16,6 +16,7 @@ import { findQueuedJob } from "../lib/queue-lanes";
 import type { Dict } from "../i18n/pt";
 import { PREPROCESS_KIND_LABELS } from "../lib/preprocess-kinds";
 import { isNetworkError, startStatusPoll } from "../lib/status-poll";
+import { validationMessage } from "../lib/validation-message";
 import type {
   RunResponse,
   RunResult,
@@ -113,13 +114,6 @@ export function humanizeFieldPath(t: Dict, loc: (string | number)[]): string {
     .join(" › ");
 }
 
-/**
- * Pydantic words a model-level check as "Value error, <message>"; the prefix is
- * the library's, not the server's message, and means nothing to the user.
- */
-export function validationMessage(msg: string): string {
-  return msg.replace(/^Value error, /, "");
-}
 
 /**
  * One validation error as a line. A check on the whole config (``loc`` is just

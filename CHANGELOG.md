@@ -60,6 +60,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Se a conexão caísse justamente ao buscar o resultado de um treino que terminou bem, a folha dizia que o treino falhou e parava de acompanhar. Agora a busca é refeita como a das outras consultas, e o treino aparece como concluído quando o resultado chega.
 - Quando o servidor recusava um envio com um motivo próprio (por exemplo, o perfil ainda não entrou numa conta Google para treinar no Colab), a interface dizia sempre "Já existe um experimento em execução". Agora ela mostra o motivo que o servidor deu.
 - Experimento com `#`, `?` ou `%` no nome (por exemplo, "teste #3"): o resultado do treino não era encontrado no fim, e as figuras do Histórico, das explicações e dos resultados não abriam. Os endereços agora levam o nome inteiro.
+- Um pedido recusado por validação fora do formulário de treino (detectar os splits de uma pasta fora das permitidas no servidor, por exemplo) dizia apenas "Erros de validação no formulário". Agora aparece o motivo que o servidor deu.
 
 ## [0.24.0] — 2026-12-24
 
