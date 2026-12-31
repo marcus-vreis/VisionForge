@@ -262,11 +262,11 @@ export interface Screen {
   /** The control a label names; throws when there is none. */
   field: (label: string) => FakeNode;
   click: (node: FakeNode) => Promise<void>;
-  /** Types `text` at the end of a field, one key at a time, over what React shows in it. */
+  /** Types `text` at the end of a field, one key at a time, over what it shows after each. */
   type: (find: () => FakeNode, text: string) => Promise<void>;
-  /** Leaves the field holding `value` (by default what React shows in it). */
+  /** Leaves the field, holding `value` when given or what it shows. */
   blur: (node: FakeNode, value?: string) => Promise<void>;
-  /** Replaces the whole value of a controlled field, as a paste does. */
+  /** Replaces the whole text of a field, as a paste does. */
   fill: (node: FakeNode, value: string) => Promise<void>;
   rerender: (node: ReactNode) => Promise<void>;
   unmount: () => Promise<void>;
@@ -287,7 +287,13 @@ export async function mount(node: ReactNode): Promise<Screen> {
     body.descendants().filter((n) => n.nodeType === 1 && (!tag || n.nodeName === tag.toUpperCase()));
   const named = (n: FakeNode, name: string) =>
     n.textContent === name || n.getAttribute("aria-label") === name;
-  const fill = (n: FakeNode, value: string) => call(n, "onChange", { target: { value } });
+  const fill = async (n: FakeNode, value: string) => {
+    n.value = value;
+    await call(n, "onChange", {});
+    // A controlled field shows what the component kept, not what was typed.
+    const kept = propsOf(n).value;
+    if (kept !== undefined) n.value = String(kept);
+  };
 
   return {
     text: () => body.textContent,
@@ -309,10 +315,11 @@ export async function mount(node: ReactNode): Promise<Screen> {
       await settle();
     },
     async type(find, text) {
-      for (const key of text) await fill(find(), String(propsOf(find()).value ?? "") + key);
+      for (const key of text) await fill(find(), find().value + key);
     },
     async blur(n, value) {
-      await call(n, "onBlur", { target: { value: value ?? String(propsOf(n).value ?? "") } });
+      if (value !== undefined) n.value = value;
+      await call(n, "onBlur", {});
     },
     fill,
     rerender: render,
