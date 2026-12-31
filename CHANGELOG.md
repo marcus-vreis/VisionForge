@@ -68,6 +68,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - - Continuar uma execução parada apagava os testes feitos com ela (**+ testar** e robustez): o fim do treino regravava o `run.json` com a lista vazia. Agora os testes ficam, nas cinco tarefas, e cada um que já existia ganha `before_resume: true`, porque a retomada pode ter trocado o melhor checkpoint; o cartão do modelo avisa isso no teste. O que uma retomada anterior já apagou não volta ([ADR-092](docs/dev/DECISIONS.md)).
 - - Detecção com YOLO/RT-DETR: exportar para ONNX regravava o `run.json` lido antes da exportação, então um teste que terminasse enquanto ela rodava sumia da execução. Agora só o caminho do ONNX é acrescentado, sobre o registro do momento ([ADR-286](docs/dev/DECISIONS.md)).
 - - Modo servidor: anotar no `run.json` que o dataset enviado foi apagado depois do treino podia apagar um teste que terminasse no mesmo instante, porque essa escrita não esperava as outras. Agora ela usa a mesma trava dos testes ([ADR-286](docs/dev/DECISIONS.md)).
+- - Bundle público, `config.*` reescrito, relatórios (Zenodo, GitHub, DVC) e checkpoint enviado ao Hub: um caminho que terminava na própria pasta da conta (`C:\Users\Ana Silva`, `/home/ana`) virava só o nome final, que é o nome da conta. Agora vira `~`. Num texto sem aspas, só a primeira palavra de um nome com espaço é reconhecida (`C:\Users\Ana Silva vazia` vira `~ Silva vazia`). O que já foi publicado não muda ([ADR-174](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

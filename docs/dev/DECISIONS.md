@@ -7541,6 +7541,8 @@ UNC or home-like path) keeps it; the preview is where it shows.
 
 **Amended 2026-12-31 (an account name with a space):** a path inside a text ended at its first space, so `C:\Users\Ana Silva\data\x.csv` left `Ana Silva\data\x.csv` in the public record, for instance in the error of a failed seed, fold or trial. The folder after `Users` or `home` may now hold spaces, in the drive, UNC, POSIX and `file:` forms, as long as a slash closes it. Known limits: a space in any other folder (`C:\data\My Data\x.csv`) still ends the path; a text that goes on after a path ending at the account and reaches a slash with nothing else in between (`/home/ana or net/x`) is read as an account and reduced to `x`, because a mangled text is a smaller harm than a published name.
 
+**Amended 2026-12-31 (a path that ends at the account):** the final name of `C:\Users\Ana Silva` or `/home/ana` is the account's, so a record that named the home folder itself published the name the rule exists to remove. A path whose last folder is directly under `Users` or `home`, and `~ana/`, now becomes `~`. Inside a text, a name with spaces is recognised whole when the path is between quotes, as Python writes it in an `OSError`; without quotes only its first word is told from the text that follows, so `C:\Users\Ana Silva empty` becomes `~ Silva empty`. A dataset folder directly under a folder called `home` (`D:\datasets\home\kitchen`) loses its name in the public copy too: losing a name beats leaking one, and the fingerprint still identifies its contents. The Hub checkpoint (ADR-288) follows the same rule. What was already published does not change.
+
 ## ADR-175 — A run's record, without weights, committed to a private GitHub repository
 
 **Date:** 2026-11-08
