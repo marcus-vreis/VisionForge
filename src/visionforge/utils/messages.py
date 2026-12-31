@@ -164,6 +164,30 @@ CATALOG: dict[str, dict[Lang, str]] = {
         ),
     },
     # ── validation selection (core/sweep.py, task runners) ──────────────────
+    "sweep.grid_needs_list": {
+        "pt": "O eixo '{path}' do grid precisa de uma lista de valores, não de {value!r}.",
+        "en": "The grid axis '{path}' needs a list of values, not {value!r}.",
+    },
+    "sweep.param_needs_type": {
+        "pt": (
+            "O parâmetro '{path}' do espaço de busca precisa de um mapa com "
+            "'type' (uniform, log_uniform ou choice), não de {value!r}."
+        ),
+        "en": (
+            "The search-space parameter '{path}' needs a mapping with 'type' "
+            "(uniform, log_uniform or choice), not {value!r}."
+        ),
+    },
+    "sweep.param_bound": {
+        "pt": (
+            "O limite '{bound}' de '{path}' no espaço de busca precisa ser um "
+            "número finito, maior que zero em log_uniform; veio {value!r}."
+        ),
+        "en": (
+            "The '{bound}' bound of '{path}' in the search space must be a finite "
+            "number, above zero for log_uniform; got {value!r}."
+        ),
+    },
     "sweep.no_metrics": {"pt": "nenhuma", "en": "none"},
     "sweep.missing_validation_value": {
         "pt": (

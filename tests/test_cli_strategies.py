@@ -297,6 +297,23 @@ class TestSweep:
         group = _group_json(tmp_path / "models", "reg_sweep")
         assert group["group"]["kind"] == "sweep"
 
+    @pytest.mark.parametrize("mode", ["random", "optuna"])
+    def test_a_yaml_bound_written_1e_5_is_a_number(
+        self, tmp_path: Path, fake_runner: FakeRunner, mode: str
+    ) -> None:
+        # PyYAML reads an exponent as a number only after a decimal point.
+        strategy = yaml.safe_load(
+            f"{{kind: sweep, mode: {mode}, n_trials: 3, search_space: "
+            f"{{{LEARNING_RATE}: {{type: log_uniform, low: 1e-5, high: 1e-2}}}}}}"
+        )
+        assert strategy["search_space"][LEARNING_RATE]["low"] == "1e-5"
+
+        cli.run_strategy(strategy, _task_config(tmp_path))
+
+        rates = [rate for _, rate in fake_runner.calls]
+        assert len(rates) == 3
+        assert all(1e-5 <= rate <= 1e-2 for rate in rates)
+
     def test_classification_points_to_the_search_blocks(self, tmp_path: Path) -> None:
         config = {"name": "c", "task": "multiclass"}
         strategy = {"kind": "sweep", "search_space": {LEARNING_RATE: [0.1]}}
