@@ -52,6 +52,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Classificação e tarefas próprias: ao importar um YAML que omite campos, o formulário mostrava 0 nos números e desligadas as chaves omitidas, embora o treino usasse o padrão (com `configs/baseline.yaml`, a augmentação aparecia desligada e rodava ligada; sem `epochs`, entrar e sair do campo gravava 1 época). A importação agora completa o que falta com os padrões do schema; o que o arquivo escreve não muda.
 - Classificação, grid search: aplicar a sugestão de otimizador e learning rate do modelo mudava o campo, mas não o primeiro valor do eixo do grid, que treinava com o valor antigo. Os dois agora mudam juntos, como na edição à mão.
 - Histórico: ao abrir uma seed logo depois de outra (seed A, voltar ao grupo, seed B), um teste da A que terminasse com a B aberta trocava o nome, as métricas e o checkpoint da página pelos da A, e o resultado da exportação ONNX e as mensagens da A continuavam na página da B. Cada execução agora tem a sua página.
+- Histórico: excluir a última execução listada por um filtro (tipo, bloco, status ou aba de tarefa) deixava a lista vazia com o filtro ativo e sem nada na tela que o limpasse. O filtro sem execuções agora volta para "todos".
 
 ## [0.24.0] — 2026-12-24
 

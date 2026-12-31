@@ -54,6 +54,45 @@ const open = async () => {
 const buttonWith = (text: string): FakeNode => page.all("button").find((b) => b.textContent.includes(text))!;
 const title = () => page.all("h2")[0].textContent;
 
+describe("a filter whose last run is deleted", () => {
+  const remaining = async (chip: string) => {
+    reply = (_, method) => (method === "DELETE" ? json({}) : undefined);
+    await page.click(page.button(chip));
+    expect(page.text()).not.toContain("exp_A");
+    await page.click(page.button("🗑"));
+    await page.click(page.button(pt.history.confirm.submit(1)));
+    expect(page.text()).not.toContain("exp_B");
+    return page.text();
+  };
+
+  it.each([
+    ["block", { block: "transfer_learning" }, "transfer_learning"],
+    ["status", { status: "failed" }, "failed"],
+    ["type", { task: "multiclass" }, "multiclass"],
+  ])("lists the runs that are left: %s", async (_, over, chip) => {
+    runs = [summary("A"), summary("B", over)];
+    await open();
+    const text = await remaining(chip);
+    expect(text).toContain("exp_A");
+    expect(text).not.toContain(pt.history.noMatch);
+  });
+
+  it("does the same for a task tab", async () => {
+    runs = [summary("A"), summary("B", { task: "regression" })];
+    await open();
+    const tab = page.all("button").find((b) => b.textContent.startsWith("Regressão"))!;
+    expect(await remaining(tab.textContent)).toContain("exp_A");
+  });
+
+  it("keeps the filter while another run is under it", async () => {
+    runs = [summary("A"), summary("B", { status: "failed" }), summary("C", { status: "failed" })];
+    await open();
+    const text = await remaining("failed");
+    expect(text).toContain("exp_C");
+    expect(text).not.toContain("exp_A");
+  });
+});
+
 describe("a run's page opened after another's", () => {
   /** History with a group of the seeds A and B, open on seed A. */
   async function onSeedA() {
