@@ -202,6 +202,47 @@ def test_a_windows_path_with_an_at_sign_is_only_a_path(
     assert without_local_paths(value) == expected
 
 
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (
+            r"Pasta não encontrada: C:\Users\Ana Silva\datasets\gatos",
+            "Pasta não encontrada: gatos",
+        ),
+        (
+            "[Errno 2] No such file or directory: "
+            r"'C:\\Users\\Ana Silva\\datasets\\gatos\\a.png'",
+            "[Errno 2] No such file or directory: 'a.png'",
+        ),
+        (r"lido de c:\users\Ana Silva\x.csv agora", "lido de x.csv agora"),
+        (r"lido de \\servidor\Users\Ana Silva\x.csv agora", "lido de x.csv agora"),
+        ("Pasta '/Users/Ana Silva/datasets/gatos' vazia", "Pasta 'gatos' vazia"),
+        ("lido de /mnt/c/Users/Ana Silva/x.csv agora", "lido de x.csv agora"),
+        ("lido de file:///home/Ana Silva/x.csv agora", "lido de x.csv agora"),
+    ],
+)
+def test_an_account_name_with_a_space_leaves_the_text(
+    value: str, expected: str
+) -> None:
+    assert without_local_paths(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        # Text after a path is not part of the account.
+        (r"copiado de C:\Users\ana para D:\dados\x", "copiado de ana para x"),
+        ("copiado de /home/ana para /home/bia/x", "copiado de ana para x"),
+        ("em /home/ana/gatos ou dados/x", "em gatos ou dados/x"),
+        ("em /home/ana, ou dados/x", "em ana, ou dados/x"),
+        # Read as an account with spaces: losing text beats leaking a name.
+        ("em /home/ana ou rede/x", "em x"),
+    ],
+)
+def test_where_an_account_name_ends(value: str, expected: str) -> None:
+    assert without_local_paths(value) == expected
+
+
 def test_nested_records_are_rebuilt_and_other_values_kept() -> None:
     record = {
         "config": {
