@@ -32,6 +32,17 @@ continua em stage. Com um remoto padrão configurado, roda também o
   usa o remoto padrão.
 - Os caminhos locais do `run.json` e do `params.yaml`, e o usuário e a senha dos
   endereços neles.
+- Os caminhos locais e as credenciais em endereços que o Ultralytics grava dentro
+  do `.pt`. No `model.pt` ou `model.pth`, cada caminho reconhecido fica só com o
+  nome final e cada endereço vai sem usuário nem senha (só o usuário `git` é
+  mantido), como na exportação para o Hub. Os pesos não mudam, nem o arquivo da
+  execução; o SHA-256 da cópia pode ser outro.
+
+O resto do checkpoint vai como foi gravado: nomes de classe, branch e commit do
+repositório git. Um checkpoint no formato antigo do PyTorch (anterior ao 1.6), um
+`.onnx` e um `.safetensors` vão sem essa troca. O que versões anteriores do
+VisionForge já versionaram continua no histórico do git, no cache e no remoto do
+DVC: se havia um token no endereço do `origin`, revogue-o.
 
 ## Token e escopo mínimo
 
@@ -45,7 +56,7 @@ o git, do PATH. Sobre credenciais em geral:
 
 A saída do git e do DVC fica só no log do servidor; a página diz qual
 ferramenta e qual passo falharam. O envio só vale para a prévia confirmada
-(o resumo cobre o repositório e o SHA-256 dos pesos). Exportar de novo sem
+(o resumo cobre o repositório e o SHA-256 dos pesos que vão para ele). Exportar de novo sem
 mudança não cria commit. Se o `dvc push` falhar, o commit permanece e a
 página avisa; exportar de novo repete o push. Os pesos ocupam o tamanho do
 checkpoint duas vezes em disco (pasta e cache do DVC). Arquivos removidos da

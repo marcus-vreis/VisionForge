@@ -7652,6 +7652,8 @@ repository until someone deletes them, as in ADR-175.
 
 **Amended 2026-12-31 (a linked cache):** with DVC's `cache.type` set to hardlink or symlink, the weights in the run's folder are a read-only link to the cache, and exporting again, the way to retry a push, failed with a permission error when it opened them for writing. Weights already in the folder with the same content are now left there; others are removed before the copy, so nothing is written through the link into the cache. Checked against a simulated `dvc add`, not against DVC itself.
 
+**Amended 2026-12-31 (what is pickled in the weights):** the weights were copied byte for byte, so `dvc push` sent an Ultralytics `.pt` with the local paths of `train_args` and the `git.origin` address, token included when the remote had one. A `.pt` or `.pth` is now copied to a temporary folder and goes through the reduction of the Hub export (ADR-288); that copy is the one the preview measures, the digest covers and `dvc add` receives. The run's own file is untouched. The rule and its limits are ADR-288's: `.onnx`, `.safetensors` and the pre-1.6 PyTorch format go as they were saved, and a ZIP whose pickle cannot be read is refused. A run exported again after this gets a new commit when its checkpoint had something to reduce; the version already in the git history, the cache and the remote does not change.
+
 ---
 
 ## ADR-177 — Four places where a result did not match its config
@@ -10765,3 +10767,5 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 **Amended 2026-12-25 (the short form of a Git address):** `user@host:path` no longer stays as saved: it loses its user, and only `git@host:path` is kept. The rule and its limits are in ADR-174, amended the same day. The notice of the Hub panel now says that recognized addresses go without user or password.
 
 **Amended 2026-12-24 (class names):** not every text goes through `without_local_paths` any more. An Open Images class id, `/m/01g317`, has the form of a POSIX path and left as `01g317`, so the exported model named its classes differently from the one on disk. Ultralytics holds the class names under the key `names` of the model and of its data, as `{0: name}` or a list; a VisionForge checkpoint is a `state_dict` and holds none. `core/checkpoint_paths.py` now follows the pickle's stack and memo, still without unpickling, and leaves the texts directly inside a container stored under `names` as they were saved. A text stored under `names` itself is reduced like any other. A pickle whose stack does not add up is refused as one that cannot be read. Known limit: a class whose name is a real local path goes with it.
+
+**Amended 2026-12-31 (DVC too):** the DVC export (ADR-176) sent the same checkpoint to a shared remote with none of this. It now applies `reduce_checkpoint_paths` to the copy it versions, with the same suffixes (`PICKLED_SUFFIXES`) and the same limits.
