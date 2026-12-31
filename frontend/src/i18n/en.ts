@@ -2869,7 +2869,6 @@ export const en: Dict = {
     connectionLost: "Lost connection to the server while polling.",
     validationFailed: (n: number) =>
       `${n} ${n === 1 ? "field has a validation error" : "fields have validation errors"}. Check the highlighted ${n === 1 ? "field" : "fields"} in the form.`,
-    alreadyRunning: "An experiment is already running. Wait for it to finish.",
     unexpected: (message: string) => `Unexpected error: ${message}`,
     unknown: "Unknown error while starting the experiment.",
     sections: {

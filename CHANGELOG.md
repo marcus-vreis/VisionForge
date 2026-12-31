@@ -58,6 +58,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Histórico, página de uma execução de tarefa própria: oferecia exportar ONNX, inferência em lote, Grad-CAM, rótulos suspeitos e teste em outro dataset, ações que o servidor recusa para essas tarefas. Elas não aparecem mais, e a página usa a cor da tarefa em vez da cor da classificação ([ADR-058](docs/dev/DECISIONS.md)).
 - Acompanhamento do treino: ao passar a seguir outra execução com uma consulta da anterior ainda em voo, a resposta atrasada da anterior encerrava o acompanhamento da nova e punha o resultado antigo no lugar. Respostas de uma execução que a página não acompanha mais agora são descartadas.
 - Se a conexão caísse justamente ao buscar o resultado de um treino que terminou bem, a folha dizia que o treino falhou e parava de acompanhar. Agora a busca é refeita como a das outras consultas, e o treino aparece como concluído quando o resultado chega.
+- Quando o servidor recusava um envio com um motivo próprio (por exemplo, o perfil ainda não entrou numa conta Google para treinar no Colab), a interface dizia sempre "Já existe um experimento em execução". Agora ela mostra o motivo que o servidor deu.
 
 ## [0.24.0] — 2026-12-24
 

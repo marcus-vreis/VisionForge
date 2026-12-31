@@ -46,6 +46,15 @@ const seen = () => ({
   error: hook.error,
 });
 
+describe("a submission the server refuses", () => {
+  it("shows the server's reason for a 409, which is not always a busy server", async () => {
+    const why = "Este perfil ainda não entrou numa conta Google.";
+    answer = () => json({ detail: why }, 409);
+    await act(async () => hook.submit({}));
+    expect(hook.error).toBe(why);
+  });
+});
+
 describe("a run that ended while the connection dropped", () => {
   /** The run is over; its result answers as `results` says, one per request. */
   const over = (...results: (() => Answer)[]) => {

@@ -333,9 +333,7 @@ export function useExperiment(): ExperimentState {
         );
         return;
       }
-      // Kept for older servers: since ADR-075 a busy server queues the
-      // submission instead of refusing it.
-      setError(e.status === 409 ? tRef.current.experiment.alreadyRunning : e.message);
+      setError(e.message);
       return;
     }
     setError(
