@@ -124,7 +124,9 @@ class RunQueue:
     "running" marker) and ``on_finish`` hands back the terminal snapshot to
     record under the job's ``run_id``. ``on_end``, when given, is awaited once
     the job ended (completed, failed or stopped) and before that snapshot is
-    taken, while the job is still the lane's active one (ADR-249).
+    taken, while the job is still the lane's active one (ADR-249). ``on_error``,
+    when given, is awaited before both with what the job raised past its
+    executor, a block that does not import for instance.
     """
 
     def __init__(
@@ -132,10 +134,12 @@ class RunQueue:
         on_start: Callable[[QueuedJob], None],
         on_finish: Callable[[QueuedJob], dict[str, Any] | None],
         on_end: Callable[[QueuedJob], Awaitable[None]] | None = None,
+        on_error: Callable[[QueuedJob, Exception], Awaitable[None]] | None = None,
     ) -> None:
         self._on_start = on_start
         self._on_finish = on_finish
         self._on_end = on_end
+        self._on_error = on_error
         self._pending: deque[QueuedJob] = deque()
         self._active: QueuedJob | None = None
         self._records: dict[str, dict[str, Any]] = {}
@@ -314,18 +318,28 @@ class RunQueue:
             try:
                 self._on_start(job)
                 await job.start()
-            except Exception:
+            except Exception as exc:
                 # The executors already convert failures into a "failed" status;
                 # reaching here means something outside them broke. Log it and
                 # keep draining — one bad job must not strand the rest of the
                 # queue, which is the whole point of submitting a batch.
                 logger.exception("Queue: {} raised outside its executor.", job.run_id)
+                await self._failed(job, exc)
             finally:
                 await self._ended(job)
                 snapshot = self._on_finish(job)
                 if snapshot is not None:
                     self._remember(job.run_id, snapshot)
                 self._active = None
+
+    async def _failed(self, job: QueuedJob, error: Exception) -> None:
+        """Await ``on_error``; what it raises is logged, never the next job's."""
+        if self._on_error is None:
+            return
+        try:
+            await self._on_error(job, error)
+        except Exception:
+            logger.exception("Queue: the error step of {} failed.", job.run_id)
 
     async def _ended(self, job: QueuedJob) -> None:
         """Await ``on_end``; what it raises is logged, never the next job's."""

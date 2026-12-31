@@ -7852,6 +7852,8 @@ differently now. Each fix has a test that failed before it
 - *Keep re-exports in `routes.py`.* `routes._JOB_STATES.clear()` would still work, but `monkeypatch.setattr(routes, "_JOB_STATES", {})` would silently patch a name nobody reads.
 - *A class holding the state.* A cleaner interface, but a behaviour-bearing rewrite inside what should be a move; the module boundary already gives the single owner.
 
+**Update (2026-12-31):** the executors import their block before the `try` that turns a failure into the run's status, so an import that failed (a damaged install, a torch DLL that does not load) left the run "running" for ever, with no message and an event stream that never ended. The lanes have a fourth callback, `on_error`, awaited with what a job raised past its executor: `_fail_job` records the run as failed with that error and closes its log. The imports stay where they are.
+
 ## ADR-195 — Ultralytics (AGPL-3.0) is the optional `detection` extra
 
 **Date:** 2026-11-11
