@@ -69,6 +69,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - - Detecção com YOLO/RT-DETR: exportar para ONNX regravava o `run.json` lido antes da exportação, então um teste que terminasse enquanto ela rodava sumia da execução. Agora só o caminho do ONNX é acrescentado, sobre o registro do momento ([ADR-286](docs/dev/DECISIONS.md)).
 - - Modo servidor: anotar no `run.json` que o dataset enviado foi apagado depois do treino podia apagar um teste que terminasse no mesmo instante, porque essa escrita não esperava as outras. Agora ela usa a mesma trava dos testes ([ADR-286](docs/dev/DECISIONS.md)).
 - - Bundle público, `config.*` reescrito, relatórios (Zenodo, GitHub, DVC) e checkpoint enviado ao Hub: um caminho que terminava na própria pasta da conta (`C:\Users\Ana Silva`, `/home/ana`) virava só o nome final, que é o nome da conta. Agora vira `~`. Num texto sem aspas, só a primeira palavra de um nome com espaço é reconhecida (`C:\Users\Ana Silva vazia` vira `~ Silva vazia`). O que já foi publicado não muda ([ADR-174](docs/dev/DECISIONS.md)).
+- - Detecção: um `classes.txt` ou `names.txt` fora do UTF-8 (salvo como ANSI, por exemplo) derrubava o treino com um `UnicodeDecodeError` cru. A mensagem agora diz qual arquivo salvar de novo em UTF-8, como a leitura da pasta na tela já dizia.
 
 ## [0.24.0] — 2026-12-24
 
