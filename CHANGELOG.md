@@ -66,6 +66,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Laboratório (**Refazer divisão**, **Incorporar**, **Unir** e **Importar COCO**): trocar o arquivo de grupos ou a pasta depois da análise mantinha a análise anterior, e o dataset novo era gravado com ela, sem respeitar o que estava no campo. Agora a troca descarta a análise e pede outra, e o campo fica travado enquanto uma está em andamento.
 - Laboratório: se o servidor reiniciasse durante uma análise, uma varredura ou uma gravação, a tela ficava em "Analisando" para sempre, sem deixar começar outra. Agora ela mostra o motivo e libera o botão. Uma falha passageira na consulta também não deixa mais a mensagem de erro ao lado do resultado.
 - Guia da interface: as setas do teclado dentro de um campo do formulário trocavam o passo do guia em vez de mover o cursor. Agora elas ficam com o campo.
+- Folha **Datasets**: não era anunciada como diálogo, não recebia o foco ao abrir e não fechava com Esc. Agora ela se comporta como o Laboratório: o foco entra, fica dentro dela e volta ao botão que a abriu, e o botão × tem nome para leitores de tela.
 
 ## [0.24.0] — 2026-12-24
 
