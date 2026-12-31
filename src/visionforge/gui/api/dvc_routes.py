@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from loguru import logger
 from pydantic import BaseModel
 
 from visionforge.core.dvc_export import (
@@ -40,7 +41,8 @@ from visionforge.utils.messages import tr
 
 _MISSING = {"git": "dvc.git_missing", "dvc": "dvc.dvc_missing"}
 _FAILED = {"git": "dvc.git_failed", "dvc": "dvc.dvc_failed"}
-_EXPORT_FAILURES = (FileNotFoundError, ValueError, ToolMissingError, DvcExportError)
+# FileNotFoundError is an OSError: it is a file of the run that is gone.
+_FAILURES = (OSError, ValueError, ToolMissingError, DvcExportError)
 
 
 class DvcRepository(BaseModel):
@@ -95,7 +97,7 @@ def build_dvc_router(
         directory = locate(run_id, header)
         try:
             return preview_run(directory, repo, current_tools())
-        except (FileNotFoundError, ValueError) as exc:
+        except (OSError, ValueError) as exc:
             raise _http_error(exc) from exc
 
     @router.post(
@@ -113,7 +115,7 @@ def build_dvc_router(
             return prepare_repository(body.repo, current_tools())
         except RepositoryNotReadyError as exc:
             raise HTTPException(409, tr("dvc.prepare_refused")) from exc
-        except (ValueError, ToolMissingError, DvcExportError) as exc:
+        except _FAILURES as exc:
             raise _http_error(exc) from exc
 
     @router.post(
@@ -130,7 +132,7 @@ def build_dvc_router(
         directory = locate(body.run_id, header)
         try:
             return export_run(directory, body.repo, body.digest, current_tools())
-        except _EXPORT_FAILURES as exc:
+        except _FAILURES as exc:
             raise _http_error(exc) from exc
 
     return router
@@ -155,6 +157,10 @@ def _http_error(exc: Exception) -> HTTPException:
     """The answer for a failure; git's and DVC's own output stays in the log."""
     if isinstance(exc, FileNotFoundError):
         return HTTPException(404, tr("dvc.artifact_missing"))
+    if isinstance(exc, OSError):
+        logger.warning("GUI: DVC could not read or write a file: {}", exc)
+        reason = exc.strerror or type(exc).__name__
+        return HTTPException(500, tr("dvc.disk_failed", reason=reason))
     if isinstance(exc, ToolMissingError):
         return HTTPException(409, tr(_MISSING[exc.tool]))
     if isinstance(exc, DvcExportError):

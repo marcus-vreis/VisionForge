@@ -1194,6 +1194,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "O DVC falhou em {step}. O log do servidor tem a saída.",
         "en": "DVC failed at {step}. The server log has the output.",
     },
+    "dvc.disk_failed": {
+        "pt": "Não foi possível ler a execução ou gravar no repositório: {reason}. O log do servidor tem o caminho.",
+        "en": "Could not read the run or write to the repository: {reason}. The server log has the path.",
+    },
     "dvc.run_not_found": {
         "pt": _RUN_NOT_FOUND_PT,
         "en": _RUN_NOT_FOUND_EN,
