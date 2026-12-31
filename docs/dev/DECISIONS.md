@@ -3023,6 +3023,8 @@ button yet. The standalone trainers gained the same ability in ADR-093.
 
 **Update (2026-12-31):** the file is also there when the run fell with an exception, and that run now has a `run.json` (`status: "failed"`, ADR-182), so the History can offer to continue it from the last epoch whose state was saved.
 
+**Update (2026-12-31): continuing a run keeps its `tests[]`.** The fit writes the whole `run.json` when it ends, with `tests: []`, so a test or a robustness suite recorded while the run was stopped (or while it was being continued) was erased. The record of a fit now goes through `core/run_record_file.write_fit_record`, which reads the entries on disk under the lock that appends use and keeps them. The continuation may have replaced the best checkpoint, and an entry holds no hash of the one it scored, only its time, so each kept entry gains `before_resume: true`; the model card says it in words. It is an added optional field, which the stability rule allows without a new `record_version` (ADR-275), and it is not in the config, so `schema_version` (ADR-039) does not move. A continuation that falls before it trains an epoch leaves the entries unmarked, since the checkpoint is the same (ADR-182). The metrics of the run itself are still replaced by those of the continued training.
+
 ---
 
 ## ADR-093 — Every task can be resumed, each with the state its loop actually owns

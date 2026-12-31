@@ -248,7 +248,9 @@ The GUI **Run History** tab scans `outputs/` for all `run.json` files via
 metrics, plots (with Lightbox click-to-zoom), the applied preprocessing/
 augmentation pipeline, and per-model test history. A **+ testar** button calls
 `POST /api/runs/{id}/test` to evaluate the saved checkpoint against a new
-dataset path and append a record to `tests[]`.
+dataset path and append a record to `tests[]`. Continuing a stopped run keeps the
+records it had and adds `before_resume: true` to each: the continuation may have
+replaced the best checkpoint, so they describe the one of that moment.
 
 `POST /api/runs/{id}/robustness` (classification only, no GUI button yet) scores
 the run's own test split clean and under fixed corruptions (`core/corruptions`:

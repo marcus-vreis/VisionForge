@@ -14,6 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from loguru import logger
+
 from visionforge.core.run_record_version import load_run_record
 from visionforge.core.strict_json import dumps_strict
 
@@ -74,6 +76,35 @@ def append_run_tests(path: Path, entries: list[dict[str, Any]]) -> None:
     update_run_record(path, lambda run: run.setdefault("tests", []).extend(entries))
 
 
+def write_fit_record(path: Path, record: dict[str, Any]) -> None:
+    """Write the run.json a fit ended with, keeping the ``tests`` already there.
+
+    Only a continued run has any (ADR-092). It may have replaced the best
+    checkpoint since, so each one is marked ``before_resume``: it describes the
+    checkpoint of that moment. The errors are those of ``write_run_record``.
+    """
+    with _lock:
+        earlier = [{**test, "before_resume": True} for test in _recorded_tests(path)]
+        write_run_record(path, {**record, "tests": [*earlier, *record["tests"]]})
+
+
+def _recorded_tests(path: Path) -> list[dict[str, Any]]:
+    """The ``tests`` of the run.json at ``path``; none when it cannot be read.
+
+    The training that just ended matters more than a record already lost.
+    """
+    if not path.is_file():
+        return []
+    try:
+        tests = load_run_record(path).get("tests")
+    except (OSError, ValueError) as error:
+        logger.warning("Could not keep the tests recorded in {}: {}", path, error)
+        return []
+    if not isinstance(tests, list):
+        return []
+    return [test for test in tests if isinstance(test, dict)]
+
+
 def _replace(tmp: Path, path: Path) -> None:
     for _ in range(_RETRIES - 1):
         try:
@@ -84,4 +115,9 @@ def _replace(tmp: Path, path: Path) -> None:
     tmp.replace(path)
 
 
-__all__ = ["append_run_tests", "update_run_record", "write_run_record"]
+__all__ = [
+    "append_run_tests",
+    "update_run_record",
+    "write_fit_record",
+    "write_run_record",
+]

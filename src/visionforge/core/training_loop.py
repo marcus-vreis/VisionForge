@@ -28,7 +28,7 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
-from visionforge.core.run_record_file import update_run_record, write_run_record
+from visionforge.core.run_record_file import update_run_record, write_fit_record
 from visionforge.core.run_record_version import version_header
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import HealthWarning, non_finite_metric
@@ -1160,7 +1160,7 @@ def write_task_run_json(
         ],
         **run_json_tail(result),
     }
-    write_run_record(run_dir / "run.json", run_json)
+    write_fit_record(run_dir / "run.json", run_json)
 
 
 def training_warnings(

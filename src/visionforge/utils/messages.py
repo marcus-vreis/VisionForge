@@ -4379,6 +4379,15 @@ CATALOG: dict[str, dict[Lang, str]] = {
     },
     "card.test_base_dir": {"pt": "diretório-base", "en": "base_dir"},
     "card.test_timestamp": {"pt": "data e hora", "en": "timestamp"},
+    "card.test_before_resume": {
+        "pt": (
+            "Teste anterior à retomada do treino: o checkpoint pode ter mudado depois."
+        ),
+        "en": (
+            "Test recorded before the training was continued: the checkpoint may "
+            "have changed since."
+        ),
+    },
     "card.stopped_folds": {
         "pt": "{ok} de {n} folds concluídos",
         "en": "{ok} of {n} folds finished",

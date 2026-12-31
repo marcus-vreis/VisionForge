@@ -38,7 +38,7 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
-from visionforge.core.run_record_file import write_run_record
+from visionforge.core.run_record_file import write_fit_record
 from visionforge.core.run_record_version import load_run_record
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything
@@ -1296,7 +1296,7 @@ class DetectionTrainer:
             ],
             **training_loop.run_json_tail(result, graphics),
         }
-        write_run_record(run_dir / "run.json", run_json)
+        write_fit_record(run_dir / "run.json", run_json)
 
 
 __all__ = [

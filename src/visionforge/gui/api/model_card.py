@@ -309,6 +309,8 @@ def _test_lines(data: dict[str, Any]) -> list[str]:
                     f"- **{tr_artifact('card.test_timestamp')}:** {t.get('timestamp')}",
                 ]
             )
+            if t.get("before_resume"):
+                lines.append(f"- {tr_artifact('card.test_before_resume')}")
             m = t.get("metrics", {})
             if m:
                 lines.append(

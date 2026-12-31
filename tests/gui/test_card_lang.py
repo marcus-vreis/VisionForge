@@ -210,3 +210,13 @@ class TestExportRoute:
 
         assert "- **Run ID:** `20260522_100000_000000`" in body
         assert "- **Stopped:** yes (2 of 5 epochs)" in body
+
+
+def test_a_test_older_than_the_continuation_says_so() -> None:
+    entry = _data()["tests"][0]
+    pt = _card("pt", tests=[{**entry, "before_resume": True}])
+    en = _card("en", tests=[{**entry, "before_resume": True}])
+
+    assert "anterior à retomada do treino" in pt
+    assert "recorded before the training was continued" in en
+    assert "retomada" not in _card("pt", tests=[entry])
