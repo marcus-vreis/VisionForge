@@ -55,6 +55,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Histórico: excluir a última execução listada por um filtro (tipo, bloco, status ou aba de tarefa) deixava a lista vazia com o filtro ativo e sem nada na tela que o limpasse. O filtro sem execuções agora volta para "todos".
 - Aba **Resultados** da folha de treino, em busca, K-fold, comparação e réplicas: a tabela dos treinos já concluídos sumia enquanto o seguinte não terminava a primeira época. Agora ela continua na tela, abaixo do aviso de espera.
 - Folha de treino de uma execução na fila: não tinha nenhum botão para sair dela, e a interface ficava coberta até a vez chegar. Agora ela pode ser minimizada, como a de um treino em andamento, o que dá acesso à fila.
+- Histórico, página de uma execução de tarefa própria: oferecia exportar ONNX, inferência em lote, Grad-CAM, rótulos suspeitos e teste em outro dataset, ações que o servidor recusa para essas tarefas. Elas não aparecem mais, e a página usa a cor da tarefa em vez da cor da classificação ([ADR-058](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
