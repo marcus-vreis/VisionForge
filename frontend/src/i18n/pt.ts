@@ -3050,7 +3050,6 @@ export const pt = {
   // error, "Treinamento › Learning Rate" (hooks/useExperiment.ts). Filter names in
   // the breadcrumb are technical and stay in the code.
   experiment: {
-    resultFetchFailed: "Falha ao buscar resultados do experimento.",
     failedNoDetail: "O experimento falhou sem mensagem detalhada.",
     connectionLost: "Conexão com o servidor perdida durante o polling.",
     validationFailed: (n: number) =>

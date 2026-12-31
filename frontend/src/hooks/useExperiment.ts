@@ -15,7 +15,7 @@ import { announceCheckpointsChanged } from "../lib/own-checkpoints";
 import { findQueuedJob } from "../lib/queue-lanes";
 import type { Dict } from "../i18n/pt";
 import { PREPROCESS_KIND_LABELS } from "../lib/preprocess-kinds";
-import { startStatusPoll } from "../lib/status-poll";
+import { isNetworkError, startStatusPoll } from "../lib/status-poll";
 import type {
   RunResponse,
   RunResult,
@@ -207,21 +207,21 @@ export function useExperiment(): ExperimentState {
 
   const collectResult = useCallback(
     async (runId: string) => {
-      stopPolling();
       try {
         const found = await fetchResult(runId);
         // The page may follow another run, or none, by the time it arrives.
         if (myRunRef.current !== runId) return;
+        stopPolling();
         setResult(found);
         setStatus({ status: "completed", run_id: runId, error: null });
         // The run may have saved a checkpoint the weights field should offer.
         announceCheckpointsChanged();
       } catch (e) {
+        // Not an answer about the run: the poll goes on and asks again.
+        if (isNetworkError(e)) throw e;
         if (myRunRef.current !== runId) return;
-        const msg =
-          e instanceof ApiError
-            ? e.message
-            : tRef.current.experiment.resultFetchFailed;
+        stopPolling();
+        const msg = (e as ApiError).message;
         setError(msg);
         setStatus({ status: "failed", run_id: runId, error: msg });
       }
@@ -272,11 +272,14 @@ export function useExperiment(): ExperimentState {
             openEventSource();
           }
         }
+        if (s.status === "completed" && s.run_id) {
+          // Shown as completed together with its result, not before it.
+          await collectResult(s.run_id);
+          return;
+        }
         setStatus(s);
 
-        if (s.status === "completed" && s.run_id) {
-          await collectResult(s.run_id);
-        } else if (s.status === "failed") {
+        if (s.status === "failed") {
           stopPolling();
           setError(
             s.error ?? tRef.current.experiment.failedNoDetail,

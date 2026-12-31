@@ -2865,7 +2865,6 @@ export const en: Dict = {
     tooManySeeds: (max: number) => `at most ${max} seeds`,
   },
   experiment: {
-    resultFetchFailed: "Failed to fetch the experiment results.",
     failedNoDetail: "The experiment failed without an error message.",
     connectionLost: "Lost connection to the server while polling.",
     validationFailed: (n: number) =>

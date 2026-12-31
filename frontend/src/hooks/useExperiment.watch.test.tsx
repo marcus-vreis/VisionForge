@@ -46,6 +46,40 @@ const seen = () => ({
   error: hook.error,
 });
 
+describe("a run that ended while the connection dropped", () => {
+  /** The run is over; its result answers as `results` says, one per request. */
+  const over = (...results: (() => Answer)[]) => {
+    answer = (url) =>
+      url.pathname.startsWith("/api/experiment/result/") ? results.shift()!() : completed("A");
+  };
+  const dropped = () => Promise.reject(new TypeError("Failed to fetch"));
+
+  it("asks for the result again instead of calling the training failed", async () => {
+    over(dropped, () => report("A"));
+    await act(async () => hook.attach("A"));
+    await pass(2000);
+    // Not over on screen either: its result is still to come.
+    expect(seen()).toEqual({ run: "A", status: "running", result: null, error: null });
+    expect(hook.status.connection).toBe("reconnecting");
+    await pass(2000);
+    expect(seen()).toEqual({ run: "A", status: "completed", result: "A", error: null });
+    expect(hook.status.connection).toBeUndefined();
+    const polls = asked.length;
+    await pass(20_000);
+    expect(asked).toHaveLength(polls);
+  });
+
+  it("reports what the server answered when it has no result to give", async () => {
+    over(() => json({ detail: "sem resultado" }, 404));
+    await act(async () => hook.attach("A"));
+    await pass(2000);
+    expect(seen()).toEqual({ run: "A", status: "failed", result: null, error: "sem resultado" });
+    const polls = asked.length;
+    await pass(20_000);
+    expect(asked).toHaveLength(polls);
+  });
+});
+
 describe("a poll of the run followed before", () => {
   it("does not end the run followed now", async () => {
     let late!: (r: Response) => void;
