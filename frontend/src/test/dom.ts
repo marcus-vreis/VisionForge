@@ -99,6 +99,14 @@ export class FakeNode {
     fakeDocument.activeElement = fakeDocument.body;
     (propsOf(this).onBlur as Listener | undefined)?.({ target: this, currentTarget: this });
   }
+  get isContentEditable(): boolean {
+    return this.getAttribute("contentEditable") === "true" || (this.parentNode?.isContentEditable ?? false);
+  }
+  getClientRects() { return [this.getBoundingClientRect()]; }
+  closest(selector: string): FakeNode | null {
+    if (this.nodeType === 1 && matches(this, selector)) return this;
+    return this.parentNode?.closest(selector) ?? null;
+  }
   scrollIntoView() {}
   getBoundingClientRect() {
     return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0, x: 0, y: 0 };

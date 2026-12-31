@@ -236,7 +236,11 @@ export function GuidedTour({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         finish();
-      } else if (e.key === "ArrowRight") {
+        return;
+      }
+      // A seta é do campo em foco: move o cursor ou troca a opção, não o passo.
+      if (editsWithArrows(e.target)) return;
+      if (e.key === "ArrowRight") {
         // Um portão fechado vale para a seta como para o botão.
         if (open) setStep((s) => (s + 1 >= steps.length ? s : s + 1));
       } else if (e.key === "ArrowLeft") {
@@ -500,6 +504,14 @@ export function GuidedTour({
 
 
 /** Um dos quatro painéis que escurecem tudo o que não é o alvo do passo. */
+/** Os campos em que a seta já tem função própria. */
+function editsWithArrows(target: EventTarget | null): boolean {
+  return (
+    target instanceof HTMLElement &&
+    (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+  );
+}
+
 function Shade({
   dim,
   animate,
