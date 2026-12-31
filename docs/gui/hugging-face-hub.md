@@ -7,7 +7,7 @@ Confira o model card, a lista de arquivos e a origem dos pesos. No checkpoint
 pesos não mudam, nem o arquivo da execução. O resto vai como foi gravado: pode
 conter classes e outros metadados internos, como o endereço (sem usuário nem
 senha; só o usuário `git` é mantido) e o branch do repositório git que o Ultralytics anota. Um checkpoint no formato antigo do
-PyTorch (anterior ao 1.6) vai sem essa troca. O arquivo de métricas é uma seleção do registro, não o run.json
+PyTorch (anterior ao 1.6), um `.onnx` ou um `.safetensors` vai sem essa troca, como foi gravado. O arquivo de métricas é uma seleção do registro, não o run.json
 completo.
 
 Para habilitar o envio, o ambiente do servidor deve ter o extra `visionforge-studio[hub]`.
