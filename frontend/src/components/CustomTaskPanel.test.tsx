@@ -89,7 +89,7 @@ describe("CustomTaskPanel steps", () => {
 
   it("shows the strategy App holds, so a visit to another tab does not reset it", () => {
     const strategies = section(render("strategy", "sweep"), "strategy");
-    expect(strategies).toMatch(new RegExp(`aria-pressed="true"[^>]*>${pt.taskPanel.sweep}<`));
+    expect(strategies).toMatch(new RegExp(`aria-pressed="true" title="${pt.taskPanel.sweep}"`));
   });
 });
 
