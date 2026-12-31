@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from visionforge.gui.api.datasets_routes import _collect_detection_dataset_stats
@@ -108,6 +109,35 @@ class TestDetectionDatasetStatsEndpoint:
         assert body["class_names"] == ["cat", "dog"]
         assert body["splits"]["train"]["class_counts"] == {"cat": 4, "dog": 1}
         assert body["imbalanced"] is True
+
+
+@pytest.mark.parametrize("route", ["stats", "samples"])
+def test_class_names_saved_in_ansi_name_the_file_to_fix(
+    tmp_path: Path, route: str
+) -> None:
+    from visionforge.gui.server import app
+
+    base = _make_yolo_dataset(tmp_path / "ds")
+    (base / "classes.txt").write_bytes("maçã\n".encode("cp1252"))
+    client = TestClient(app, raise_server_exceptions=False)
+
+    resp = client.post(f"/api/detection/dataset/{route}", json={"base_dir": str(base)})
+
+    assert resp.status_code == 400
+    assert "classes.txt" in resp.json()["detail"]
+    assert "UTF-8" in resp.json()["detail"]
+
+
+def test_a_label_file_that_is_not_utf8_keeps_its_boxes(tmp_path: Path) -> None:
+    base = _make_yolo_dataset(tmp_path / "ds")
+    label = base / "labels" / "train" / "img1.txt"
+    label.write_bytes("0 0.5 0.5 0.2 0.2\nmaçã\n".encode("cp1252"))
+
+    resp = _collect_detection_dataset_stats(
+        DetectionDatasetStatsRequest(base_dir=str(base))
+    )
+
+    assert resp.splits["train"].class_counts == {"cat": 4}
 
 
 class TestDetectionDatasetSamples:

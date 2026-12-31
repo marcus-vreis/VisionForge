@@ -674,6 +674,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "O manifest '{name}' não é um CSV em texto UTF-8.",
         "en": "The manifest '{name}' is not a UTF-8 text CSV.",
     },
+    "scan.class_names_not_utf8": {
+        "pt": "O arquivo '{name}' não está em UTF-8. Salve-o de novo com a codificação UTF-8.",
+        "en": "The file '{name}' is not UTF-8. Save it again with UTF-8 encoding.",
+    },
     "preview.unreadable_image": {
         "pt": "Não foi possível abrir a imagem '{name}' para a prévia.",
         "en": "Could not open the image '{name}' for the preview.",

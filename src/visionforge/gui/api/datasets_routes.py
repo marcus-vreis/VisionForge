@@ -699,15 +699,22 @@ def _collect_dataset_stats(req: DatasetStatsRequest) -> DatasetStatsResponse:
 
 
 def _read_yolo_class_names(base: Path) -> list[str]:
-    """Class names from a ``classes.txt``/``names.txt`` at the root, else []."""
+    """Class names from a ``classes.txt``/``names.txt`` at the root, else [].
+
+    Raises:
+        HTTPException: 400 when the file is not UTF-8 (saved as ANSI, for
+            instance), which the training refuses too.
+    """
     for candidate in ("classes.txt", "names.txt"):
         path = base / candidate
         if path.is_file():
-            names = [
-                line.strip()
-                for line in path.read_text(encoding="utf-8").splitlines()
-                if line.strip()
-            ]
+            try:
+                text = path.read_text(encoding="utf-8")
+            except UnicodeDecodeError as exc:
+                raise HTTPException(
+                    400, tr("scan.class_names_not_utf8", name=candidate)
+                ) from exc
+            names = [line.strip() for line in text.splitlines() if line.strip()]
             if names:
                 return names
     return []
@@ -852,7 +859,7 @@ def _label_class_ids(label_path: Path) -> list[int]:
     if not label_path.is_file():
         return []
     ids: list[int] = []
-    for line in label_path.read_text(encoding="utf-8").splitlines():
+    for line in label_path.read_text(encoding="utf-8", errors="ignore").splitlines():
         parts = line.split()
         if len(parts) != 5:
             continue
