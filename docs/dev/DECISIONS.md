@@ -1034,6 +1034,8 @@ Replicates is picked.
 
 **Amended 2026-11-25: repeated seeds are refused in the core.** The GUI and the CLI already refused `[42, 42, 7]`, but `run_replicates` and `run_replicated_comparison` did not: the aggregate counted one sample twice (n=3, a narrower interval by pseudo-replication) while `VariantResult.per_seed` kept one value per seed, so the same variant showed mean 0.84 in its aggregate and 0.86 in its paired test. Both now raise `ValueError` (`replicates.seeds_unique`, `compare.seeds_unique`, pt/en) before any training.
 
+**Update (2026-12-31):** the replicate runner honours `block: transfer_learning`. `ClassificationRunner` always trained the plain `ClassificationBlock`, so a `replicates` or `replicated_comparison` job (a `strategy` envelope or the route) whose config named `transfer_learning` trained every weight in every seed, under run.jsons that said `block: transfer_learning`. The two blocks share `setup`/`run`/`report`, and `visionforge run` already picks between them by `config.block`, so the runner now does the same and each seed freezes what the config says; nothing of the freezing is repeated. Any other block (`grid_search`, `cross_validation`...) is not one training, so `core.run_groups.refuse_unrun_block` refuses the job before it trains, instead of running the plain block under that name: 422 in the routes, exit code 2 in the CLI. A variant may change `block`; a variant that changes the section of a block it does not train (`transfer_learning.mode` with `block: classification`) is refused, because it would be the base config under another label. A seed trained before this has `config.block: transfer_learning` and no top-level `transfer_learning` key: nothing was frozen in it, and it is not rewritten. The GUI still sends `block: "classification"` and locks transfer learning while Replicates is picked.
+
 ## ADR-057 — CUDA/cuDNN/GPU recorded in run.json environment
 
 **Date:** 2026-07
@@ -7840,6 +7842,8 @@ differently now. Each fix has a test that failed before it
 
 - *A `strategy` key inside the task config.* Every task config loader would have to ignore it, and the options would mix with the task's fields.
 - *New subcommands (`visionforge replicates ...`).* Options on the command line instead of in the versioned YAML, and four parsers to keep in sync with the request models.
+
+**Update (2026-12-31):** the classification runner of `replicates` and `replicated_comparison` trains the block the `config` names when it is `classification` or `transfer_learning`, and the envelope is refused with status 2 for any other (amendment of 2026-12-31 in ADR-056).
 
 ## ADR-185 — The run queue and the started jobs' state have one owner: `gui/api/execution.py`
 

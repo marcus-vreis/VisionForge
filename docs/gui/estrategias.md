@@ -94,6 +94,12 @@ do Colab fica desligado, com o motivo, enquanto a estratégia está escolhida.
 Atalho: no detalhe de uma execução do Histórico, **Repetir com 3 seeds**
 monta as réplicas daquela configuração.
 
+Na interface, transfer learning fica travado enquanto Réplicas está
+escolhida. Num YAML com `strategy` ou pela API, uma config de classificação
+com `block: transfer_learning` congela em cada seed o que ela pede, também na
+comparação replicada. Os outros blocos (`grid_search`, `cross_validation`...)
+não são um treino só, e o pedido é recusado antes de treinar.
+
 ## Comparação replicada
 
 Responde se uma mudança é melhor que a sua configuração. O formulário é a

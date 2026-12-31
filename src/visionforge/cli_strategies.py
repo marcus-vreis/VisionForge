@@ -218,12 +218,17 @@ def _run_replicates(
     options: dict[str, Any], config: dict[str, Any], models_dir: Path
 ) -> dict[str, Any]:
     from visionforge.core.replicates import run_replicates
-    from visionforge.core.run_groups import finish_replicates, resolve_seeds
+    from visionforge.core.run_groups import (
+        finish_replicates,
+        refuse_unrun_block,
+        resolve_seeds,
+    )
     from visionforge.gui.api.schemas import ReplicatesRequest
 
     req = ReplicatesRequest.model_validate({**options, "config": config})
     runner = runner_for(_task_of(config))
     complete = _complete(runner, req.config)
+    refuse_unrun_block(runner.config_type, complete)
     try:
         seeds = resolve_seeds(complete, req.seeds, req.n_replicates)
     except ValueError as exc:
@@ -251,6 +256,7 @@ def _run_replicated_comparison(
     from visionforge.core.run_groups import (
         finish_replicated_comparison,
         refuse_output_paths,
+        refuse_unrun_block,
         resolve_seeds,
     )
     from visionforge.gui.api.schemas import ReplicatedComparisonRequest
@@ -266,6 +272,7 @@ def _run_replicated_comparison(
         raise ValueError(tr("compare.seeds_unique")) from exc
     # A bad override path fails before len(variants) * len(seeds) trainings.
     validate_variants(complete, req.variants)
+    refuse_unrun_block(runner.config_type, complete, req.variants)
     metric = req.metric or runner.primary_metric()
     report = run_replicated_comparison(
         runner, complete, req.variants, seeds, metric, alpha=req.alpha

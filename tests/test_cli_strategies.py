@@ -977,3 +977,143 @@ def test_replicates_train_a_real_model_end_to_end(
     assert summary["successful_replicates"] == 2
     assert summary["headline"]["n"] == 2
     assert (report_dir / "replicates_table.tex").is_file()
+
+
+def _classification_config(tmp_path: Path) -> dict[str, Any]:
+    """A two-class dataset of 32x32 images and a CPU config over it."""
+    from PIL import Image
+
+    base = tmp_path / "ds"
+    for split in ("train", "val", "test"):
+        for shade, name in enumerate(("a", "b")):
+            folder = base / split / name
+            folder.mkdir(parents=True)
+            for i in range(4):
+                color = (80 * shade + i, 90, 200 - 60 * shade)
+                Image.new("RGB", (32, 32), color).save(folder / f"{i}.png")
+    return {
+        "name": "exp",
+        "task": "multiclass",
+        "model": {"name": "resnet18", "num_classes": 2, "pretrained": False},
+        "training": {"epochs": 1, "batch_size": 4},
+        "data": {
+            "base_dir": str(base),
+            "num_workers": 0,
+            "transforms": {"image_size": 32},
+        },
+        "device": {"kind": "cpu"},
+        "output": {
+            "models_dir": str(tmp_path / "models"),
+            "reports_dir": str(tmp_path / "reports"),
+            "graphics_dir": str(tmp_path / "graphics"),
+            "logs_dir": str(tmp_path / "logs"),
+        },
+    }
+
+
+class TestTransferLearningUnderAStrategy:
+    """The seeds of a classification job train the block their config names (ADR-056)."""
+
+    def test_every_seed_of_a_paired_comparison_freezes_what_its_variant_says(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        import torch
+
+        from visionforge.core.trainer import seed_before_building
+        from visionforge.models.factory import ModelFactory
+        from visionforge.utils.config import ExperimentConfig
+
+        monkeypatch.chdir(tmp_path)
+        config = {
+            **_classification_config(tmp_path),
+            "block": "transfer_learning",
+            "transfer_learning": {"mode": "fine_tuning"},
+        }
+        variants = {
+            "plain": {"block": "classification"},
+            "tuned": {},
+            "frozen": {"transfer_learning.mode": "feature_extraction"},
+        }
+
+        report = cli.run_strategy(
+            {"kind": "replicated_comparison", "seeds": [0, 1], "variants": variants},
+            config,
+        )
+
+        done = {label: v["successful"] for label, v in report["variants"].items()}
+        assert done == {"plain": 2, "tuned": 2, "frozen": 2}
+        records = {}
+        for path in (tmp_path / "models").rglob("run.json"):
+            record = json.loads(path.read_text(encoding="utf-8"))
+            if "group" not in record:
+                records[record["config"]["name"]] = record
+        for seed in (0, 1):
+            trained = ExperimentConfig.model_validate(
+                records[f"exp_frozen_s{seed}"]["config"]
+            )
+            seed_before_building(trained.training)
+            initial = ModelFactory.create(trained.model).state_dict()["conv1.weight"]
+            moved = {}
+            for label in variants:
+                record = records[f"exp_{label}_s{seed}"]
+                weights = torch.load(record["artifacts"]["model"], weights_only=True)
+                moved[label] = not torch.equal(weights["conv1.weight"], initial)
+            assert moved == {"plain": True, "tuned": True, "frozen": False}
+            frozen = records[f"exp_frozen_s{seed}"]
+            assert frozen["config"]["block"] == "transfer_learning"
+            assert frozen["transfer_learning"]["mode"] == "feature_extraction"
+            plain = records[f"exp_plain_s{seed}"]
+            assert plain["config"]["block"] == "classification"
+            assert "transfer_learning" not in plain
+
+    @pytest.mark.parametrize("kind", ["replicates", "replicated_comparison"])
+    def test_a_block_the_seeds_would_not_run_is_refused(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        kind: str,
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        strategy: dict[str, Any] = {"kind": kind, "seeds": [0, 1]}
+        if kind == "replicated_comparison":
+            strategy["variants"] = {"a": {}, "b": {LEARNING_RATE: 0.01}}
+        config = {
+            **_classification_config(tmp_path),
+            "block": "cross_validation",
+            "cross_validation": {"n_folds": 2},
+        }
+        path = _write(tmp_path, {"strategy": strategy, "config": config})
+
+        with pytest.raises(SystemExit) as exit_info:
+            _run_main(monkeypatch, path)
+
+        assert exit_info.value.code == 2
+        expected = message("pt", "strategy.block_not_run", block="cross_validation")
+        assert expected in capsys.readouterr().err
+        assert not (tmp_path / "models").exists()
+
+    def test_a_variant_of_a_section_its_block_does_not_read_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        config = {
+            **_classification_config(tmp_path),
+            "transfer_learning": {"mode": "fine_tuning"},
+        }
+        path = "transfer_learning.mode"
+        strategy = {
+            "kind": "replicated_comparison",
+            "seeds": [0, 1],
+            "variants": {"tuned": {}, "frozen": {path: "feature_extraction"}},
+        }
+        with pytest.raises(ValueError) as exc_info:
+            cli.run_strategy(strategy, config)
+        assert str(exc_info.value) == message(
+            "pt",
+            "strategy.section_not_read",
+            label="frozen",
+            path=path,
+            block="classification",
+        )
+        assert not (tmp_path / "models").exists()
