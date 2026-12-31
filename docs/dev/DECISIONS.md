@@ -3021,6 +3021,8 @@ resume file.
 above works from Python, but nothing in the interface offers a resumable run a
 button yet. The standalone trainers gained the same ability in ADR-093.
 
+**Update (2026-12-31):** the file is also there when the run fell with an exception, and that run now has a `run.json` (`status: "failed"`, ADR-182), so the History can offer to continue it from the last epoch whose state was saved.
+
 ---
 
 ## ADR-093 — Every task can be resumed, each with the state its loop actually owns
@@ -3174,6 +3176,8 @@ was stopped after epoch 2 of 4, appeared in History with a `⏸ 2/4` badge, show
 `Resuming 20260817_191703_145266 at epoch 3 of 4`, ran epochs 3 and 4 in that
 same directory, and left the run reporting `total_epochs: 4`, a `1,2,3,4`
 history and `resumable: false`.
+
+**Update (2026-12-31):** the config comes from the run's `run.json`, so a run that fell with an exception, which had none, could not be continued through the route although its state was on disk. Every fit now leaves that record (ADR-182), and the answer to "can this be continued" is still read from disk: a failed run with a usable `resume.pt` is offered like a stopped one.
 
 ---
 
@@ -7807,6 +7811,8 @@ differently now. Each fix has a test that failed before it
 
 - *Keep training and warn at the end.* Wastes the remaining epochs and still leaves no checkpoint.
 - *Treat NaN as the worst possible score.* Keeps the run alive but would pick whatever finite epoch came before, hiding that the later epochs diverged.
+
+**Update (2026-12-31): any exception of the fit leaves a failed record, not only a non-finite metric.** A run that fell in the middle (out of memory, a corrupt image, a custom task's own error) had `resume.pt` and the best checkpoint on disk and no `run.json`, so the History neither listed it nor could continue it (ADR-095). From the start of the epoch loop until the run's own `run.json` is written, an `Exception` now goes through the path this ADR built: the task's writer records the epochs that ran, `record_fit_failure` (formerly `record_non_finite_failure`) sets `status: "failed"`, `stopped: false` and `error` (`<type>: <message>`; a non-finite metric keeps its own text and its warning), and the exception goes on to the caller. An error while recording is logged and never replaces it. Classification, regression, segmentation, the autoencoder, torchvision detection, Ultralytics detection (its `train()` call) and the Level 1 loop of a custom task are covered. A continued run that falls before it trains an epoch keeps the record it had, test metrics included, and only its status, `stopped` and `error` change. The error is stored as raised, like the other local paths of the record; what is published goes through `without_local_paths` as before (ADR-174). Not covered: an exception before the epoch loop (nothing was trained), `KeyboardInterrupt`, a killed process, PatchCore, and a custom task that owns its loop. A seed, fold or trial that falls inside a job is listed as a failed run of its own, as one with a non-finite metric already was.
 
 ## ADR-183 — Figures in PDF/SVG and PNG at 300 dpi
 

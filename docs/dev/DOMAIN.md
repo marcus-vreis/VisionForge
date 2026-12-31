@@ -289,7 +289,7 @@ on every field being plain JSON.
 | `task` | string | runs of: custom | `tasks/engine` (`custom:<key>`) | history list, history detail, trackers, W&B, Comet, bundle and reproduce | v0.1.0 |
 | `task_label` | string | runs of: custom | `tasks/engine` | history list, model card | v0.1.0 |
 | `timestamp` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, report, github | v0.1.0 |
-| `status` | string | every run; group records | `core/training_loop.run_json_header`; `completed`, or `failed` through `record_non_finite_failure` | history list, history detail, model card, report, github, hub, trackers, job tracking | v0.1.0 |
+| `status` | string | every run; group records | `core/training_loop.run_json_header`; `completed`, or `failed` through `record_fit_failure` | history list, history detail, model card, report, github, hub, trackers, job tracking | v0.1.0 |
 | `stopped` | boolean | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, trackers, MLflow, W&B, Comet | v0.13.0 |
 | `device_used` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, reproduce (environment diff) | v0.1.0 |
 | `environment` | object | every run; group records | `utils/environment.capture_environment` | history detail, reproduce (environment diff) | v0.1.0 |
@@ -309,7 +309,7 @@ on every field being plain JSON.
 | `group` | object | group records | `core/run_groups` (group record only) | history list, history detail, bundle and reproduce, evaluation routes | v0.13.0 |
 | `group_id` | string | optional | `core/run_groups`, on each child run of a group | history list, history detail | v0.13.0 |
 | `origin` | object | optional | `core/experiment_bundle.import_experiment_bundle` | history list | v0.21.0 |
-| `error` | string | optional | `record_non_finite_failure`, next to `status: failed` | none found | v0.22.0 |
+| `error` | string | optional | `record_fit_failure`, next to `status: failed` | none found | v0.22.0 |
 | `transfer_learning` | object | optional | `blocks/transfer_learning` (that block only) | none found | v0.1.0 |
 | `dataset_cleanup` | array | optional | `gui/api/upload_cleanup` (server mode, ADR-249) | history detail | unreleased (after v0.23.0) |
 <!-- run-json-contract:end -->

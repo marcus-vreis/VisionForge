@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import json
+import contextlib
 import math
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -28,7 +28,7 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
-from visionforge.core.run_record_file import write_run_record
+from visionforge.core.run_record_file import update_run_record, write_run_record
 from visionforge.core.run_record_version import version_header
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import HealthWarning, non_finite_metric
@@ -95,6 +95,11 @@ class EpochState[Epoch]:
     best_epoch: int
     patience_counter: int
     start_epoch: int
+
+    @property
+    def trained(self) -> bool:
+        """Whether an epoch ran since the loop started, or since it was continued."""
+        return len(self.history) >= self.start_epoch
 
 
 @dataclass(frozen=True)
@@ -520,18 +525,47 @@ def save_epoch_checkpoint(
     )
 
 
-def record_non_finite_failure(run_dir: Path, error: NonFiniteMetricError) -> None:
-    """Rewrite the run.json of a run that stopped on a non-finite metric.
+def record_fit_failure(run_dir: Path, error: Exception) -> None:
+    """Mark the run.json of a run whose fit raised ``error`` as failed.
 
-    The task's own writer produced it; this marks it failed and turns the NaN
-    and infinity left in the history and the sentinel best into null, which is
-    all a JSON reader accepts.
+    The task's own writer produced it; the NaN and infinity left in the history
+    and the sentinel best become null, which is all a JSON reader accepts.
     """
-    path = run_dir / "run.json"
-    data = json.loads(path.read_text(encoding="utf-8"))
-    data["status"] = "failed"
-    data["error"] = str(error)
-    write_run_record(path, data)
+
+    def mark(record: dict[str, Any]) -> None:
+        record["status"] = "failed"
+        record["stopped"] = False
+        if isinstance(error, NonFiniteMetricError):
+            record["error"] = str(error)
+            warning = error.health_warning().to_dict()
+            record["warnings"] = [*(record.get("warnings") or []), warning]
+        else:
+            record["error"] = f"{type(error).__name__}: {error}"
+
+    update_run_record(run_dir / "run.json", mark)
+
+
+def record_failed_fit(
+    run_dir: Path, error: Exception, write: Callable[[], None], *, trained: bool
+) -> None:
+    """Leave the failed run.json of a fit that raised ``error`` (ADR-182).
+
+    ``write`` writes the task's own record of the epochs that ran. A run being
+    continued that fell before it ``trained`` an epoch keeps the record it had:
+    its metrics on the test split still describe the checkpoint on disk.
+    """
+    if trained or not (run_dir / "run.json").is_file():
+        write()
+    record_fit_failure(run_dir, error)
+
+
+@contextlib.contextmanager
+def recording_failure(run_dir: Path) -> Iterator[None]:
+    """Log what goes wrong while a failure is recorded: the fit's error is raised."""
+    try:
+        yield
+    except Exception as failure:  # noqa: BLE001 - never hides the fit's own error
+        logger.warning("Could not record the failed run {}: {}", run_dir.name, failure)
 
 
 def finish_checkpoint_writes(
@@ -761,11 +795,12 @@ def run_epochs[Epoch](
             if callbacks.early_stop(state.patience_counter):
                 logger.info("Early stopping at epoch {}.", epoch)
                 break
-    except NonFiniteMetricError:
+    except Exception:
         # An earlier epoch may still be writing its best checkpoint; let it
-        # land before the caller records the failure.
-        if writes.future is not None:
-            writes.future.result()
+        # land before the caller records the failure. ``exception`` waits as
+        # ``result`` does, and does not raise over the error on its way out.
+        if writes.future is not None and (lost := writes.future.exception()):
+            logger.warning("The best checkpoint could not be written: {}", lost)
         writes.pool.shutdown(wait=False)
         raise
     return writes, stopped
@@ -852,6 +887,7 @@ def fit_training[Result](
 
     # A run that fails between here and the end still releases the writer: its
     # thread and its open event file would otherwise outlive the run.
+    state: EpochState[Any] | None = None
     try:
         history, best_val_loss, best_epoch, patience_counter, start_epoch = (
             trainer._restore_training_state(
@@ -925,22 +961,26 @@ def fit_training[Result](
             warnings=health,
         )
         trainer._write_run_json(run_dir, train_result)
-    except NonFiniteMetricError as error:
-        try:
+    except Exception as error:
+        # Before the epoch loop there is no epoch to record.
+        if state is not None:
             failed = adapter.result_type(
                 stopped=False,
                 best_epoch=state.best_epoch,
                 **{adapter.best_field: state.best_metric},
-                total_epochs=len(history),
+                total_epochs=len(state.history),
                 device_used=trainer._device_label,
-                history=history,
+                history=state.history,
                 model_path=model_path,
-                warnings=[error.health_warning().to_dict()],
             )
-            trainer._write_run_json(run_dir, failed)
-            record_non_finite_failure(run_dir, error)
-        finally:
-            tb.close()
+            with recording_failure(run_dir):
+                record_failed_fit(
+                    run_dir,
+                    error,
+                    lambda: trainer._write_run_json(run_dir, failed),
+                    trained=state.trained,
+                )
+        tb.close()
         raise
     except BaseException:
         tb.close()

@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -47,12 +48,12 @@ def write_run_record(path: Path, record: dict[str, Any]) -> None:
             raise
 
 
-def append_run_tests(path: Path, entries: list[dict[str, Any]]) -> None:
-    """Add ``entries`` to the ``tests`` of the run.json at ``path``.
+def update_run_record(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
+    """Apply ``change`` to the run.json at ``path``, read and replaced as one step.
 
-    The record is read here, not taken from the caller: an evaluation lasts
-    minutes, and what another test or a continued training wrote meanwhile must
-    not be lost. The lock keeps two appends of this process apart.
+    The record is read here, not taken from the caller: what another job wrote
+    since the caller read it must not be lost. The lock keeps two updates of
+    this process apart.
 
     Raises:
         OSError: the file could not be read or written.
@@ -60,8 +61,17 @@ def append_run_tests(path: Path, entries: list[dict[str, Any]]) -> None:
     """
     with _lock:
         record = load_run_record(path)
-        record.setdefault("tests", []).extend(entries)
+        change(record)
         write_run_record(path, record)
+
+
+def append_run_tests(path: Path, entries: list[dict[str, Any]]) -> None:
+    """Add ``entries`` to the ``tests`` of the run.json at ``path``.
+
+    An evaluation lasts minutes, so the record is read again when it ends
+    (``update_run_record``, whose errors it raises).
+    """
+    update_run_record(path, lambda run: run.setdefault("tests", []).extend(entries))
 
 
 def _replace(tmp: Path, path: Path) -> None:
@@ -74,4 +84,4 @@ def _replace(tmp: Path, path: Path) -> None:
     tmp.replace(path)
 
 
-__all__ = ["append_run_tests", "write_run_record"]
+__all__ = ["append_run_tests", "update_run_record", "write_run_record"]
