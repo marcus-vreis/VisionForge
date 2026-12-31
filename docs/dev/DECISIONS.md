@@ -3075,6 +3075,8 @@ handed its own directory back; all four continue in the same directory with a
 Ultralytics path is covered for the two things only it can get wrong: it asks to
 resume from `last.pt`, and a fresh run never asks to resume at all.
 
+**Update (2026-12-31):** Ultralytics strips the optimizer and the epoch from `last.pt` when its loop ends, after a stop too, and `resume=True` over a stripped file starts a new training with only a warning in its log. A stopped run therefore trained again from epoch 1, over its own recorded epochs. The trainer now keeps the bytes of `last.pt` at the epoch where the stop cuts the run and puts them back after Ultralytics' final evaluation, so the file is the state its loop owned. A run that reaches its last epoch keeps the stripped one.
+
 ---
 
 ## ADR-094 — The stop button had nothing on the other end
@@ -6165,6 +6167,8 @@ continuation because it has no resumable epoch loop.
 **Reason:** A user asking to continue must not unknowingly pay for a new training
 trajectory after a checkpoint disappears or becomes unreadable. Probing history
 must still tolerate older and damaged runs without breaking the listing.
+
+**Update (2026-12-31):** the same holds for an Ultralytics `last.pt` with no epoch or no optimizer (a run stopped before the ADR-093 update of this date, or ended by early stopping): continuing it raises `ResumeStateError` before anything is written in the run's folder, instead of training from epoch 1.
 
 ## ADR-139 — CI validates installed distributions outside the checkout
 

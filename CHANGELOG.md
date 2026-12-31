@@ -60,6 +60,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - GUI: as estatísticas, as amostras e as miniaturas de um dataset ignoravam arquivos `.tif` (só liam `.tiff`), então um conjunto que o treino lê aparecia com 0 imagens. O tamanho de imagem sugerido também os ignorava. Agora os dois são lidos.
 - Estatísticas e amostras de dataset de detecção: um `classes.txt` ou `names.txt` salvo em ANSI, com acento nos nomes, dava erro 500 sem dizer qual arquivo corrigir. Agora a resposta é 400, com o nome do arquivo e o pedido para salvá-lo em UTF-8. Um arquivo de rótulos com um byte fora do UTF-8 não derruba mais as estatísticas.
 - Tarefas criadas pelo pesquisador: uma métrica devolvida como `np.float32` (o que o numpy e o scikit-learn costumam dar) ou como tensor derrubava a execução na hora de gravar o `run.json`, e o treino terminado se perdia do histórico. Agora ela é gravada como número, nas tarefas com e sem loop próprio.
+- Detecção com YOLO/RT-DETR: continuar uma execução parada recomeçava o treino da época 1, sem aviso, porque o Ultralytics apaga do `last.pt` o otimizador e a época quando o laço termina. Agora a execução parada guarda esse estado e continua da época seguinte; o `last.pt` dela fica maior por isso. Uma execução parada em versão anterior não tem mais o estado: continuar responde com erro em vez de treinar tudo de novo ([ADR-093](docs/dev/DECISIONS.md), [ADR-138](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
