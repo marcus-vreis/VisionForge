@@ -453,6 +453,22 @@ class TestRoute:
         )
         assert "**Same dataset in all 3 replicates:**" in resp.text
 
+    def test_a_name_outside_latin_1_still_downloads(
+        self, client: TestClient, tmp_path: Path, same_data: dict[str, Any]
+    ) -> None:
+        _group(tmp_path / "models", THREE, fingerprints=dict.fromkeys(THREE, same_data))
+        [group] = (tmp_path / "models").rglob("rep_g1/run.json")
+        record = json.loads(group.read_text(encoding="utf-8"))
+        record["experiment"] = "葉の分類"
+        group.write_text(json.dumps(record), encoding="utf-8")
+
+        resp = client.get("/api/runs/rep_g1/evidence_md")
+
+        assert resp.status_code == 200, resp.text
+        assert (
+            'filename="_____rep_g1_evidence.md"' in resp.headers["content-disposition"]
+        )
+
     def test_follows_the_page_language(
         self, client: TestClient, tmp_path: Path, same_data: dict[str, Any]
     ) -> None:

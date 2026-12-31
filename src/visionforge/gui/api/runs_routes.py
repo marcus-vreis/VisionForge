@@ -15,6 +15,7 @@ from loguru import logger
 from visionforge.core.dataset_fingerprint import dataset_identity
 from visionforge.core.history_keys import upgrade_run_history
 from visionforge.core.run_record_version import load_run_record
+from visionforge.gui.api.attachment import attachment_headers
 from visionforge.gui.api.evidence_routes import EvidenceExports
 from visionforge.gui.api.execution import _LANES, _run_state
 from visionforge.gui.api.folder_opener import can_reveal
@@ -133,7 +134,7 @@ def build_runs_router(
         return Response(
             content=md,
             media_type="text/markdown; charset=utf-8",
-            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+            headers=attachment_headers(filename),
         )
 
     @router.delete(

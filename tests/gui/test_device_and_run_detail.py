@@ -303,6 +303,23 @@ class TestExportRunMarkdown:
         assert "exp1" in body
         assert "Run ID" in body or "run_id" in body.lower()
 
+    def test_a_name_outside_latin_1_still_downloads(
+        self, app_and_routes: tuple, tmp_path: Path
+    ) -> None:
+        app, routes_mod = app_and_routes
+        run_dir = _write_run(tmp_path)
+        record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        record["experiment"] = "folhas – v2"
+        (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+        with patch.object(routes_mod, "_MODELS_DIR", tmp_path):
+            client = TestClient(app, raise_server_exceptions=True)
+            resp = client.get(f"/api/runs/{run_dir.name}/export_md")
+        assert resp.status_code == 200
+        assert resp.headers["content-disposition"] == (
+            f'attachment; filename="folhas _ v2_{run_dir.name}.md"; '
+            f"filename*=UTF-8''folhas%20%E2%80%93%20v2_{run_dir.name}.md"
+        )
+
     def test_404_for_unknown_run(self, app_and_routes: tuple, tmp_path: Path) -> None:
         app, routes_mod = app_and_routes
         with patch.object(routes_mod, "_MODELS_DIR", tmp_path):

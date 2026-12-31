@@ -15,6 +15,7 @@ from fastapi.responses import FileResponse, Response
 from visionforge.core.run_record_version import load_run_record
 from visionforge.core.run_trackers import TrackerFactory
 from visionforge.gui.api import execution, submission, training_routes
+from visionforge.gui.api.attachment import attachment_headers
 from visionforge.gui.api.coco_routes import router as coco_router
 from visionforge.gui.api.code_tour_routes import router as code_tour_router
 from visionforge.gui.api.colab_routes import build_colab_router
@@ -476,7 +477,7 @@ async def export_run_markdown(
     return Response(
         content=md,
         media_type="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        headers=attachment_headers(filename),
     )
 
 
