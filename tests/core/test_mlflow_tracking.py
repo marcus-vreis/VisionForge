@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from loguru import logger
 
 if __name__ == "__main__" and not TYPE_CHECKING:
     import importlib.util
@@ -69,6 +70,43 @@ def test_client_error_is_sanitised(
     text = (run_dir / "tracking.json").read_text()
     assert "do-not-leak" not in text
     assert json.loads(text)["error"] == "RuntimeError"
+
+
+def test_database_of_another_mlflow_version_says_what_to_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir = tmp_path / "run"
+    _record(run_dir)
+
+    def fail(**kwargs: Any) -> None:
+        # The text of mlflow 3.18.0 (store/db/utils.py, _verify_schema), the same
+        # for a database older or newer than the installed version.
+        raise RuntimeError(
+            "Detected out-of-date database schema (found version 8b6ad64cb8f5, but "
+            "expected f4a9b2c7d1e6). Take a backup of your database, then run "
+            "'mlflow db upgrade <database_uri>' to migrate your database to the "
+            "latest schema."
+        )
+
+    monkeypatch.setitem(sys.modules, "mlflow", types.SimpleNamespace(MlflowClient=fail))
+    messages: list[str] = []
+    sink = logger.add(messages.append, format="{message}")
+    try:
+        tracker = MlflowTracker(tmp_path / "store", "default", run_dir)
+        tracker.start({})
+        tracker.finish("FINISHED")
+    finally:
+        logger.remove(sink)
+
+    sidecar = json.loads((run_dir / "tracking.json").read_text())
+    assert sidecar["state"] == "failed"
+    assert sidecar["error"] == "DatabaseSchemaMismatch"
+    assert sidecar["status"] == "FINISHED"
+    database = (tmp_path / "store" / "mlflow.db").as_posix()
+    (message,) = messages
+    assert f'mlflow db upgrade "sqlite:///{database}"' in message
+    assert "back up" in message
+    assert "newer" in message
 
 
 @pytest.mark.parametrize("status", ["FAILED", "KILLED"])
@@ -181,10 +219,14 @@ def test_invalid_profile_is_best_effort(tmp_path: Path, profile: str) -> None:
 
 def _real_checks() -> None:
     """Run directly in the isolated spike interpreter with the real MLflow extra."""
+    import contextlib
+    import shutil
+    import sqlite3
     import tempfile
     from unittest.mock import patch
 
     from mlflow import MlflowClient
+    from mlflow.store.tracking.sqlalchemy_store import SqlAlchemyStore
 
     with tempfile.TemporaryDirectory(prefix="vf118-adapter-") as temporary:
         root = Path(temporary)
@@ -267,6 +309,22 @@ def _real_checks() -> None:
         forged.finish("FAILED")
         assert client.get_run(other_state["run_id"]).info.status == "FINISHED"
         assert json.loads((run_dir / "tracking.json").read_text())["state"] == "failed"
+
+        # A database at a revision this MLflow does not know is left as it is.
+        foreign = root / "foreign-store" / "mlflow.db"
+        foreign.parent.mkdir()
+        shutil.copy(store / "mlflow.db", foreign)
+        with contextlib.closing(sqlite3.connect(foreign)) as database:
+            database.execute("UPDATE alembic_version SET version_num = 'ffffffffffff'")
+            database.commit()
+        content = foreign.read_bytes()
+        foreign_dir = root / "foreign"
+        _record(foreign_dir)
+        MlflowTracker(foreign.parent, "default", foreign_dir).start({})
+        state = json.loads((foreign_dir / "tracking.json").read_text())
+        assert state["error"] == "DatabaseSchemaMismatch", state
+        assert foreign.read_bytes() == content
+        SqlAlchemyStore._engine_map[f"sqlite:///{foreign.as_posix()}"].dispose()
         # MLflow retains SQLAlchemy pooled connections until process shutdown.
         client._tracking_client.store.engine.dispose()
         print(

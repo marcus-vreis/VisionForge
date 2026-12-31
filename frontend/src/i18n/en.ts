@@ -566,6 +566,7 @@ export const en: Dict = {
     saveFailed: "Failed to save MLflow setting.",
     warning: "MLflow export incomplete",
     notInstalled: "MLflow is not installed on this computer. Install the VisionForge mlflow extra and retry the export.",
+    schemaMismatch: "Another MLflow version wrote the MLflow database, and the installed one cannot open it. If the installed one is newer, copy outputs/mlflow/mlflow.db, run mlflow db upgrade sqlite:///outputs/mlflow/mlflow.db in the VisionForge folder and retry the export. If it is older, update MLflow.",
     retry: "Retry export",
     retrying: "Exporting…",
     retryFailed: "Failed to retry export.",
@@ -752,6 +753,7 @@ export const en: Dict = {
     close: "Close",
   },
   hub: {
+    checkpointAsSaved: "The checkpoint goes as it was saved and may contain internal metadata, paths and labels. Review where the file came from before uploading.",
     checkpointWarning: "Local paths recognized in the checkpoint keep only their final name, and recognized addresses go without user or password; it may still contain internal metadata and labels. Review the file’s origin before uploading.",
     title: "Send to Hugging Face Hub",
     open: "Review the upload to the Hugging Face Hub",

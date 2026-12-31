@@ -37,6 +37,12 @@ describe("MLflow profile controls", () => {
     expect(html).toContain(pt.mlflow.notInstalled);
     expect(html).not.toContain("ModuleNotFoundError");
   });
+  it("says what to run when the database is of another MLflow version", () => {
+    const html = wrap(<MLflowExportStatus runId="r1" tracking={{ state: "failed", error: "DatabaseSchemaMismatch" }} onUpdated={() => {}} />);
+    expect(html).toContain("mlflow db upgrade sqlite:///outputs/mlflow/mlflow.db");
+    expect(html).toContain(pt.mlflow.retry);
+    expect(html).not.toContain("DatabaseSchemaMismatch");
+  });
   it("keeps old and successfully exported records free of warnings", () => {
     expect(wrap(<MLflowExportStatus runId="r1" onUpdated={() => {}} />)).toBe("");
     expect(wrap(<MLflowExportStatus runId="r1" tracking={{ state: "completed" }} onUpdated={() => {}} />)).toBe("");

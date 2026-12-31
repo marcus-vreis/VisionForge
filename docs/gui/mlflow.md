@@ -64,5 +64,17 @@ as métricas que faltam, sem duplicar o histórico. A repetição vale para uma
 execução já terminada de qualquer tarefa que tenha passado pela exportação,
 num perfil com o MLflow ativo.
 
+Se o banco foi gravado por outra versão do MLflow, a instalada pode se recusar
+a abri-lo, e o Histórico diz isso. O VisionForge não migra o banco. Se o
+MLflow instalado for mais novo que o banco, copie `outputs/mlflow/mlflow.db` e
+rode, na pasta do VisionForge e no ambiente em que o MLflow está instalado:
+
+```
+mlflow db upgrade sqlite:///outputs/mlflow/mlflow.db
+```
+
+Depois, repita a exportação. Se for mais antigo, esse comando falha: atualize
+o MLflow.
+
 Decisão e motivos: ADR-170 e ADR-197 em
 [`DECISIONS.md`](https://github.com/marcus-vreis/VisionForge/blob/development/docs/dev/DECISIONS.md).
