@@ -10723,6 +10723,8 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 
 **Update (2026-12-31):** `/test` had no such re-read: it wrote back the record it had read before the evaluation, so a test, a suite or the end of a continued training recorded meanwhile was erased. Every append to `tests[]` (`/test` for the five tasks and this suite) now goes through `core/run_record_file.append_run_tests`, which reads, adds and replaces the file under one lock. That closes the race between requests of the same server. A training in a child process still writes outside the lock, a window of milliseconds.
 
+**Update (2026-12-31, later):** the other two late writers of a record use the same read-change-replace step, `update_run_record`: the ONNX export of a detection run, which wrote back the record read before the export, and the server mode's note of a deleted upload (`dataset_cleanup`), which wrote outside the lock.
+
 ## ADR-287 — A K-fold records the size of each fold, and `visionforge reproduce` takes `n_te/n_tr` from them
 
 **Date:** 2026-12-22
