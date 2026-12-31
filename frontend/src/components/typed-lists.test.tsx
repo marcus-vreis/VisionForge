@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { afterEach, describe, expect, it } from "vitest";
 import { mount, press, type Screen } from "../test/dom";
 import { pt } from "../i18n/pt";
@@ -38,7 +38,7 @@ afterEach(() => page.unmount());
 
 function Panel({ start }: { start: Form }) {
   const [data, setData] = useState(start);
-  form = data;
+  useEffect(() => { form = data; }, [data]);
   return (
     <ParamPanel task={taskDefinitions(pt)[0]} schema={schema} formData={data}
       setFormData={setData} validationErrors={[]} />
@@ -95,7 +95,7 @@ describe("fields whose text is read as numbers or a list", () => {
     };
     function Custom() {
       const [data, setData] = useState<Form>({ scales: [] });
-      form = data;
+      useEffect(() => { form = data; }, [data]);
       return <SchemaForm schema={custom} value={data} onChange={setData} validationErrors={[]} />;
     }
     page = await mount(<Custom />);
