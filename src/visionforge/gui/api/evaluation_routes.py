@@ -23,7 +23,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException
 from loguru import logger
 
-from visionforge.core.run_record_file import write_run_record
+from visionforge.core.run_record_file import append_run_tests
 from visionforge.core.run_record_version import load_run_record
 from visionforge.gui.api.config_scope import profile_root
 from visionforge.gui.api.dataset_scope import current_scope
@@ -632,8 +632,7 @@ def _evaluate_standalone_run(
         "metrics": metrics,
         "artifacts": {},
     }
-    data.setdefault("tests", []).append(record)
-    write_run_record(run_dir / RUN_FILENAME, data)
+    append_run_tests(run_dir / RUN_FILENAME, [record])
 
     return RunTestResponse(
         test_id=test_id,
@@ -939,8 +938,7 @@ def _execute_run_test(run_dir: Path, req: RunTestRequest) -> RunTestResponse:
         "metrics": metrics,
         "artifacts": artifacts,
     }
-    data.setdefault("tests", []).append(record)
-    write_run_record(run_json_path, data)
+    append_run_tests(run_json_path, [record])
 
     return RunTestResponse(
         test_id=test_id,

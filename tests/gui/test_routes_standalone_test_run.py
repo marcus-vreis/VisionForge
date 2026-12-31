@@ -247,6 +247,34 @@ def test_a_write_that_fails_does_not_lose_the_run(
     assert (run_dir / "run.json").read_bytes() == before
 
 
+def test_what_was_written_during_a_test_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir = _regression_run(tmp_path)
+    run_json = run_dir / "run.json"
+
+    def request(label: str) -> RunTestRequest:
+        return RunTestRequest(data_dir=str(tmp_path / "ds" / "test.csv"), label=label)
+
+    def score(config: Any, checkpoint: Any, chosen: Any) -> dict[str, float]:
+        monkeypatch.setattr(
+            evaluation_routes, "_evaluate_regression_checkpoint", lambda *a: {"r2": 0.1}
+        )
+        # A second test ends, and the run is continued, while this one evaluates.
+        _execute_run_test(run_dir, request("quick"))
+        record = json.loads(run_json.read_text(encoding="utf-8"))
+        record["metrics"]["total_epochs"] = 10
+        run_json.write_text(json.dumps(record), encoding="utf-8")
+        return {"r2": 0.5}
+
+    monkeypatch.setattr(evaluation_routes, "_evaluate_regression_checkpoint", score)
+    _execute_run_test(run_dir, request("slow"))
+
+    record = json.loads(run_json.read_text(encoding="utf-8"))
+    assert [t["label"] for t in record["tests"]] == ["quick", "slow"]
+    assert record["metrics"]["total_epochs"] == 10
+
+
 class TestSegmentationTestRun:
     def test_a_split_folder_alone_is_enough(self, tmp_path: Path) -> None:
         run_dir = _segmentation_run(tmp_path)

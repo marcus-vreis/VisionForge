@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from pydantic import BaseModel, Field, field_validator
 
 from visionforge.core.corruptions import CORRUPTION_NAMES, MAX_SEVERITY, CorruptionName
-from visionforge.core.run_record_file import write_run_record
+from visionforge.core.run_record_file import append_run_tests
 from visionforge.core.run_record_version import load_run_record
 from visionforge.gui.api.run_history import RUN_FILENAME
 from visionforge.gui.api.run_history import run_task as _run_task
@@ -102,10 +102,7 @@ def execute_robustness(run_dir: Path, req: RobustnessRequest) -> RobustnessRespo
 
     metric = ClassificationRunner().primary_metric()
     suite_id, entries = _entries(results, metric, test_split)
-    # Read again: a test appended while the suite ran must not be lost.
-    record = load_run_record(run_json)
-    record.setdefault("tests", []).extend(entries)
-    write_run_record(run_json, record)
+    append_run_tests(run_json, entries)
     return RobustnessResponse(
         run_id=run_dir.name, suite_id=suite_id, metric=metric, tests=entries
     )

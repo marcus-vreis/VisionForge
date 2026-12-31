@@ -10699,6 +10699,8 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 - *One summary entry per suite.* The History, model card and frontend read `tests[]` entries with scalar `metrics`; one entry per pass is readable today without frontend work.
 - *Seed from `training.seed`.* Two models would then be scored on different noisy images, which spoils a comparison between them.
 
+**Update (2026-12-31):** `/test` had no such re-read: it wrote back the record it had read before the evaluation, so a test, a suite or the end of a continued training recorded meanwhile was erased. Every append to `tests[]` (`/test` for the five tasks and this suite) now goes through `core/run_record_file.append_run_tests`, which reads, adds and replaces the file under one lock. That closes the race between requests of the same server. A training in a child process still writes outside the lock, a window of milliseconds.
+
 ## ADR-287 — A K-fold records the size of each fold, and `visionforge reproduce` takes `n_te/n_tr` from them
 
 **Date:** 2026-12-22

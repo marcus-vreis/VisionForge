@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import errno
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from visionforge.core import run_record_file
-from visionforge.core.run_record_file import write_run_record
+from visionforge.core.run_record_file import append_run_tests, write_run_record
 
 _OLD = {"status": "completed", "metrics": {"r2": 0.5}}
 
@@ -55,6 +56,19 @@ def test_a_value_json_cannot_hold_leaves_the_previous_record(record: Path) -> No
         write_run_record(record, {"status": object()})
 
     assert json.loads(record.read_text(encoding="utf-8")) == _OLD
+
+
+def test_appends_from_several_threads_all_stay(record: Path) -> None:
+    def append(index: int) -> None:
+        append_run_tests(record, [{"label": f"{index}a"}, {"label": f"{index}b"}])
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(append, range(24)))
+
+    data = json.loads(record.read_text(encoding="utf-8"))
+    labels = [entry["label"] for entry in data["tests"]]
+    assert sorted(labels) == sorted(f"{i}{part}" for i in range(24) for part in "ab")
+    assert data["metrics"] == _OLD["metrics"]
 
 
 @pytest.mark.parametrize("held_for", [2, None])

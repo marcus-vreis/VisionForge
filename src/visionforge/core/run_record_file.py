@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from visionforge.core.run_record_version import load_run_record
 from visionforge.core.strict_json import dumps_strict
 
 # Windows refuses to replace a file that somebody has open: History reading it, an
@@ -46,6 +47,23 @@ def write_run_record(path: Path, record: dict[str, Any]) -> None:
             raise
 
 
+def append_run_tests(path: Path, entries: list[dict[str, Any]]) -> None:
+    """Add ``entries`` to the ``tests`` of the run.json at ``path``.
+
+    The record is read here, not taken from the caller: an evaluation lasts
+    minutes, and what another test or a continued training wrote meanwhile must
+    not be lost. The lock keeps two appends of this process apart.
+
+    Raises:
+        OSError: the file could not be read or written.
+        ValueError: the record cannot be read (``load_run_record``).
+    """
+    with _lock:
+        record = load_run_record(path)
+        record.setdefault("tests", []).extend(entries)
+        write_run_record(path, record)
+
+
 def _replace(tmp: Path, path: Path) -> None:
     for _ in range(_RETRIES - 1):
         try:
@@ -56,4 +74,4 @@ def _replace(tmp: Path, path: Path) -> None:
     tmp.replace(path)
 
 
-__all__ = ["write_run_record"]
+__all__ = ["append_run_tests", "write_run_record"]
