@@ -16,7 +16,7 @@ import {
   suggestExperimentName,
   type NameStrategy,
 } from "../lib/experiment-name";
-import { buildDefaults } from "../lib/schema-defaults";
+import { buildDefaults, fillDefaults } from "../lib/schema-defaults";
 import { countChanged, errorsUnder } from "../lib/steps";
 import { useAutoExperimentName } from "../lib/use-auto-experiment-name";
 import { AugmentPreview } from "./AugmentPreview";
@@ -2059,7 +2059,9 @@ export function ParamPanel({
     // number in `data.base_dir` blanks the whole page. A flagged value is
     // left out (as if the YAML had not set it) and reported below.
     const review = reviewImportedConfig(t, raw, schema, schema.$defs ?? {});
-    setFormData(review.data);
+    // The defaults go under it, or the fields the file leaves out would read 0
+    // and off while the backend trains with their defaults.
+    setFormData(fillDefaults(review.data, schema, schema.$defs));
     // The file's `block` is its strategy; Réplicas and the replicated
     // comparison are not ones it can name.
     if (guiStrategyOn) onStrategyChange?.("simple");

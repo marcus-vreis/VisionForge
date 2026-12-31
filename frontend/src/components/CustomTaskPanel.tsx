@@ -15,6 +15,7 @@ import {
 } from "../lib/session";
 import { exportConfigToYaml } from "../lib/yaml-config";
 import { suggestCustomTaskName } from "../lib/experiment-name";
+import { fillDefaults } from "../lib/schema-defaults";
 import { resolveSchema, visibleChildren } from "../lib/schema-form";
 import { countChanged, errorsUnder, type StepId } from "../lib/steps";
 import { useAutoExperimentName } from "../lib/use-auto-experiment-name";
@@ -219,9 +220,10 @@ export function CustomTaskSteps({
   };
   // The task's own Config validates on submit (422 with field paths), so the
   // import stays tolerant here rather than duplicating the rules. A run sent
-  // from History goes through it too (#200).
+  // from History goes through it too (#200). The schema's defaults go under the
+  // file, or a field it leaves out would read 0 or off and train with another value.
   const importConfig = (data: Record<string, unknown>): string | null => {
-    setFormData(data);
+    setFormData(fillDefaults(data, schema, schema.$defs));
     return null;
   };
   const { notice, replicatesPreset } = usePendingImport({
