@@ -27,8 +27,8 @@ from torch import nn
 from visionforge.core.cancellation import CancellationToken, is_cancelled
 from visionforge.core.dataset_fingerprint import fingerprint_from_config
 from visionforge.core.plotter import MetricsPlotter
+from visionforge.core.run_record_file import write_run_record
 from visionforge.core.run_record_version import version_header
-from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything, resolve_device
 from visionforge.core.training_loop import (
@@ -587,9 +587,7 @@ class GenericTaskEngine:
             "tests": [],
             "warnings": result.warnings,
         }
-        (result.run_dir / "run.json").write_text(
-            dumps_strict(run_json, indent=2), encoding="utf-8"
-        )
+        write_run_record(result.run_dir / "run.json", run_json)
 
 
 __all__ = [

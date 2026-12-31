@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from visionforge.core.strict_json import dumps_strict
+from visionforge.core.run_record_file import write_run_record
 from visionforge.gui.api.schemas import RunTestRequest, RunTestResponse
 from visionforge.utils.detection_config import DetectionConfig
 from visionforge.utils.doctor import ultralytics_missing_message
@@ -62,7 +62,7 @@ def evaluate_detection_run(
         "artifacts": {},
     }
     data.setdefault("tests", []).append(record)
-    (run_dir / "run.json").write_text(dumps_strict(data, indent=2), encoding="utf-8")
+    write_run_record(run_dir / "run.json", data)
 
     return RunTestResponse(
         test_id=test_id,

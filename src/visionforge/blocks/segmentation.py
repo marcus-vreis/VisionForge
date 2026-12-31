@@ -19,12 +19,12 @@ import torch
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.metric_ci import MetricCI, bootstrap_segmentation_cis
 from visionforge.core.plotter import MetricsPlotter, figure_graphic
+from visionforge.core.run_record_file import write_run_record
 from visionforge.core.segmentation_data import SegmentationDataModule
 from visionforge.core.segmentation_trainer import (
     SegmentationTrainer,
     SegmentationTrainResult,
 )
-from visionforge.core.strict_json import dumps_strict
 from visionforge.core.trainer import seed_before_building
 from visionforge.models.segmentation_factory import SegmentationModelFactory
 from visionforge.utils.segmentation_config import SegmentationConfig
@@ -181,7 +181,7 @@ class SegmentationBlock:
                 name: ci.to_dict() for name, ci in self._metric_cis.items()
             }
         data["artifacts"]["graphics"] = [str(p) for p in graphics]
-        run_json_path.write_text(dumps_strict(data, indent=2), encoding="utf-8")
+        write_run_record(run_json_path, data)
 
 
 __all__ = ["SegmentationBlock"]
