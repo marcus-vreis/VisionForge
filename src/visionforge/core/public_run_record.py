@@ -19,15 +19,22 @@ from typing import Any
 # quote or > followed by a delimiter closes the address, as in "https://a.com","b@c.com";
 # any other may be part of a password.
 _USER_INFO = re.compile(r"://((?:(?![\"'>][\s,;:)\]}>])[^\s/?#])*)@")
-# The short form of a Git remote, user@host:path, with no scheme. The user starts the
-# text or follows a delimiter, never a slash, where the @ is in a path. The host has a
-# letter or is an IP, which leaves mAP@0.5:0.95 alone, and the path has a slash or ends
-# in .git, which tells it from an e-mail address or a port. pkg@https://... is no host.
+# The short form of a Git remote, user@host:path, with no scheme. The user, which may
+# come with its Windows domain (DOM\user), starts the text or follows a delimiter, never
+# a slash, where the @ is in a path. The host has a letter or is an IP, which leaves
+# mAP@0.5:0.95 alone, and the path has a slash, starts at a Windows drive or ends in
+# .git, which tells it from an e-mail address or a port. No e-mail address has a bare
+# IP for a host, so there a single name is a path too. pkg@https://... is no host.
 _DELIMITER = r"\s'\"`<>()\[\]{}|,;:="
-_SHORT_HOST = r"(?:[\d.-]*[A-Za-z][\w.-]*|\d+(?:\.\d+){3}|\[[\da-fA-F:.]+\])"
+_IPV4 = r"\d+(?:\.\d+){3}"
+_IPV6 = r"\[[\da-fA-F:.]+(?:%[\w.~-]+)?\]"
+_SHORT_HOST = rf"(?:[\d.-]*[A-Za-z][\w.-]*|{_IPV4}|{_IPV6})"
+# The :: tells an address from the thresholds of AP@[.5:.95].
+_SURE_IP = rf"(?:{_IPV4}|(?=\[[^\]]*::){_IPV6})"
+_SHORT_PATH = r"(?:[A-Za-z]:\\|[^\s'\"<>|,;@]*?(?:/|\.git\b))"
 _SHORT_USER = re.compile(
-    rf"(?<![^{_DELIMITER}])([^{_DELIMITER}\\/]+)@"
-    rf"(?={_SHORT_HOST}:(?!//)[^\s'\"<>|,;@]*?(?:/|\.git\b))"
+    rf"(?<![^{_DELIMITER}])((?:[\w.-]+\\{{1,2}})?[^{_DELIMITER}\\/]+)@"
+    rf"(?={_SHORT_HOST}:(?!//){_SHORT_PATH}|{_SURE_IP}:[A-Za-z_~])"
 )
 # The user every Git host shares over SSH: no secret, and the address needs it.
 _SHARED_GIT_USER = "git"
