@@ -115,20 +115,28 @@ def _carve_validation(train_dir: Path, val_dir: Path, fraction: float) -> int:
 
     Per class, so a rare class keeps representation in both splits, and by
     sorted filename rather than at random, so re-running the download twice
-    produces the same split.
+    produces the same split. The images of an earlier download into the same
+    folder are in ``train_dir`` again: their copy in ``val_dir`` goes first, or
+    one that this slice does not take would stay in both splits.
     """
     moved = 0
     for class_dir in sorted(p for p in train_dir.iterdir() if p.is_dir()):
         files = sorted(p for p in class_dir.iterdir() if p.is_file())
+        target = val_dir / class_dir.name
+        for path in files:
+            (target / path.name).unlink(missing_ok=True)
         n = int(len(files) * fraction)
         if n == 0:
             continue
-        target = val_dir / class_dir.name
         target.mkdir(parents=True, exist_ok=True)
         for path in files[:n]:
-            path.rename(target / path.name)
+            path.replace(target / path.name)
             moved += 1
     return moved
+
+
+def _count_files(split_dir: Path) -> int:
+    return sum(1 for path in split_dir.rglob("*") if path.is_file())
 
 
 def download_torchvision(
@@ -185,8 +193,10 @@ def download_torchvision(
     if val_fraction > 0 and "train" in split_counts and "val" not in split_counts:
         moved = _carve_validation(out / "train", out / "val", val_fraction)
         if moved:
-            split_counts["train"] -= moved
-            split_counts["val"] = moved
+            # Counted on disk: the folder may hold an earlier download too.
+            for split in ("train", "val"):
+                split_counts[split] = _count_files(out / split)
+            total = sum(split_counts.values())
             logger.info("torchvision {}: carved {} images into val", key, moved)
 
     return DatasetDownloadResult(
