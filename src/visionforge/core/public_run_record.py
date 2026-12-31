@@ -25,7 +25,7 @@ _USER_INFO = re.compile(r"://((?:(?![\"'>][\s,;:)\]}>])[^\s/?#])*)@")
 # mAP@0.5:0.95 alone, and the path has a slash, starts at a Windows drive or ends in
 # .git, which tells it from an e-mail address or a port. No e-mail address has a bare
 # IP for a host, so there a single name is a path too. pkg@https://... is no host, and
-# neither is the IoU of AP@IoU:0.5/0.95.
+# neither is the IoU of AP@IoU:0.5/0.95: only AP and mAP, written so, are the metric.
 _DELIMITER = r"\s'\"`<>()\[\]{}|,;:="
 _IPV4 = r"\d+(?:\.\d+){3}"
 _IPV6 = r"\[[\da-fA-F:.]+(?:%[\w.~-]+)?\]"
@@ -34,8 +34,9 @@ _SHORT_HOST = rf"(?:[\d.-]*[A-Za-z][\w.-]*|{_IPV4}|{_IPV6})"
 _SURE_IP = rf"(?:{_IPV4}|(?=\[[^\]]*::){_IPV6})"
 _SHORT_PATH = r"(?:[A-Za-z]:\\|[^\s'\"<>|,;@]*?(?:/|\.git\b))"
 _SHORT_USER = re.compile(
-    rf"(?<![^{_DELIMITER}])((?:[\w.-]+\\{{1,2}})?[^{_DELIMITER}\\/]+)@"
-    rf"(?!(?i:iou):0?\.\d)(?={_SHORT_HOST}:(?!//){_SHORT_PATH}|{_SURE_IP}:[A-Za-z_~])"
+    rf"(?<![^{_DELIMITER}])(?!m?AP@(?i:iou):0?\.\d)"
+    rf"((?:[\w.-]+\\{{1,2}})?[^{_DELIMITER}\\/]+)@"
+    rf"(?={_SHORT_HOST}:(?!//){_SHORT_PATH}|{_SURE_IP}:[A-Za-z_~])"
 )
 # The user every Git host shares over SSH: no secret, and the address needs it.
 _SHARED_GIT_USER = "git"

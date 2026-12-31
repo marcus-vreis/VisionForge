@@ -174,6 +174,12 @@ def test_an_address_without_a_credential_is_unchanged(value: str) -> None:
         # A host may be called like the metric.
         ("canary@iou:repos/x.git", "iou:repos/x.git"),
         ("canary@iou.example:0.5/x.git", "iou.example:0.5/x.git"),
+        # On that host only the name of the metric is told from an account.
+        ("canary@iou:0.5/x.git", "iou:0.5/x.git"),
+        ("canary@IoU:.5/x.git", "IoU:.5/x.git"),
+        ("canaryAP@iou:0.5/x.git", "iou:0.5/x.git"),
+        (r"DOM\canary@iou:0.5/x.git", "iou:0.5/x.git"),
+        ("ap@iou:0.5/x.git", "iou:0.5/x.git"),
     ],
 )
 def test_a_short_git_address_loses_its_user(value: str, expected: str) -> None:
