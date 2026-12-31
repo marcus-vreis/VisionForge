@@ -27,6 +27,7 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from collections.abc import Callable, Sequence
@@ -303,7 +304,7 @@ def export_run(
     folder = package.folder
     if package.weights is not None:
         weights = f"{folder}/{package.weights_name}"
-        shutil.copyfile(package.weights, target / str(package.weights_name))
+        _place_weights(package.weights, target / str(package.weights_name))
         _run(tools, "dvc", [*dvc, "add", "-q", weights], path, "add", _ADD_TIMEOUT_S)
     _run(tools, "git", [*git, "add", "--", folder], path, "add")
     commit = _commit(tools, git, path, folder)
@@ -437,6 +438,23 @@ def _write(repo: Path, package: _Package) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
     return target
+
+
+def _place_weights(source: Path, destination: Path) -> None:
+    """Copy the weights, never writing through a link into DVC's cache.
+
+    With DVC's ``cache.type`` set to hardlink or symlink, the weights of an
+    earlier export are a read-only link to the cache.
+    """
+    if destination.is_file() and _file_sha256(destination) == _file_sha256(source):
+        return
+    try:
+        destination.unlink(missing_ok=True)
+    except PermissionError:
+        # Windows refuses to delete a read-only file.
+        destination.chmod(stat.S_IWRITE | stat.S_IREAD)
+        destination.unlink()
+    shutil.copyfile(source, destination)
 
 
 def _commit(tools: Tools, git: list[str], repo: Path, folder: str) -> str | None:

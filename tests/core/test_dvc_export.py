@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -363,6 +364,66 @@ def test_exporting_the_same_run_again_makes_no_commit(tmp_path: Path) -> None:
 
     assert again["commit"] is None
     assert _git(repo, "rev-list", "--count", "HEAD") == "2"
+
+
+class LinkingDvc(FakeDvc):
+    """``dvc add`` with ``cache.type`` hardlink: the file links to a read-only cache."""
+
+    def __init__(self, cache: Path) -> None:
+        super().__init__()
+        self.cache = cache
+        cache.mkdir()
+
+    def __call__(
+        self, args: list[str], cwd: Path, timeout: float
+    ) -> subprocess.CompletedProcess[str]:
+        done = super().__call__(args, cwd, timeout)
+        if args[:2] == [_DVC, "add"]:
+            file = cwd / args[-1]
+            cached = self.cache / hashlib.sha256(file.read_bytes()).hexdigest()
+            if not cached.exists():
+                file.rename(cached)
+                os.link(cached, file)
+                cached.chmod(stat.S_IREAD)
+        return done
+
+
+def test_exporting_again_works_when_dvc_links_the_weights_to_its_cache(
+    tmp_path: Path,
+) -> None:
+    fake = LinkingDvc(tmp_path / "cache")
+    repo = _ready_repo(tmp_path, fake)
+    run_dir = _run(tmp_path)
+    digest = preview_run(run_dir, str(repo), _tools(fake))["digest"]
+    export_run(run_dir, str(repo), digest, _tools(fake))
+
+    again = export_run(run_dir, str(repo), digest, _tools(fake))
+
+    assert again["commit"] is None
+    [cached] = fake.cache.iterdir()
+    assert cached.read_bytes() == _WEIGHTS
+    assert (repo / _FOLDER / "model.pth").samefile(cached)
+
+
+def test_new_weights_never_go_through_the_link_into_the_dvc_cache(
+    tmp_path: Path,
+) -> None:
+    fake = LinkingDvc(tmp_path / "cache")
+    repo = _ready_repo(tmp_path, fake)
+    run_dir = _run(tmp_path)
+    digest = preview_run(run_dir, str(repo), _tools(fake))["digest"]
+    export_run(run_dir, str(repo), digest, _tools(fake))
+    # The run was continued: the same folder now has other weights.
+    (run_dir / "best_model.pth").write_bytes(b"continued")
+
+    digest = preview_run(run_dir, str(repo), _tools(fake))["digest"]
+    export_run(run_dir, str(repo), digest, _tools(fake))
+
+    assert (repo / _FOLDER / "model.pth").read_bytes() == b"continued"
+    assert {file.read_bytes() for file in fake.cache.iterdir()} == {
+        _WEIGHTS,
+        b"continued",
+    }
 
 
 def test_the_weights_are_pushed_to_the_default_remote(tmp_path: Path) -> None:

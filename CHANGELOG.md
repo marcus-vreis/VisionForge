@@ -47,6 +47,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Painel do Hugging Face Hub: o aviso sobre o checkpoint citava só os caminhos locais. Agora diz também que os endereços reconhecidos vão sem usuário nem senha ([ADR-288](docs/dev/DECISIONS.md)).
 - Bundle público, `config.*` reescrito, relatórios (Zenodo, GitHub, DVC) e checkpoint enviado ao Hub: num caminho dentro de um texto, como o erro de uma semente, de um fold ou de um trial, um nome de conta com espaço (`C:\Users\Ana Silva\dados\x.csv`) ficava inteiro, com as pastas seguintes. Agora fica só o nome final. Um espaço em outra pasta do caminho (`C:\dados\Meus Dados\x.csv`) ainda o corta. O que já foi publicado não muda ([ADR-174](docs/dev/DECISIONS.md)).
 - Versionar com DVC: se o commit de **Preparar pasta** falhava (git sem nome e e-mail, hook que recusa), preparar de novo respondia "pronta" sem commitar os arquivos do `dvc init`, e um clone do repositório não teria a configuração do DVC. Agora o segundo preparo faz esse commit, ou repete o erro do git ([ADR-176](docs/dev/DECISIONS.md)).
+- Versionar com DVC: com `cache.type` hardlink ou symlink no DVC, exportar de novo a mesma execução, o caminho para repetir um `dvc push` que falhou, dava erro 500, porque os pesos na pasta são uma ligação somente leitura para o cache. Agora pesos iguais ficam como estão, e pesos diferentes substituem a ligação sem escrever no cache ([ADR-176](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
