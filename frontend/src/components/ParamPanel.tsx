@@ -53,6 +53,7 @@ import {
   validateGridValue,
   canUseLrMultiplier,
   withGridAxis,
+  withAxisStart,
   withLrMultiplier,
 } from "../lib/grid-axis";
 import { learningRatePlanRequest, rateIsPerModel } from "../lib/lr-plan";
@@ -2741,6 +2742,14 @@ export function ParamPanel({
             onApply={(next) => {
               setField("training", "optimizer", next.optimizer);
               setField("training", "learning_rate", next.learning_rate);
+              // Each field owns the first value of its grid axis.
+              setFormData((prev) => {
+                if (!prev["grid_search"]) return prev;
+                let grid = prev["grid_search"] as Record<string, unknown>;
+                grid = withAxisStart(grid, "training.optimizer", next.optimizer);
+                grid = withAxisStart(grid, "training.learning_rate", next.learning_rate);
+                return { ...prev, grid_search: grid };
+              });
             }}
           />
         </div>
