@@ -29,7 +29,7 @@ import os
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -230,7 +230,8 @@ def prepare_repository(repo: str, tools: Tools | None = None) -> dict[str, Any]:
     """Make ``repo`` a git repository with DVC, committing what ``dvc init`` wrote.
 
     A missing folder is created when its parent exists. A folder that is
-    already ready is left as it is.
+    already ready is left as it is, except for a commit of those files that an
+    earlier call could not make (git without an identity, a hook that refused).
     """
     tools = tools or find_tools()
     path = checked_repository(repo)
@@ -238,6 +239,10 @@ def prepare_repository(repo: str, tools: Tools | None = None) -> dict[str, Any]:
     if state == "not_dir":
         raise RepositoryNotReadyError("The path is a file, not a folder")
     if state == "ready":
+        if tools.git is not None:
+            pending = _uncommitted_init_files(tools, tools.git, path)
+            if pending:
+                _commit_init_files(tools, tools.git, path, pending)
         return describe_repository(repo, tools)
     git, dvc = _require(tools)
     if state == "missing":
@@ -247,15 +252,30 @@ def prepare_repository(repo: str, tools: Tools | None = None) -> dict[str, Any]:
     if not (path / ".git").exists():
         _run(tools, "git", [*git, "init", "-q"], path, "init")
     _run(tools, "dvc", [*dvc, "init", "-q"], path, "init")
+    _commit_init_files(tools, git, path, _INIT_FILES)
+    return describe_repository(repo, tools)
+
+
+def _uncommitted_init_files(tools: Tools, git: list[str], repo: Path) -> list[str]:
+    """The ``dvc init`` files staged in ``repo`` that its history does not have."""
+    added = ["diff", "--cached", "--name-only", "--diff-filter=A"]
+    done = _call(tools, [*git, *added, "--", *_INIT_FILES], repo)
+    if done is None or done.returncode != 0:
+        return []
+    return [name for name in _INIT_FILES if name in done.stdout.splitlines()]
+
+
+def _commit_init_files(
+    tools: Tools, git: list[str], repo: Path, files: Sequence[str]
+) -> None:
     message = "Initialize DVC for VisionForge runs"
     _run(
         tools,
         "git",
-        [*git, "commit", "-q", "-m", message, "--", *_INIT_FILES],
-        path,
+        [*git, "commit", "-q", "-m", message, "--", *files],
+        repo,
         "commit",
     )
-    return describe_repository(repo, tools)
 
 
 def export_run(

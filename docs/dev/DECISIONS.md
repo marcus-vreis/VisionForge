@@ -7644,6 +7644,8 @@ repository until someone deletes them, as in ADR-175.
 - *Configuring the remote from the page.* Each storage has its own credentials
   and login; DVC already does that well.
 
+**Amended 2026-12-31 (a preparation whose commit failed):** "Prepare folder" ran `dvc init`, then the commit could fail (git without an identity, a hook that refused), and a second click found `.dvc/` and answered "ready" with nothing committed: a clone of that repository would have no DVC configuration. On a ready folder the preparation now commits those of the three `dvc init` files that are staged and new to the history, and reports the failure again if git still refuses. A ready folder with nothing pending is left as it is, and so is a staged change to a file already in the history. The export still commits only the run's folder: it does not finish a preparation.
+
 ---
 
 ## ADR-177 — Four places where a result did not match its config
