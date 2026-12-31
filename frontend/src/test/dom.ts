@@ -92,7 +92,12 @@ export class FakeNode {
   }
 
   focus() { fakeDocument.activeElement = this; }
-  blur() { fakeDocument.activeElement = fakeDocument.body; }
+  /** Runs the node's `onBlur`, as the browser does for the node with the focus. */
+  blur() {
+    if (fakeDocument.activeElement !== this) return;
+    fakeDocument.activeElement = fakeDocument.body;
+    (propsOf(this).onBlur as Listener | undefined)?.({ target: this, currentTarget: this });
+  }
   scrollIntoView() {}
   getBoundingClientRect() {
     return { top: 0, left: 0, width: 0, height: 0, bottom: 0, right: 0, x: 0, y: 0 };
@@ -231,6 +236,7 @@ export async function press(key: string, target: FakeNode = fakeDocument.activeE
   const event = {
     key,
     target,
+    currentTarget: target,
     defaultPrevented: false,
     preventDefault() { event.defaultPrevented = true; },
     stopPropagation() { stopped = true; },
@@ -239,6 +245,7 @@ export async function press(key: string, target: FakeNode = fakeDocument.activeE
   await act(async () => {
     for (let n: FakeNode | null = target; n && !stopped; n = n.parentNode) {
       const own = Object.keys(n).some((k) => k.startsWith("__reactProps$")) ? propsOf(n) : {};
+      event.currentTarget = n;
       (own.onKeyDown as Listener | undefined)?.(event);
     }
     if (!stopped) fakeDocument.emit("keydown", event);

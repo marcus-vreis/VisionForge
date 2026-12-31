@@ -48,6 +48,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Painel do Hugging Face Hub: o aviso sobre o checkpoint citava só os caminhos locais. Agora diz também que os endereços reconhecidos vão sem usuário nem senha ([ADR-288](docs/dev/DECISIONS.md)).
 - Regressão, detecção, segmentação, anomalia e tarefas próprias: ao sair da aba da tarefa e voltar, a estratégia do painel voltava para **Treino simples**, enquanto o botão de treinar seguia na escolhida antes (por exemplo, **Rodar sweep**) e o clique não fazia nada. A estratégia escolhida agora continua ao voltar, e o botão roda o que o painel mostra ([ADR-059](docs/dev/DECISIONS.md)).
 - Campos numéricos da interface: um número com vírgula decimal era cortado na vírgula sem aviso (`0,0005` virava `0` e `2,5` virava `2`), e num campo como `weight_decay` o treino rodava com esse valor. A vírgula agora vale como ponto, e um texto que não é um número inteiro ou decimal mantém o valor anterior em vez de virar parte dele.
+- Classificação e tarefas próprias: nos campos de lista (médias e desvios da normalização, opções de um `choice` no random search) e nos valores extras do grid, o ponto e a vírgula sumiam ao digitar: `0.01` virava `1`, `0.5, 0.5, 0.5` virava `50505` e `resnet18, resnet50` virava uma opção só. O texto agora é lido ao sair do campo ou com Enter, como nos campos numéricos.
 
 ## [0.24.0] — 2026-12-24
 

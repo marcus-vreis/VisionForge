@@ -58,6 +58,7 @@ import {
 import { learningRatePlanRequest, rateIsPerModel } from "../lib/lr-plan";
 import { WhenToUse, type WhenToUseKey } from "./WhenToUse";
 import {
+  DraftInput,
   MenuSelect,
   NumberField,
   SelectField,
@@ -859,11 +860,10 @@ function GridAxisExtension({
                   size="field"
                 />
               ) : (
-                <input
-                  type="text"
+                <DraftInput
                   inputMode="decimal"
                   value={String(v ?? "")}
-                  onChange={(e) => setExtra(i, e.target.value)}
+                  onCommit={(raw) => setExtra(i, raw)}
                   style={gridRowControlStyle}
                 />
               )}
@@ -1205,12 +1205,11 @@ function RandomSearchRow({
         minWidth={130}
       />
       {isChoice ? (
-        <input
-          type="text"
+        <DraftInput
           value={
             Array.isArray(def.options) ? def.options.map(String).join(", ") : ""
           }
-          onChange={(e) => onChangeChoices(e.target.value)}
+          onCommit={onChangeChoices}
           placeholder={t.paramPanel.randomSearch.choicesPlaceholder}
           style={rsInputStyle}
         />
@@ -1805,6 +1804,7 @@ function SchemaFieldVF({
           }}
           placeholder={t.paramPanel.normalizePlaceholder}
           mono
+          commitOnBlur
         />
       </div>
     );
