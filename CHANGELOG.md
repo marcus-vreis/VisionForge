@@ -64,6 +64,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Servidor compartilhado: se a releitura da sessão falhasse logo depois de enviar ou apagar um dataset ou um arquivo de tarefa, a interface passava a se comportar como instalação local, sem o usuário e com botões que o servidor recusa, até a página ser recarregada. Agora ela mantém a sessão que tinha.
 - Botão de baixar o model card em markdown (Histórico e página de resultados): quando o servidor não entregava o arquivo, nada acontecia na tela. Agora aparece o motivo.
 - Laboratório (**Refazer divisão**, **Incorporar**, **Unir** e **Importar COCO**): trocar o arquivo de grupos ou a pasta depois da análise mantinha a análise anterior, e o dataset novo era gravado com ela, sem respeitar o que estava no campo. Agora a troca descarta a análise e pede outra, e o campo fica travado enquanto uma está em andamento.
+- Laboratório: se o servidor reiniciasse durante uma análise, uma varredura ou uma gravação, a tela ficava em "Analisando" para sempre, sem deixar começar outra. Agora ela mostra o motivo e libera o botão. Uma falha passageira na consulta também não deixa mais a mensagem de erro ao lado do resultado.
 
 ## [0.24.0] — 2026-12-24
 

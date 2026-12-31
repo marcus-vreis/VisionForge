@@ -228,9 +228,9 @@ export function CocoImportPanel({
   const result = applyJob?.state === "done" ? applyJob.result : null;
   const previewId = previewJob?.job_id ?? null;
 
-  const fail = useCallback((m: string) => {
+  const fail = useCallback((m: string | null) => {
     setError(m);
-    setCancelling(false);
+    if (m !== null) setCancelling(false);
   }, []);
   const onPreview = useCallback((j: IncorporateJob<CocoImportPreview>) => {
     setPreviewJob(j);
