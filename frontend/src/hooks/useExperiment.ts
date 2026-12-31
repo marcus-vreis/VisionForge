@@ -209,11 +209,15 @@ export function useExperiment(): ExperimentState {
     async (runId: string) => {
       stopPolling();
       try {
-        setResult(await fetchResult(runId));
+        const found = await fetchResult(runId);
+        // The page may follow another run, or none, by the time it arrives.
+        if (myRunRef.current !== runId) return;
+        setResult(found);
         setStatus({ status: "completed", run_id: runId, error: null });
         // The run may have saved a checkpoint the weights field should offer.
         announceCheckpointsChanged();
       } catch (e) {
+        if (myRunRef.current !== runId) return;
         const msg =
           e instanceof ApiError
             ? e.message
@@ -231,6 +235,9 @@ export function useExperiment(): ExperimentState {
       const tick = async () => {
         const mine = myRunRef.current;
         const s = await fetchStatus(mine);
+        // A poll in flight when the page moved to another run (attach, submit)
+        // or let this one go (reset) has nothing more to say.
+        if (myRunRef.current !== mine) return;
 
         if (mine !== null && s.run_id !== mine) {
           if (startedRef.current) {
@@ -243,6 +250,7 @@ export function useExperiment(): ExperimentState {
           // queue: a Colab job waits for its account, not for the local GPU.
           try {
             const found = findQueuedJob(await fetchQueue(), mine);
+            if (myRunRef.current !== mine) return;
             setStatus({
               status: "queued",
               run_id: mine,
