@@ -53,6 +53,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Classificação, grid search: aplicar a sugestão de otimizador e learning rate do modelo mudava o campo, mas não o primeiro valor do eixo do grid, que treinava com o valor antigo. Os dois agora mudam juntos, como na edição à mão.
 - Histórico: ao abrir uma seed logo depois de outra (seed A, voltar ao grupo, seed B), um teste da A que terminasse com a B aberta trocava o nome, as métricas e o checkpoint da página pelos da A, e o resultado da exportação ONNX e as mensagens da A continuavam na página da B. Cada execução agora tem a sua página.
 - Histórico: excluir a última execução listada por um filtro (tipo, bloco, status ou aba de tarefa) deixava a lista vazia com o filtro ativo e sem nada na tela que o limpasse. O filtro sem execuções agora volta para "todos".
+- Aba **Resultados** da folha de treino, em busca, K-fold, comparação e réplicas: a tabela dos treinos já concluídos sumia enquanto o seguinte não terminava a primeira época. Agora ela continua na tela, abaixo do aviso de espera.
 
 ## [0.24.0] — 2026-12-24
 

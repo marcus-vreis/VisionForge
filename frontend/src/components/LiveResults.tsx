@@ -61,23 +61,73 @@ export function LiveResults({ events, spec, accent }: LiveResultsProps) {
   const current = units.at(-1);
   const epochs = current?.epochs ?? [];
 
-  if (epochs.length === 0) {
-    return (
-      <p style={{ margin: 0, padding: 16, color: "var(--vf-text-muted)", fontSize: 13 }}>
-        {spec.family === "patchcore" ? r.noEpochsPatchcore : r.empty}
-      </p>
-    );
-  }
-
   const label = (key: string) =>
     key in t.compareRuns.curves
       ? t.compareRuns.curves[key as keyof typeof t.compareRuns.curves]
       : key;
+  const closed = units.filter((u) => u.closed);
+  const multiUnit = units.some((u) => u.index !== null);
+  const unitsTable = multiUnit && closed.length > 0 && (
+    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+      <caption
+        style={{
+          textAlign: "left",
+          fontFamily: "var(--font-mono)",
+          fontSize: 10,
+          letterSpacing: "0.16em",
+          textTransform: "uppercase",
+          color: "var(--vf-text-muted)",
+          paddingBottom: 6,
+        }}
+      >
+        {r.unitsTitle}
+      </caption>
+      <thead>
+        <tr style={{ color: "var(--vf-text-muted)", textAlign: "left" }}>
+          <th style={cell}>#</th>
+          <th style={cell}>{r.changesCol}</th>
+          <th style={cell}>{r.epochsCol}</th>
+          <th style={cell}>{r.bestCol}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {closed.map((u) => {
+          const unitBest = bestEpoch(u.epochs, bestRule(spec, u.epochs));
+          return (
+            <tr key={u.index ?? 0} style={{ color: "var(--vf-text-dim)" }}>
+              <td style={cell}>{(u.index ?? 0) + 1}</td>
+              <td style={{ ...cell, fontFamily: "var(--font-mono)", wordBreak: "break-all" }}>
+                {overridesSummary(u.overrides) || "—"}
+              </td>
+              <td style={cell}>{u.epochs.length}</td>
+              <td style={cell}>
+                {unitBest
+                  ? r.bestShort(unitBest.epoch, label(unitBest.key), formatValue(unitBest.value))
+                  : "—"}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+
+  if (epochs.length === 0) {
+    return (
+      <div style={{ display: "grid", gap: 12 }}>
+        <p style={{ margin: 0, padding: 16, color: "var(--vf-text-muted)", fontSize: 13 }}>
+          {spec.family === "patchcore" ? r.noEpochsPatchcore : r.empty}
+        </p>
+        {/* Between two units the one in flight has no epoch yet; the trainings
+            before it stay on the page. PatchCore never has one to list. */}
+        {closed.some((u) => u.epochs.length > 0) && unitsTable}
+      </div>
+    );
+  }
+
   const best = bestEpoch(epochs, bestRule(spec, epochs));
   const overfit = overfittingSince(epochs);
   const metric = metricKey(spec.metric);
-  const closed = units.filter((u) => u.closed);
-  const multiUnit = units.some((u) => u.index !== null);
   const confusion = latestConfusion(epochs);
   const latestIsBest = confusion !== null && best !== null && confusion.epoch === best.epoch;
   // The matrix of the epoch the saved checkpoint comes from, when it is not
@@ -173,50 +223,7 @@ export function LiveResults({ events, spec, accent }: LiveResultsProps) {
           )}
         </div>
       )}
-      {multiUnit && closed.length > 0 && (
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
-          <caption
-            style={{
-              textAlign: "left",
-              fontFamily: "var(--font-mono)",
-              fontSize: 10,
-              letterSpacing: "0.16em",
-              textTransform: "uppercase",
-              color: "var(--vf-text-muted)",
-              paddingBottom: 6,
-            }}
-          >
-            {r.unitsTitle}
-          </caption>
-          <thead>
-            <tr style={{ color: "var(--vf-text-muted)", textAlign: "left" }}>
-              <th style={cell}>#</th>
-              <th style={cell}>{r.changesCol}</th>
-              <th style={cell}>{r.epochsCol}</th>
-              <th style={cell}>{r.bestCol}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {closed.map((u) => {
-              const unitBest = bestEpoch(u.epochs, bestRule(spec, u.epochs));
-              return (
-                <tr key={u.index ?? 0} style={{ color: "var(--vf-text-dim)" }}>
-                  <td style={cell}>{(u.index ?? 0) + 1}</td>
-                  <td style={{ ...cell, fontFamily: "var(--font-mono)", wordBreak: "break-all" }}>
-                    {overridesSummary(u.overrides) || "—"}
-                  </td>
-                  <td style={cell}>{u.epochs.length}</td>
-                  <td style={cell}>
-                    {unitBest
-                      ? r.bestShort(unitBest.epoch, label(unitBest.key), formatValue(unitBest.value))
-                      : "—"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      )}
+      {unitsTable}
     </div>
   );
 }
