@@ -51,6 +51,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Classificação e tarefas próprias: nos campos de lista (médias e desvios da normalização, opções de um `choice` no random search) e nos valores extras do grid, o ponto e a vírgula sumiam ao digitar: `0.01` virava `1`, `0.5, 0.5, 0.5` virava `50505` e `resnet18, resnet50` virava uma opção só. O texto agora é lido ao sair do campo ou com Enter, como nos campos numéricos.
 - Classificação e tarefas próprias: ao importar um YAML que omite campos, o formulário mostrava 0 nos números e desligadas as chaves omitidas, embora o treino usasse o padrão (com `configs/baseline.yaml`, a augmentação aparecia desligada e rodava ligada; sem `epochs`, entrar e sair do campo gravava 1 época). A importação agora completa o que falta com os padrões do schema; o que o arquivo escreve não muda.
 - Classificação, grid search: aplicar a sugestão de otimizador e learning rate do modelo mudava o campo, mas não o primeiro valor do eixo do grid, que treinava com o valor antigo. Os dois agora mudam juntos, como na edição à mão.
+- Histórico: ao abrir uma seed logo depois de outra (seed A, voltar ao grupo, seed B), um teste da A que terminasse com a B aberta trocava o nome, as métricas e o checkpoint da página pelos da A, e o resultado da exportação ONNX e as mensagens da A continuavam na página da B. Cada execução agora tem a sua página.
 
 ## [0.24.0] — 2026-12-24
 

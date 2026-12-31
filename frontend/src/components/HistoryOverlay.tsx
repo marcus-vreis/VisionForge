@@ -1395,6 +1395,9 @@ export function HistoryOverlay({
           {/* Detail panel takes over when a run is selected. */}
           {selectedRunId && !compareActiveIds && (
             <RunDetailPanel
+              // A page per run: what one started (a test, an export) and is
+              // still to answer must not land on the page of the next.
+              key={selectedRunId}
               runId={selectedRunId}
               onBack={() => {
                 setSelectedRunId(backTo);
