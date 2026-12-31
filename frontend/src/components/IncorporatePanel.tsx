@@ -166,10 +166,12 @@ export function IncorporatePanel({
   const [destName, setDestName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [starting, setStarting] = useState(false);
 
   const preview = previewJob?.state === "done" ? previewJob.result : null;
   const previewRunning = previewJob !== null && !isJobFinished(previewJob.state);
   const applyRunning = applyJob !== null && !isJobFinished(applyJob.state);
+  const busy = starting || previewRunning || applyRunning;
   const result = applyJob?.state === "done" ? applyJob.result : null;
   const previewId = previewJob?.job_id ?? null;
 
@@ -216,17 +218,31 @@ export function IncorporatePanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [previewId, preview, bodyKey]);
 
-  const startPreview = async () => {
+  /** An analysis is of one source: another one starts over, so nothing is ever
+   *  written from what the form no longer says. */
+  const discard = () => {
     setError(null);
     setPreviewJob(null);
     setApplyJob(null);
     setPlan(null);
     setAccepted([]);
     setDestName("");
+  };
+
+  const changeSourceDir = (value: string) => {
+    setSourceDir(value);
+    discard();
+  };
+
+  const startPreview = async () => {
+    discard();
+    setStarting(true);
     try {
       setPreviewJob(await incorporatePreview(form, sourceDir));
     } catch (e) {
       setError(message(e));
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -279,12 +295,13 @@ export function IncorporatePanel({
               <button
                 type="button"
                 hidden={!canPick}
+                disabled={busy}
                 style={ghostButton}
                 onClick={() =>
                   void runPicker(
                     pickDatasetFolder,
                     (path) => {
-                      setSourceDir(path);
+                      changeSourceDir(path);
                       setPickNote(null);
                     },
                     { canceled: t.pickCancelled, failed: t.pickFailed },
@@ -295,7 +312,7 @@ export function IncorporatePanel({
               </button>
               <AnalyzeButton
                 label={t.analyze}
-                disabled={sourceDir.trim() === "" || previewRunning || applyRunning}
+                disabled={sourceDir.trim() === "" || busy}
                 onClick={() => void startPreview()}
               />
             </>
@@ -304,7 +321,8 @@ export function IncorporatePanel({
           <TextField
             label={t.sourceDir}
             value={sourceDir}
-            onChange={setSourceDir}
+            onChange={changeSourceDir}
+            disabled={busy}
             placeholder={t.sourcePlaceholder}
             mono
           />

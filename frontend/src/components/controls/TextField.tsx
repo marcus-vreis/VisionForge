@@ -31,6 +31,7 @@ interface TextFieldProps {
   /** Calls `onChange` on leaving the field or on Enter, not at each key: for a
    * value read out of the text, such as a list of numbers. */
   commitOnBlur?: boolean;
+  disabled?: boolean;
 }
 
 /** Text input field with accent dot label. */
@@ -44,6 +45,7 @@ export function TextField({
   help,
   secret = false,
   commitOnBlur = false,
+  disabled = false,
   error,
 }: TextFieldProps) {
   const field = useFieldAccessibility({ hint, help, error });
@@ -62,6 +64,7 @@ export function TextField({
           id={field.id}
           aria-describedby={field["aria-describedby"]}
           aria-invalid={field["aria-invalid"]}
+          disabled={disabled}
           type={masked ? "password" : "text"}
           // `off` is ignored by browsers for password inputs, which still offer
           // to fill a saved *login* here; `new-password` is the value that stops it.
