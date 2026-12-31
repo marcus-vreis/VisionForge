@@ -99,7 +99,19 @@ def build_experiment_run_router(
     router = APIRouter()
     ProfileDep = Annotated[Profile, Depends(profile_dependency(resolve_profile))]
 
-    @router.post("/experiment/run", responses=_RUN_RESPONSES, tags=[TAG_EXPERIMENTS])
+    @router.post(
+        "/experiment/run",
+        responses={
+            400: {"description": BAD_REQUEST_TEXT},
+            404: {"description": NOT_FOUND_TEXT},
+            422: {
+                "description": UNPROCESSABLE_TEXT,
+                "content": VALIDATION_ERROR_CONTENT,
+            },
+            503: {"description": _GPU_UNAVAILABLE_TEXT},
+        },
+        tags=[TAG_EXPERIMENTS],
+    )
     async def run_experiment(
         config: ExperimentConfig, profile: ProfileDep
     ) -> RunResponse:
