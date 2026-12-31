@@ -33,6 +33,7 @@ from visionforge.core.comparison import (
     ComparisonTrial,
     run_model_comparison,
     validate_model_names,
+    validate_name_axis,
 )
 from visionforge.core.replicated_comparison import (
     run_replicated_comparison,
@@ -245,8 +246,9 @@ def _start_sweep(
     """Validate the base config + search space and queue a sweep.
 
     Raises:
-        HTTPException: 422 if a sweep path points under ``output``, or the task
-            has no validation split to rank trials on (ADR-131).
+        HTTPException: 422 if a sweep path points under ``output``, a
+            ``model.name`` axis would not be read (ADR-265), or the task has no
+            validation split to rank trials on (ADR-131).
         RequestValidationError: 422 if the base config or a sweep path is invalid.
     """
     _refuse_output_paths(req.search_space, "profile.where_sweep")
@@ -257,6 +259,7 @@ def _start_sweep(
         require_validation_selection(runner)
         complete = _complete_config(config_type, req.config, profile)
         validate_sweep_space(complete, list(req.search_space))
+        validate_name_axis(complete, req.search_space)
     except ValidationError as exc:
         raise RequestValidationError(exc.errors()) from exc
     except ValueError as exc:

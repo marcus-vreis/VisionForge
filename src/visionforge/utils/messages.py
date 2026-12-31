@@ -188,6 +188,20 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "number, above zero for log_uniform; got {value!r}."
         ),
     },
+    "sweep.model_source_fixed": {
+        "pt": (
+            "O espaço de busca varia model.name, mas {field} está preenchido e vale "
+            "no lugar dele: as tentativas treinariam o mesmo modelo sob nomes de "
+            "arquiteturas diferentes. Nada foi treinado. Deixe {field} vazio, ou "
+            "varie {field} em vez de model.name."
+        ),
+        "en": (
+            "The search space varies model.name, but {field} is set and replaces "
+            "it: the trials would train the same model under the names of "
+            "different architectures. Nothing was trained. Leave {field} empty, or "
+            "vary {field} instead of model.name."
+        ),
+    },
     "sweep.no_metrics": {"pt": "nenhuma", "en": "none"},
     "sweep.missing_validation_value": {
         "pt": (
@@ -2765,6 +2779,20 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "trained. Remove {field} from the base config, or compare with a "
             "replicated comparison (one variant per model) or a sweep that varies "
             "{field}."
+        ),
+    },
+    "compare.variant_source_fixed": {
+        "pt": (
+            "A variante '{label}' troca model.name, mas {field} está preenchido e "
+            "vale no lugar dele: ela treinaria outro modelo com esse nome. Nada foi "
+            "treinado. Deixe {field} vazio na variante ou na config base, ou troque "
+            "{field} em vez de model.name."
+        ),
+        "en": (
+            "The variant '{label}' changes model.name, but {field} is set and "
+            "replaces it: it would train another model under that name. Nothing was "
+            "trained. Leave {field} empty in the variant or in the base config, or "
+            "change {field} instead of model.name."
         ),
     },
     "compare.model_names_invalid": {

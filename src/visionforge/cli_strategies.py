@@ -283,6 +283,7 @@ def _run_replicated_comparison(
 def _run_sweep(
     options: dict[str, Any], config: dict[str, Any], models_dir: Path
 ) -> dict[str, Any]:
+    from visionforge.core.comparison import validate_name_axis
     from visionforge.core.run_groups import finish_sweep, refuse_output_paths
     from visionforge.core.sweep import run_sweep, validate_sweep_space
     from visionforge.core.task_runner import require_validation_selection
@@ -299,6 +300,7 @@ def _run_sweep(
     require_validation_selection(runner)
     complete = _complete(runner, req.config)
     validate_sweep_space(complete, list(req.search_space))
+    validate_name_axis(complete, req.search_space)
     metric = req.metric or runner.primary_metric()
     trials = run_sweep(
         runner,

@@ -28,6 +28,7 @@ from typing import Annotated, Any, Literal, NoReturn
 from fastapi import APIRouter, Depends, HTTPException
 from loguru import logger
 
+from visionforge.core.comparison import validate_search_block
 from visionforge.core.detection_data import resolve_yolo_split
 from visionforge.core.detection_images import has_detection_image
 from visionforge.core.run_trackers import TrackerFactory
@@ -105,6 +106,7 @@ def build_experiment_run_router(
         """Start a training experiment, or queue it if one is already running."""
         config = profile.scope_model(config)
         confine_config(config, profile)
+        check_search_axes(config)
         trackers = trackers_of(config, profile)
         await asyncio.to_thread(_check_classification_classes, config)
         run_id = _new_run_id(config.name)
@@ -345,6 +347,14 @@ def _check_regression_dataset(config: RegressionConfig) -> None:
             )
         if path == train_csv and not has_rows:
             _refuse(tr("submit.regression_empty_manifest", csv=name))
+
+
+def check_search_axes(config: ExperimentConfig) -> None:
+    """422 for a grid or random search over a ``model.name`` no trial reads (ADR-265)."""
+    try:
+        validate_search_block(config)
+    except ValueError as exc:
+        _refuse(str(exc))
 
 
 def _check_classification_classes(config: ExperimentConfig) -> None:

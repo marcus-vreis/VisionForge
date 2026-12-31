@@ -25,6 +25,7 @@ from typing import Any, Literal
 from loguru import logger
 
 from visionforge.core.cancellation import is_cancelled
+from visionforge.core.comparison import fixed_model_source
 from visionforge.core.replicates import (
     ReplicateTrial,
     aggregate_replicates,
@@ -99,11 +100,13 @@ def _set_nested(target: dict[str, Any], dot_key: str, value: Any) -> None:
 def validate_variants(
     base_config_dict: dict[str, Any], variants: dict[str, dict[str, Any]]
 ) -> None:
-    """Reject unknown override paths before any GPU time is spent.
+    """Reject variants that cannot be compared, before any GPU time is spent.
 
     Raises:
         ValueError: for an empty variant set, a single variant (nothing to
-            compare against), or an override path the config does not have.
+            compare against), an override path the config does not have, or a
+            variant that sets ``model.name`` over a config whose
+            ``model.custom_model`` or ``model.timm_model`` replaces it (ADR-265).
     """
     if len(variants) < 2:
         raise ValueError(
@@ -111,11 +114,16 @@ def validate_variants(
             "Add the baseline as its own variant with no overrides."
         )
     for label, overrides in variants.items():
+        config = copy.deepcopy(base_config_dict)
         for path, value in overrides.items():
             try:
-                _set_nested(copy.deepcopy(base_config_dict), path, value)
+                _set_nested(config, path, value)
             except ValueError as exc:
                 raise ValueError(f"Variant '{label}': {exc}") from exc
+        if "model.name" in overrides and (fixed := fixed_model_source(config)):
+            raise ValueError(
+                tr("compare.variant_source_fixed", label=label, field=fixed)
+            )
 
 
 def run_replicated_comparison(

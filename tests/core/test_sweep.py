@@ -277,6 +277,18 @@ class TestGuards:
             )
         assert runner.seen == []
 
+    @pytest.mark.parametrize("mode", ["grid", "random", "optuna"])
+    def test_a_model_name_axis_over_a_fixed_source_trains_nothing(
+        self, mode: str
+    ) -> None:
+        runner = _FakeRunner()
+        base = {**_base(), "model": {"name": "resnet18", "timm_model": "resnet10t"}}
+        names = ["resnet18", "alexnet"]
+        axis = names if mode == "grid" else {"type": "choice", "options": names}
+        with pytest.raises(ValueError, match=r"model\.timm_model"):
+            run_sweep(runner, base, {"model.name": axis}, mode=mode, metric="score")
+        assert runner.seen == []
+
     def test_validate_sweep_space_rejects_unknown_path(self) -> None:
         base = _base()
         with pytest.raises(ValueError, match="Unknown sweep path"):

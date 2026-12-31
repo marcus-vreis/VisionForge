@@ -20,6 +20,7 @@ from visionforge.blocks._search_utils import (
 )
 from visionforge.blocks.base import ExperimentBlock
 from visionforge.core.cancellation import STOPPED, is_cancelled, job_was_stopped
+from visionforge.core.comparison import validate_name_axis
 from visionforge.utils.config import ExperimentConfig
 
 # ── search param types (private, flat within this module) ─────────────────────
@@ -93,7 +94,8 @@ class RandomSearchBlock(ExperimentBlock):
         """Validate the search space against the base config and store state.
 
         Raises:
-            ValueError: if random_search config is missing or any dot-key is unknown.
+            ValueError: if random_search config is missing, any dot-key is unknown or
+                a ``model.name`` axis would not be read (ADR-265).
         """
         if config.random_search is None:
             raise ValueError(
@@ -106,6 +108,7 @@ class RandomSearchBlock(ExperimentBlock):
         self._params: dict[str, _UniformParam | _LogUniformParam | _ChoiceParam] = {
             name: _parse_param(name, raw) for name, raw in rs.search_space.items()
         }
+        validate_name_axis(base_raw, rs.search_space)
         validate_dot_keys(base_raw, rs.search_space)
 
         self._config = config
