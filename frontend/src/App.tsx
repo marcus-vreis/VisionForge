@@ -331,9 +331,9 @@ export default function App() {
   const [customForms, setCustomForms] = useState<
     Record<string, Record<string, unknown>>
   >({});
-  // The strategy lives in each panel's header; App mirrors it so the main
-  // Treinar button runs what the researcher selected instead of silently
-  // starting a plain single run. `runSignal` is the trigger the active
+  // The strategy of each task, picked in its panel. It lives here because the
+  // panel unmounts with its tab, and the main Treinar button must run what the
+  // selector shows instead of silently starting a plain single run. `runSignal` is the trigger the active
   // strategy's card listens to.
   const [strategyByTask, setStrategyByTask] = useState<
     Record<string, PanelStrategy>
@@ -1178,6 +1178,7 @@ export default function App() {
                 (p) => runCustomReplicatedComparison(activeTask.key, p),
               )
             }
+            strategy={activeStrategy}
             onStrategyChange={setActiveStrategy}
             runSignal={runSignal}
             pendingImport={pendingImports[activeKey]}
@@ -1199,6 +1200,7 @@ export default function App() {
               void handleReplicatedComparison("detection", payload)
             }
             onCv={(payload) => void handleTaskCv("detection", payload)}
+            strategy={activeStrategy}
             onStrategyChange={setActiveStrategy}
             runSignal={runSignal}
             pendingImport={pendingImports[activeKey]}
@@ -1219,6 +1221,7 @@ export default function App() {
               void handleReplicatedComparison("regression", payload)
             }
             onCv={(payload) => void handleTaskCv("regression", payload)}
+            strategy={activeStrategy}
             onStrategyChange={setActiveStrategy}
             runSignal={runSignal}
             pendingImport={pendingImports[activeKey]}
@@ -1239,6 +1242,7 @@ export default function App() {
               void handleReplicatedComparison("segmentation", payload)
             }
             onCv={(payload) => void handleTaskCv("segmentation", payload)}
+            strategy={activeStrategy}
             onStrategyChange={setActiveStrategy}
             runSignal={runSignal}
             pendingImport={pendingImports[activeKey]}
@@ -1258,6 +1262,7 @@ export default function App() {
               void handleReplicatedComparison("anomaly", payload)
             }
             onCompare={(payload) => void handleCompare("anomaly", payload)}
+            strategy={activeStrategy}
             onStrategyChange={setActiveStrategy}
             runSignal={runSignal}
             pendingImport={pendingImports[activeKey]}

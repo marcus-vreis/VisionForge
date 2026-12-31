@@ -53,7 +53,9 @@ interface CustomTaskPanelProps extends PendingImportProps {
   onReplicates: (payload: ReplicatesPayload) => void;
   /** Launches the paired comparison (ADR-193); without it, no card. */
   onReplicatedComparison?: (payload: ReplicatedComparisonPayload) => void;
-  /** Lets App label and route the main Treinar button by the active strategy. */
+  /** The active strategy. App holds it: this panel unmounts with its tab, and
+   *  the main Treinar button is labelled and routed by it. */
+  strategy?: PanelStrategy;
   onStrategyChange?: (strategy: PanelStrategy) => void;
   /** Incremented by Treinar so the selected strategy's card runs. */
   runSignal?: number;
@@ -107,6 +109,7 @@ export function CustomTaskPanel({
   onSweep,
   onReplicates,
   onReplicatedComparison,
+  strategy,
   onStrategyChange,
   runSignal,
   onRemoved,
@@ -178,6 +181,7 @@ export function CustomTaskPanel({
       onSweep={onSweep}
       onReplicates={onReplicates}
       onReplicatedComparison={onReplicatedComparison}
+      strategy={strategy}
       onStrategyChange={onStrategyChange}
       runSignal={runSignal}
       onRemoved={onRemoved}
@@ -197,6 +201,7 @@ export function CustomTaskSteps({
   onSweep,
   onReplicates,
   onReplicatedComparison,
+  strategy: chosenStrategy = "simple",
   onStrategyChange,
   runSignal,
   onRemoved,
@@ -205,13 +210,11 @@ export function CustomTaskSteps({
 }: CustomTaskPanelProps & { schema: JsonSchema }) {
   const t = useT();
   const session = useSession();
-  const [chosenStrategy, setStrategy] = useState<PanelStrategy>("simple");
   // App keys the step of every task by its tab key (`activeKey`), which for
   // a researcher's task is its bare key: the Treinar lock reads that entry.
   const taskKey = task.key;
   const chooseStrategy = (s: PanelStrategy) => {
     if (!customStrategyOpen(session, s)) s = "simple";
-    setStrategy(s);
     onStrategyChange?.(s);
   };
   // The task's own Config validates on submit (422 with field paths), so the

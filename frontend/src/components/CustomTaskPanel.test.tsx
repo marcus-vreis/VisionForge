@@ -38,7 +38,7 @@ const schema: JsonSchema = {
   },
 };
 
-function render(active = "data") {
+function render(active = "data", strategy?: "sweep") {
   return renderToStaticMarkup(
     <LanguageContext.Provider value={lang}>
       <StepNavContext.Provider value={{ stepFor: () => active as never, setStep: () => {} }}>
@@ -48,6 +48,7 @@ function render(active = "data") {
           formData={{ name: "tarefa_teste_001", alpha: 0.5, data: { base_dir: "" }, training: { epochs: 10 } }}
           setFormData={() => {}}
           validationErrors={[]}
+          strategy={strategy}
           onSweep={() => {}}
           onReplicates={() => {}}
           onRemoved={() => {}}
@@ -84,6 +85,11 @@ describe("CustomTaskPanel steps", () => {
     expect(section(html, "review")).toContain(pt.experimentHeader.nameLabel);
     expect(section(html, "review")).toContain(pt.customTaskManage.options);
     expect(section(html, "training")).not.toContain(pt.experimentHeader.nameLabel);
+  });
+
+  it("shows the strategy App holds, so a visit to another tab does not reset it", () => {
+    const strategies = section(render("strategy", "sweep"), "strategy");
+    expect(strategies).toMatch(new RegExp(`aria-pressed="true"[^>]*>${pt.taskPanel.sweep}<`));
   });
 });
 
