@@ -12,6 +12,7 @@
 import { act, createElement, type ReactNode } from "react";
 import { vi } from "vitest";
 import { LanguageContext } from "../i18n/context";
+import { localeOf } from "../i18n/lang";
 import { pt } from "../i18n/pt";
 
 type Listener = (event: unknown) => void;
@@ -285,7 +286,7 @@ export async function mount(node: ReactNode): Promise<Screen> {
   const { createRoot } = await import("react-dom/client");
   const host = body.appendChild(new FakeNode(1, "DIV"));
   const root = createRoot(host as unknown as Element);
-  const lang = { lang: "pt" as const, t: pt, locale: "pt-BR", setLang: () => {} };
+  const lang = { lang: "pt" as const, t: pt, locale: localeOf("pt"), setLang: () => {} };
   const render = (next: ReactNode) =>
     act(async () => root.render(createElement(LanguageContext.Provider, { value: lang }, next)));
   await render(node);
