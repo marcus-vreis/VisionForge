@@ -167,6 +167,13 @@ def test_an_address_without_a_credential_is_unchanged(value: str) -> None:
         # No e-mail address has a bare IP for a host: a single name is a path.
         ("canary@10.0.0.5:repo", "10.0.0.5:repo"),
         ("canary@[::1]:repo", "[::1]:repo"),
+        # A port, or a folder that is a number: the user is an account either way.
+        ("canary@host.org:8080/lab", "host.org:8080/lab"),
+        ("canary@host.org:0.24/x.git", "host.org:0.24/x.git"),
+        ("[canary@host.org:2222]:repos/x.git", "[host.org:2222]:repos/x.git"),
+        # A host may be called like the metric.
+        ("canary@iou:repos/x.git", "iou:repos/x.git"),
+        ("canary@iou.example:0.5/x.git", "iou.example:0.5/x.git"),
     ],
 )
 def test_a_short_git_address_loses_its_user(value: str, expected: str) -> None:
@@ -198,6 +205,9 @@ def test_a_short_git_address_loses_its_user(value: str, expected: str) -> None:
         "mAP@0.5:0.95/val",
         "mAP@50:95",
         "AP@[.5:.95]:val",
+        "AP@IoU:0.5/0.95",
+        "mAP@IoU:.5/.95",
+        "melhor AP@iou:0.75/val",
         "lab/imagem@sha256:0a1b2c",
         "torch@https://host.org/x.whl",
         # The @ is in the path of an address or of a file.
