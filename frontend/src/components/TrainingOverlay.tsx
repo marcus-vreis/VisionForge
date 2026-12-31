@@ -993,7 +993,8 @@ export function TrainingOverlay({
                 : t.trainingOverlay.stop}
             </button>
           )}
-          {isRunning && (
+          {/* A waiting run too: the sheet covers the queue it can be removed from. */}
+          {(isRunning || isQueued) && (
             <button
               type="button"
               onClick={onClose}
