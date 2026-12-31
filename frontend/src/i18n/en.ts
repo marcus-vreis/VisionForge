@@ -752,6 +752,7 @@ export const en: Dict = {
     close: "Close",
   },
   hub: {
+    checkpointAsSaved: "The checkpoint goes as it was saved and may contain internal metadata, paths and labels. Review where the file came from before uploading.",
     checkpointWarning: "Local paths recognized in the checkpoint keep only their final name, and recognized addresses go without user or password; it may still contain internal metadata and labels. Review the file’s origin before uploading.",
     title: "Send to Hugging Face Hub",
     open: "Review the upload to the Hugging Face Hub",

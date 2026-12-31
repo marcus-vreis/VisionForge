@@ -12,6 +12,7 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+import onnx
 import pytest
 import torch
 
@@ -494,10 +495,12 @@ def test_public_task_merges_only_schema_classification_modes(
     assert _public_task({}, {"task": task}) == expected
 
 
-def _exported_checkpoint(run_dir: Path, monkeypatch: pytest.MonkeyPatch) -> bytes:
+def _exported_checkpoint(
+    run_dir: Path, monkeypatch: pytest.MonkeyPatch, suffix: str = ".pt"
+) -> bytes:
     _, files = _transport(monkeypatch)
     export_run(run_dir, "owner/model", "explicit", preview_run(run_dir)["digest"])
-    return files["weights/model.pt"]
+    return files[f"weights/model{suffix}"]
 
 
 def test_a_checkpoint_leaves_without_the_local_paths_it_pickled(
@@ -541,6 +544,36 @@ def test_a_checkpoint_without_local_paths_is_uploaded_byte_for_byte(
     source = run_dir / "weights/best.pt"
     torch.save({"head.weight": torch.ones(3)}, source)
     assert _exported_checkpoint(run_dir, monkeypatch) == source.read_bytes()
+
+
+def test_an_onnx_or_safetensors_checkpoint_is_uploaded_as_it_was_saved(
+    run_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both formats hold free text, which the panel says it does not reduce."""
+    note = "trained on /home/ana-canary/data.yaml"
+    model = onnx.helper.make_model(
+        onnx.helper.make_graph(
+            [onnx.helper.make_node("Identity", ["x"], ["y"])],
+            "g",
+            [onnx.helper.make_tensor_value_info("x", onnx.TensorProto.FLOAT, [1])],
+            [onnx.helper.make_tensor_value_info("y", onnx.TensorProto.FLOAT, [1])],
+        )
+    )
+    # Ultralytics writes the dataset of the run in this same field.
+    onnx.helper.set_model_props(model, {"description": note})
+    header = json.dumps({"__metadata__": {"description": note}}).encode()
+    contents = {
+        ".onnx": model.SerializeToString(),
+        ".safetensors": len(header).to_bytes(8, "little") + header,
+    }
+    record = json.loads((run_dir / "run.json").read_text())
+    for suffix, content in contents.items():
+        (run_dir / f"weights/best{suffix}").write_bytes(content)
+        record["artifacts"]["model"] = f"weights/best{suffix}"
+        (run_dir / "run.json").write_text(json.dumps(record))
+        exported = _exported_checkpoint(run_dir, monkeypatch, suffix)
+        assert exported == content
+        assert note.encode() in exported
 
 
 def test_a_checkpoint_whose_pickle_cannot_be_read_is_refused(run_dir: Path) -> None:
