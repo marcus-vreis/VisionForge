@@ -92,7 +92,9 @@ def _checked_space(space: dict[str, Any], mode: str) -> dict[str, Any]:
             if not isinstance(values, list | tuple):
                 raise ValueError(tr("sweep.grid_needs_list", path=path, value=values))
         return space
-    return {path: _checked_param(path, spec) for path, spec in space.items()}
+    if mode in ("random", "optuna"):
+        return {path: _checked_param(path, spec) for path, spec in space.items()}
+    return space  # run_sweep refuses the mode itself
 
 
 def _checked_param(path: str, spec: Any) -> dict[str, Any]:
