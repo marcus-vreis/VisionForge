@@ -15,7 +15,6 @@ import {
   ApiError,
   artifactUrl,
   batchPredictRun,
-  downloadRunMarkdown,
   exportRunToOnnx,
   fetchRunDetail,
   resumeRun,
@@ -31,6 +30,7 @@ import {
   type TestRecord,
 } from "../api/client";
 import type { Dict } from "../i18n/pt";
+import { useMarkdownDownload } from "../hooks/useMarkdownDownload";
 import { useI18n, useT } from "../i18n/useT";
 import {
   customStrategyOpen,
@@ -224,6 +224,7 @@ export function RunDetailPanel({
   const canReveal = routeOpen(session, ROUTE.runReveal);
   const canTestRun = routeOpen(session, ROUTE.runTest);
   const canMarkdown = routeOpen(session, ROUTE.runMarkdown);
+  const markdown = useMarkdownDownload(runId);
   const canDownload = canMarkdown || routeOpen(session, ROUTE.runBundle);
   const canPublish = {
     hub: routeOpen(session, ROUTE.hubExport),
@@ -730,13 +731,23 @@ export function RunDetailPanel({
                 />
                 {/* A model card describes a trained model; a group has none. */}
                 {!detail.group && canMarkdown && (
-                  <ActionButton
-                    icon={<FileText />}
-                    onClick={() => void downloadRunMarkdown(runId)}
-                    title={t.modelCard.title}
-                  >
-                    {t.runDetail.actions.markdown}
-                  </ActionButton>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <ActionButton
+                      icon={<FileText />}
+                      onClick={() => void markdown.download()}
+                      title={t.modelCard.title}
+                    >
+                      {t.runDetail.actions.markdown}
+                    </ActionButton>
+                    {markdown.error && (
+                      <div
+                        role="alert"
+                        style={{ fontSize: 13, color: "oklch(calc(0.80 - var(--lt-flip, 0) * 0.3) 0.17 22)" }}
+                      >
+                        {markdown.error}
+                      </div>
+                    )}
+                  </div>
                 )}
               </dd>
               {!detail.group && Object.values(canPublish).some(Boolean) && (

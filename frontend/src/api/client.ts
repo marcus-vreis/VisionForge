@@ -1605,12 +1605,18 @@ export async function testRunOnDataset(
 
 /** Download the model card markdown for a run. Triggers a browser download. */
 export async function downloadRunMarkdown(runId: string): Promise<void> {
-  const res = await fetch(
-    `${BASE}/runs/${encodeURIComponent(runId)}/export_md`,
-    withContext(),
-  );
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/runs/${encodeURIComponent(runId)}/export_md`, withContext());
+  } catch (error) {
+    throw new ApiError(0, errorTexts().cannotConnect,
+      error instanceof Error ? error.message : String(error));
+  }
   if (!res.ok) {
-    throw new ApiError(res.status, errorTexts().markdownExport(res.status));
+    let detail: unknown;
+    try { detail = (await res.json() as { detail?: unknown }).detail; } catch { /* Non-JSON error. */ }
+    throw new ApiError(res.status,
+      typeof detail === "string" ? detail : errorTexts().markdownExport(res.status));
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);

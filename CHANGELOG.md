@@ -62,6 +62,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Experimento com `#`, `?` ou `%` no nome (por exemplo, "teste #3"): o resultado do treino não era encontrado no fim, e as figuras do Histórico, das explicações e dos resultados não abriam. Os endereços agora levam o nome inteiro.
 - Um pedido recusado por validação fora do formulário de treino (detectar os splits de uma pasta fora das permitidas no servidor, por exemplo) dizia apenas "Erros de validação no formulário". Agora aparece o motivo que o servidor deu.
 - Servidor compartilhado: se a releitura da sessão falhasse logo depois de enviar ou apagar um dataset ou um arquivo de tarefa, a interface passava a se comportar como instalação local, sem o usuário e com botões que o servidor recusa, até a página ser recarregada. Agora ela mantém a sessão que tinha.
+- Botão de baixar o model card em markdown (Histórico e página de resultados): quando o servidor não entregava o arquivo, nada acontecia na tela. Agora aparece o motivo.
 
 ## [0.24.0] — 2026-12-24
 
