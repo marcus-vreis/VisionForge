@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 import yaml
+from loguru import logger
 
 import visionforge.__main__ as main_mod
 import visionforge.cli_strategies as cli
@@ -1117,3 +1118,60 @@ class TestTransferLearningUnderAStrategy:
             block="classification",
         )
         assert not (tmp_path / "models").exists()
+
+
+@pytest.mark.parametrize(
+    ("strategy", "function"),
+    [
+        ({"kind": "replicates", "seeds": [0, 1]}, "core.replicates.run_replicates"),
+        (
+            {
+                "kind": "replicated_comparison",
+                "variants": {"a": {}, "b": {}},
+                "seeds": [0, 1],
+            },
+            "core.replicated_comparison.run_replicated_comparison",
+        ),
+        (
+            {"kind": "sweep", "search_space": {LEARNING_RATE: [0.1, 0.2]}},
+            "core.sweep.run_sweep",
+        ),
+        (
+            {"kind": "cv", "n_folds": 2},
+            "blocks.regression_cv.run_regression_cross_validation",
+        ),
+        (
+            {"kind": "model_comparison", "model_names": ["resnet18", "resnet34"]},
+            "core.comparison.run_model_comparison",
+        ),
+    ],
+    ids=cli.STRATEGY_KINDS,
+)
+def test_an_unknown_key_of_the_config_is_named(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_runner: FakeRunner,
+    strategy: dict[str, Any],
+    function: str,
+) -> None:
+    """A misspelled field is dropped by the schema: every unit gets the default."""
+
+    class _TrainingReachedError(Exception):
+        pass
+
+    def reached(*args: Any, **kwargs: Any) -> None:
+        raise _TrainingReachedError
+
+    monkeypatch.setattr(f"visionforge.{function}", reached)
+    config = _task_config(tmp_path)
+    config["training"]["learing_rate"] = 0.5
+    messages: list[str] = []
+    sink = logger.add(messages.append, level="WARNING", format="{message}")
+    try:
+        with pytest.raises(_TrainingReachedError):
+            cli.run_strategy(strategy, config, models_dir=tmp_path / "models")
+    finally:
+        logger.remove(sink)
+
+    [message] = messages
+    assert "'training.learing_rate'" in message

@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from visionforge.utils.config import warn_unknown_keys
 from visionforge.utils.messages import tr
 
 STRATEGY_KINDS = (
@@ -207,10 +208,13 @@ def _run_id(name: str, infix: str = "") -> str:
 
 
 def _complete(runner: Any, config: dict[str, Any]) -> dict[str, Any]:
-    """The task config validated by the runner's own class, defaults filled in."""
-    complete: dict[str, Any] = runner.config_type.model_validate(config).model_dump(
-        mode="json"
-    )
+    """The task config validated by the runner's own class, defaults filled in.
+
+    A key the class does not have is named in a warning, as in a plain config.
+    """
+    validated = runner.config_type.model_validate(config)
+    warn_unknown_keys(validated, config)
+    complete: dict[str, Any] = validated.model_dump(mode="json")
     return complete
 
 
@@ -367,6 +371,7 @@ def _run_cv(
     config_type, cv_fn = _cv_function(task)
     req = TaskCvRequest.model_validate({**options, "config": config})
     validated = config_type.model_validate(req.config)
+    warn_unknown_keys(validated, req.config)
     if task == "detection":
         from visionforge.utils.detection_config import check_detection_kfold
 
