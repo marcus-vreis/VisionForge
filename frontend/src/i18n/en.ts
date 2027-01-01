@@ -3140,6 +3140,9 @@ export const en: Dict = {
     waiting: (waited: string) => `waiting ${waited}`,
     watch: "🔬 view training",
     removeTitle: "Remove from the queue (does not affect runs already started)",
+    // After `removeTitle`, on a shared server only (ADR-249).
+    removeDeletesDataset:
+      "A dataset marked to be deleted, already used by another run and kept only for this one, is deleted at once.",
     stopTitle: "Stop this run (the work done so far is kept)",
     stopUnavailable:
       "This run does not accept a stop request (a custom task that owns its training loop, for example): it goes on to the end.",

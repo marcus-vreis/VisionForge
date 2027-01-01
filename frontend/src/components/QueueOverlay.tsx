@@ -14,6 +14,7 @@ import {
   withAccountLane,
 } from "../lib/queue-lanes";
 import { stopMode } from "../lib/run-control";
+import { useSession } from "../lib/session";
 import type { QueuedJobInfo, QueueLane } from "../types/run";
 
 interface QueueOverlayProps {
@@ -314,6 +315,10 @@ export function JobRow({
   cancelling?: boolean;
 }) {
   const t = useT();
+  // Only a shared server deletes a dataset after its run (ADR-249).
+  const removeTitle = useSession().server_mode
+    ? `${t.queueOverlay.removeTitle}. ${t.queueOverlay.removeDeletesDataset}`
+    : t.queueOverlay.removeTitle;
   return (
     <div
       style={{
@@ -421,7 +426,7 @@ export function JobRow({
             ? stoppable
               ? t.queueOverlay.stopTitle
               : t.queueOverlay.stopUnavailable
-            : t.queueOverlay.removeTitle
+            : removeTitle
         }
         style={{
           padding: "7px 12px",

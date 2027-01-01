@@ -3364,6 +3364,9 @@ export const pt = {
     waiting: (waited: string) => `esperando ${waited}`,
     watch: "🔬 ver treino",
     removeTitle: "Remover da fila (não afeta treinos já iniciados)",
+    // After `removeTitle`, on a shared server only (ADR-249).
+    removeDeletesDataset:
+      "Um dataset marcado para apagar, já usado por outro treino e mantido só para este, é apagado na hora.",
     stopTitle: "Interromper este treino (o trabalho já feito é mantido)",
     // The running row of a job whose `stop_at` is null (lib/run-control.ts).
     stopUnavailable:
