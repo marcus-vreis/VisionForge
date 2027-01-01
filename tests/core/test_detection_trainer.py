@@ -19,6 +19,7 @@ from visionforge.core.detection_trainer import (
 )
 from visionforge.core.resume import RESUME_FILENAME, ResumeStateError
 from visionforge.core.training_loop import NonFiniteMetricError
+from visionforge.models.detection_factory import build_torchvision_detector
 from visionforge.utils.config import PreprocessingConfig
 from visionforge.utils.detection_config import DetectionConfig
 
@@ -1185,6 +1186,84 @@ class TestTorchvisionResume:
         assert set(cfg.output.models_dir.rglob("run.json")) == directories
 
 
+class TestTorchvisionWeightsPath:
+    """``model.weights_path`` was validated and then never read on this backend."""
+
+    NAME = "ssdlite320_mobilenet_v3_large"
+
+    def _start(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        classes: int,
+        resume_dir: Path | None = None,
+        **fit: Any,
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor], Path]:
+        """The checkpoint's weights and the ones the first epoch starts from."""
+        raw = _tv_config(tmp_path).model_dump(mode="json")
+        torch.manual_seed(123)
+        mine = build_torchvision_detector(self.NAME, classes, pretrained=False)
+        ckpt = tmp_path / "mine.pt"
+        torch.save(mine.state_dict(), ckpt)
+        raw["model"] |= {"name": self.NAME, "pretrained": True, "num_classes": 2}
+        raw["model"]["weights_path"] = str(ckpt)
+        start: dict[str, torch.Tensor] = {}
+        asked: list[bool] = []
+
+        def build(name: str, num_classes: int, pretrained: bool) -> nn.Module:
+            """The real builder, never asked to download the COCO weights."""
+            asked.append(pretrained)
+            return build_torchvision_detector(name, num_classes, False)
+
+        monkeypatch.setattr(dt_mod, "build_torchvision_detector", build)
+
+        def epoch(self: Any, model: nn.Module, *args: Any) -> float:
+            if not start:
+                start.update({k: v.clone() for k, v in model.state_dict().items()})
+            return 0.0
+
+        monkeypatch.setattr(DetectionTrainer, "_run_torchvision_epoch", epoch)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_loss", lambda *a: 0.5)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_map", lambda *a: 0.5)
+        config = DetectionConfig.model_validate(raw)
+        result = DetectionTrainer(config).fit(resume_dir=resume_dir, **fit)
+        assert asked == [False]
+        return mine.state_dict(), start, result.run_dir
+
+    @pytest.mark.parametrize("classes", [2, 5])
+    def test_training_starts_from_the_checkpoint(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, classes: int
+    ) -> None:
+        mine, start, _ = self._start(tmp_path, monkeypatch, classes)
+
+        other = [k for k in mine if not torch.equal(mine[k], start[k])]
+        if classes == 2:
+            assert other == []
+        else:  # only the class head, which has another size
+            assert other
+            assert all("classification_head" in k for k in other)
+
+    def test_a_continuation_keeps_its_own_weights(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The state of the run has them; the file may have changed since."""
+        token = CancellationToken()
+        _, _, run_dir = self._start(
+            tmp_path,
+            monkeypatch,
+            2,
+            progress_callback=lambda e: (
+                token.cancel() if e["event"] == "epoch_end" else None
+            ),
+            cancel_token=token,
+        )
+        monkeypatch.setattr(
+            dt_mod, "load_local_weights", lambda *a: pytest.fail("read")
+        )
+
+        self._start(tmp_path, monkeypatch, 2, resume_dir=run_dir)
+
+
 class TestTorchvisionOptimizer:
     def test_auto_maps_to_sgd(self, tmp_path: Path) -> None:
         trainer = DetectionTrainer(_tv_config(tmp_path))
@@ -1417,8 +1496,6 @@ def _tiny_loader() -> list[tuple[list[torch.Tensor], list[dict[str, torch.Tensor
 def test_val_loss_leaves_batchnorm_statistics_untouched(
     tmp_path: Path, name: str
 ) -> None:
-    from visionforge.models.detection_factory import build_torchvision_detector
-
     torch.manual_seed(0)
     model = build_torchvision_detector(name, num_classes=2, pretrained=False)
     model.train()

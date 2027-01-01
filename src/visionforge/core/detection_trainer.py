@@ -50,6 +50,7 @@ from visionforge.core.training_health import (
     summarize,
 )
 from visionforge.models.detection_factory import build_torchvision_detector
+from visionforge.models.factory import load_local_weights
 from visionforge.utils.cuda import mps_available
 from visionforge.utils.detection_config import DetectionConfig, check_detection_filters
 from visionforge.utils.doctor import ultralytics_missing_message
@@ -744,11 +745,15 @@ class DetectionTrainer:
 
         # Build the model before the data so an unsupported model (SSD/RetinaNet)
         # fails fast with the factory's NotImplementedError.
+        weights_path = self._config.model.weights_path
         model = build_torchvision_detector(
             self._config.model.name,
             self._config.model.num_classes,
-            self._config.model.pretrained,
+            self._config.model.pretrained and weights_path is None,
         )
+        # A continued run has its own weights, in its state.
+        if weights_path is not None and resumed is None:
+            load_local_weights(model, weights_path)
         model.to(device)
         params = [p for p in model.parameters() if p.requires_grad]
         optimizer = self._build_torchvision_optimizer(params)

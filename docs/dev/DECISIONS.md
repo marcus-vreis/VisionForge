@@ -328,6 +328,8 @@ An accepted ADR is not rewritten. To change a decision, add a new ADR and move t
 
 **Update (2027-01-01): the output layer may have another size.** The loop this ADR was written for, train on a big dataset and fine-tune on a small one, only worked between datasets with the same number of classes: `strict=False` forgives a missing key, not a shape, and the old head raised torch's `size mismatch`. `load_local_weights` now leaves out a Linear or convolution that differs only in how many values it emits, and logs that the output layer starts untrained. An inner layer of another shape is still an error, now a translated one that names the tensors.
 
+**Update (2027-01-01): the torchvision detectors read the field.** `model.weights_path` was validated for both detection backends and read only by Ultralytics, so a torchvision detector started from COCO or from random weights while its config named a checkpoint. It now loads through the same `load_local_weights`, which also skips the COCO download. A continued run takes its weights from its own state and does not read the file again.
+
 ---
 
 ## ADR-028 — Cross-validation as the second GUI-exposed block
