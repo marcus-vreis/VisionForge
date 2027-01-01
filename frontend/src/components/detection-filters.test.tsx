@@ -43,6 +43,8 @@ function imageStep(form: DetectionForm, t = pt): string {
   );
   return /<section data-step="image"[^>]*>([\s\S]*?)<\/section>/.exec(html)![1];
 }
+/** A text as the markup writes it: quotes and the like come out escaped. */
+const inMarkup = (text: string) => renderToStaticMarkup(<>{text}</>);
 const note = (html: string) => /<p role="note" data-filters-blocked=""[^>]*>([^<]*)<\/p>/.exec(html)?.[1];
 /** What the disabled fieldset holds; undefined when nothing is disabled by one. */
 const disabledPart = (html: string) => /<fieldset disabled=""[^>]*>([\s\S]*?)<\/fieldset>/.exec(html)?.[1];
@@ -56,6 +58,10 @@ describe("the filters section of the detection panel", () => {
     expect(html).toContain(pt.detectionPanel.dataset.preprocessingNote);
   });
 
+  it.each([["pt", pt], ["en", en]] as const)("asks for the first filter over a folder without any: %s", (_, t) => {
+    expect(imageStep(formWith("folder", 0), t)).toContain(inMarkup(t.preprocessing.empty));
+  });
+
   it.each([
     ["ultralytics", pt], ["ultralytics", en], ["torchvision", pt], ["torchvision", en],
   ] as const)("stays on screen over a data.yaml, disabled, and says why: %s", (backend, t) => {
@@ -64,7 +70,7 @@ describe("the filters section of the detection panel", () => {
     expect(disabledPart(html)).toContain(t.preprocessing.kicker);
     expect(disabledPart(html)).toContain(t.preprocessing.addFilter);
     // The empty state asks for a click the section does not take.
-    expect(html).not.toContain(t.preprocessing.empty);
+    expect(html).not.toContain(inMarkup(t.preprocessing.empty));
   });
 
   it.each([[1, pt], [2, pt], [1, en], [2, en]] as const)(
