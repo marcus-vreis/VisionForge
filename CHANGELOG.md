@@ -138,6 +138,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Regressão: um CSV salvo pelo Excel como "CSV UTF-8" passava na auditoria e na análise de alvos, e era recusado ao treinar com "não tem a(s) coluna(s): image", embora a coluna estivesse lá (o arquivo começa com uma marca invisível, o BOM). Agora o treino, a conferência ao enviar, as estatísticas do dataset e o teste em outro CSV leem o arquivo com ou sem a marca.
 - Detecção com YOLO/RT-DETR: um treino encerrado pelo early stopping registrava uma época a mais do que treinou. Com `patience: 1` e a melhor época na primeira, o Ultralytics treinava 2 épocas e o histórico, os gráficos e o `total_epochs` diziam 3: a última era a validação final do `best.pt`, que o Ultralytics anuncia como época. Agora o histórico tem as 2. O `best.pt` e as métricas de teste não mudam, e as runs já gravadas não são reescritas ([ADR-097](docs/dev/DECISIONS.md)).
 - Busca em grade e aleatória (classificação): uma tentativa com perda de validação exatamente 0 era tratada como se não tivesse perda e ficava em último lugar. Com perdas 0,67 e 0, a melhor tentativa e o `best_config.yaml` apontavam a de 0,67; agora apontam a de 0.
+- Classificação em várias GPUs: continuar uma run parada falhava com "Missing key(s) in state_dict", porque o estado é gravado sem o prefixo do `DataParallel` e era lido com ele. Agora a run continua da época em que parou. Conferido na CPU com o modelo embrulhado, não em duas GPUs.
 
 ## [0.24.0] — 2026-12-24
 
