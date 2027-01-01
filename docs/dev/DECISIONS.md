@@ -4521,6 +4521,8 @@ a seed rewrites its `run.json` and drops `group_id`: it reappears as a loose run
 and the group's aggregates do not update. This is rare, since a seed a stop cut
 is not resumable on its own (ADR-111).
 
+**Update (2027-01-01): the live events follow the same rule.** The event stream still serialised with `json.dumps`, so an epoch with a non-finite metric was sent with a bare `NaN` and the page could not parse it. `_sse_generator` now writes with `dumps_strict`, and the value arrives as `null`.
+
 ## ADR-114 — Profiles are output folders; organisation, not access control
 
 **Date:** 2026-10-10

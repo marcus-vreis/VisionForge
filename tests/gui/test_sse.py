@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from pathlib import Path
 from typing import Any, cast
 
@@ -13,8 +14,11 @@ from fastapi.testclient import TestClient
 
 import visionforge.gui.api.execution as execution_mod
 from visionforge.core.trainer import Trainer, TrainResult
+from visionforge.gui.api.run_events import RunEventLog
 from visionforge.gui.server import app
 from visionforge.utils.config import ExperimentConfig
+
+from .conftest import release_queue, start_job
 
 # ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -324,3 +328,36 @@ class TestSSEEventQueue:
         monkeypatch.setattr(execution_mod, "_latest_run_id", None)
         with client.stream("GET", "/api/experiment/events") as resp:
             assert resp.status_code not in (404, 405)
+
+    def test_an_epoch_with_a_metric_that_is_not_a_number_is_still_json(
+        self, client: TestClient
+    ) -> None:
+        """``NaN`` made the browser's JSON.parse refuse the event, and the epoch."""
+        log = RunEventLog("r_nan")
+        state = start_job(execution_mod, "r_nan", log=log)
+        state.run = {"run_id": "r_nan", "status": "completed"}
+
+        async def fill() -> None:
+            for epoch, corr in enumerate([float("nan"), float("-inf"), 0.5], start=1):
+                await log.put({"event": "epoch_end", "epoch": epoch, "val_corr": corr})
+            await log.put(None)
+
+        def refuse(token: str) -> float:
+            raise ValueError(f"{token} is not JSON")
+
+        asyncio.run(fill())
+        try:
+            text = client.get("/api/experiment/events?run_id=r_nan").text
+        finally:
+            release_queue(execution_mod)
+
+        events = [
+            json.loads(line.removeprefix("data: "), parse_constant=refuse)
+            for line in text.splitlines()
+            if line.startswith("data: ")
+        ]
+        assert [(e["epoch"], e["val_corr"]) for e in events] == [
+            (1, None),
+            (2, None),
+            (3, 0.5),
+        ]

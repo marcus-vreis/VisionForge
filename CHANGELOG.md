@@ -192,6 +192,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Model card da detecção de anomalia com autoencoder: dizia que o modelo era pré-treinado, porque a config traz o campo ligado por padrão. O autoencoder parte sempre de pesos aleatórios, e a linha agora só aparece no PatchCore ([ADR-116](docs/dev/DECISIONS.md)).
 - Model card: a tabela de métricas de cada teste em outro conjunto saía colada à lista acima dela, e o GitHub e o Hugging Face a mostravam como texto corrido. Agora ela aparece como tabela.
 - Histórico: um K-fold de detecção aparecia sem nenhuma métrica, embora as médias dos folds estivessem gravadas. Agora a linha mostra a média e o desvio de mAP@50 e mAP@50-95, como nas outras tarefas; vale também para os já gravados ([ADR-123](docs/dev/DECISIONS.md)).
+- Treino ao vivo: uma época com métrica que não é número (uma correlação indefinida numa tarefa própria, uma loss que divergiu) era enviada como `NaN`, que não é JSON, e sumia do gráfico e do log da tela. Agora o valor chega vazio e a época aparece ([ADR-113](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
