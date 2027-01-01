@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import cast
 
@@ -11,6 +11,7 @@ import torchvision.models as tv_models
 from visionforge.models.registry import build_custom_model
 from visionforge.models.timm_source import build_timm_model
 from visionforge.utils.config import ModelConfig
+from visionforge.utils.messages import tr
 
 
 def build_backbone(name: str, *, use_imagenet: bool) -> nn.Module:
@@ -101,11 +102,20 @@ def final_linear(model: nn.Module) -> nn.Module | None:
 
 
 def load_local_weights(model: nn.Module, weights_path: Path) -> None:
-    """Load weights from a local .pth file into the model (non-strict)."""
+    """Load weights from a local .pth file into the model (non-strict).
+
+    Raises:
+        ValueError: the file holds no weight of this model, which would leave
+            the whole network random: a ``resume.pt``, or another architecture.
+    """
     from loguru import logger
 
     state_dict = torch.load(str(weights_path), map_location="cpu", weights_only=True)
-    result = model.load_state_dict(state_dict, strict=False)  # type: ignore[arg-type]
+    if not isinstance(state_dict, Mapping):
+        raise ValueError(tr("model.checkpoint_loads_nothing", path=weights_path))
+    result = model.load_state_dict(state_dict, strict=False)
+    if set(state_dict) <= set(result.unexpected_keys):
+        raise ValueError(tr("model.checkpoint_loads_nothing", path=weights_path))
     if result.missing_keys:
         logger.warning("Local weights missing keys: {}", result.missing_keys)
     if result.unexpected_keys:

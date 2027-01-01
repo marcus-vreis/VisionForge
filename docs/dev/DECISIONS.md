@@ -324,6 +324,8 @@ An accepted ADR is not rewritten. To change a decision, add a new ADR and move t
 
 **Reason:** ADR-014 introduced `weights_path` in `ModelConfig` but the GUI's field-renderer was skipping it, so the field only existed for YAML users. Researchers iterate fine-tuning experiments (train on big dataset → fine-tune on small dataset → fine-tune again) and that loop demands picking previously-trained `.pth` files without leaving the UI. The picker is server-side for the same reason as the dataset picker (ADR-018) — browsers refuse to return absolute paths.
 
+**Update (2027-01-01): a file that loads nothing is refused.** The picker lists every `.pt`, and the load is non-strict, so a run's own `resume.pt` (its weights sit under `model`) or the checkpoint of another architecture matched no key and only the log said so. `weights_path` also turns the ImageNet weights off, so the run trained a random network while its config named a checkpoint. `load_local_weights` now raises when no key of the file exists in the model. A partial match still loads, with the missing keys in the log.
+
 ---
 
 ## ADR-028 — Cross-validation as the second GUI-exposed block

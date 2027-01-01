@@ -3860,6 +3860,20 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "enlarges the image without adding detail."
         ),
     },
+    "model.checkpoint_loads_nothing": {
+        "pt": (
+            "O arquivo {path} não tem nenhum peso desta arquitetura, e o treino "
+            "partiria de uma rede aleatória. Escolha um checkpoint da mesma "
+            "arquitetura; numa execução do VisionForge é o best_model.pth, não o "
+            "resume.pt."
+        ),
+        "en": (
+            "The file {path} has no weight of this architecture, and the training "
+            "would start from a random network. Choose a checkpoint of the same "
+            "architecture; in a VisionForge run it is best_model.pth, not "
+            "resume.pt."
+        ),
+    },
     # ── config validation and loading (utils/*config.py) ─────────────────────
     # A field name is an identifier and stays as written in both languages.
     "config.path_missing": {
