@@ -1,0 +1,1 @@
+import{i}from"./react-DOy1PWUh.js";var t=i(),n=t.createContext(null);function r(){let i=t.useContext(n);if(!i)throw Error(`useI18n must be used inside <LanguageProvider>.`);return i}function e(){return r().t}export{e as n,n as r,r as t};

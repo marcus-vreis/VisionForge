@@ -1,0 +1,1 @@
+import{t}from"./react-DOy1PWUh.js";var e=t();function n({pct:t}){return e.jsx(`div`,{role:`progressbar`,"aria-valuenow":t,"aria-valuemin":0,"aria-valuemax":100,style:{height:6,borderRadius:3,background:`rgb(var(--lt-ink, 255 255 255) / 0.08)`},children:e.jsx(`div`,{style:{height:`100%`,width:`${t}%`,borderRadius:3,background:`var(--accent-vf)`}})})}export{n as t};
