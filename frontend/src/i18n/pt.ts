@@ -968,6 +968,9 @@ export const pt = {
     noteMissing: (split: string) => `Pasta de ${split} não encontrada.`,
     noteUnlabeled: (n: number) =>
       n === 1 ? "1 imagem sem caixas." : `${n} imagens sem caixas.`,
+    // `where` is the count per split, e.g. "Treino: 2, Validação: 1".
+    noteSubfolders: (n: number, where: string) =>
+      `O treino com Ultralytics lerá ${n} ${n === 1 ? "imagem" : "imagens"} a mais do que as contadas aqui (${where}), em subpastas de images/<divisão>, que o explorador, a união e a exportação COCO não leem. Para que ${n === 1 ? "entre, mova-a, com o rótulo," : "entrem, mova-as, com os rótulos,"} para a pasta da divisão.`,
     cardTotal: "Imagens",
     cardClasses: "Classes",
     cardBoxes: "Caixas",

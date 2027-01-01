@@ -25,7 +25,17 @@ function NoteLine({ note }: { note: SummaryNote }) {
   const ex = useT().datasetExplorer;
   if (note.kind === "empty") return <div style={warn}>{ex.empty}</div>;
   if (note.kind === "missing_split") return <div style={warn}>{t.noteMissing(ex.splitNames[note.split])}</div>;
+  if (note.kind === "in_subfolders") {
+    const where = note.bySplit.map(([s, n]) => `${ex.splitNames[s]}: ${n}`).join(", ");
+    return <div style={warn}>{t.noteSubfolders(note.count, where)}</div>;
+  }
+  if (note.kind === "server") return <div style={warn}>{note.message}</div>;
   return <div style={text}>{t.noteUnlabeled(note.count)}</div>;
+}
+
+function noteKey(note: SummaryNote): string {
+  if (note.kind === "missing_split") return `${note.kind}:${note.split}`;
+  return note.kind === "server" ? `${note.kind}:${note.code}` : note.kind;
 }
 
 /** The chosen dataset in a few lines, and the button that opens the lab. */
@@ -61,7 +71,7 @@ export function DatasetSummaryCard({
         <span>{t.classes(summary.class_names.length)}</span>
       </div>
       {notes.map((n) => (
-        <NoteLine key={n.kind === "missing_split" ? `${n.kind}:${n.split}` : n.kind} note={n} />
+        <NoteLine key={noteKey(n)} note={n} />
       ))}
       {canOpenLab(summary) && (
         <div>

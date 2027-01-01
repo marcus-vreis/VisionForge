@@ -937,6 +937,9 @@ export const en: Dict = {
     noteMissing: (split: string) => `${split} folder not found.`,
     noteUnlabeled: (n: number) =>
       n === 1 ? "1 image without boxes." : `${n} images without boxes.`,
+    // `where` is the count per split, e.g. "Train: 2, Validation: 1".
+    noteSubfolders: (n: number, where: string) =>
+      `Training with Ultralytics will read ${n} more ${n === 1 ? "image" : "images"} than the ones counted here (${where}), in subfolders of images/<split>, which the explorer, the merge and the COCO export do not read. To include ${n === 1 ? "it, move it, with its label," : "them, move them, with their labels,"} to the folder of the split.`,
     cardTotal: "Images",
     cardClasses: "Classes",
     cardBoxes: "Boxes",

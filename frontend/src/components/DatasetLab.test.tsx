@@ -225,4 +225,31 @@ describe("datasets overlay, explore tab", () => {
     expect(html).toContain(en.datasetExplorer.empty);
     expect(html).not.toContain(en.datasetLab.openLab);
   });
+
+  it.each(["pt", "en"] as const)("says how many images only the training reads, and only when there are any (%s)", (lang) => {
+    const t = lang === "pt" ? pt : en;
+    const nested = summary({
+      task: "detection",
+      left_out: { count: 3, by_reason: { in_subfolder: 3 }, listed: [] },
+      warnings: [{ code: "images_in_subfolders", message: "from the server" }],
+    });
+    nested.splits.train.in_subfolders = 2;
+    nested.splits.val.in_subfolders = 1;
+    const names = t.datasetExplorer.splitNames;
+    const where = `${names.train}: 2, ${names.val}: 1`;
+    const html = render(lang, <DatasetSummaryCard form={form("detection")} summary={nested} onOpenLab={noop} />);
+    const note = t.datasetLab.noteSubfolders(3, where);
+    expect(note).toContain(lang === "pt" ? "3 imagens a mais" : "3 more images");
+    expect(t.datasetLab.noteSubfolders(1, where)).toContain(lang === "pt" ? "1 imagem a mais" : "1 more image than");
+    expect(html.replaceAll("&lt;", "<").replaceAll("&gt;", ">")).toContain(note);
+    expect(html).not.toContain("from the server");
+
+    // None left out, and a server that does not send the fields yet.
+    const flat = summary({ task: "detection", left_out: { count: 0, by_reason: {}, listed: [] }, warnings: [] });
+    const older = summary({ task: "detection" });
+    const card = (s: ExplorerSummary) =>
+      render(lang, <DatasetSummaryCard form={form("detection")} summary={s} onOpenLab={noop} />);
+    expect(card(flat)).toBe(card(older));
+    expect(card(older)).not.toContain("Ultralytics");
+  });
 });
