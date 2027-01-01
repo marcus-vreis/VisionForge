@@ -932,6 +932,8 @@ standard explainability views for those tasks; detection/anomaly genuinely lack 
 single conv-logit target, so they stay out. Dependency-free (pure torch), offline
 tests with tiny models (ADR-010).
 
+**Update (2027-01-01): one overlay per image, VGG and AlexNet, and only the checkpoint for the other two actions.** The overlay is written to `gradcam/<subfolder>/<name.ext>_gradcam.png`, with the subfolders of the input folder; it was `gradcam/<stem>_gradcam.png`, so `cat/001.png` and `dog/001.png` shared one file. Files already written stay where they are. `GradCAM` reads the gradient with a hook on the activation tensor instead of a full backward hook on the layer, which PyTorch refuses when an in-place ReLU follows the last conv, as in VGG and AlexNet. Batch prediction and the ONNX export of every task but detection now depend on the checkpoint alone, as Grad-CAM already did: `gui/api/checkpoint_config.without_training_inputs` takes `weights_path` out of the stored config, sets `pretrained=False` and puts an existing folder in place of `data.base_dir`, so a dataset or an initial weights file that is gone blocks neither.
+
 ## ADR-054 — TensorBoard experiment tracking (best-effort, opt-in by install)
 
 **Date:** 2026-06
