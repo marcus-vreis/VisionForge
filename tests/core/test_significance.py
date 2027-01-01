@@ -305,7 +305,8 @@ class TestMinAchievableP:
 
 def _signed_ranks(differences: np.ndarray) -> np.ndarray:
     """Mean rank of each size with the sign of its difference; zeros stay zero."""
-    return np.sign(differences) * stats.rankdata(np.abs(differences))
+    ranks = np.asarray(stats.rankdata(np.abs(differences)), dtype=float)
+    return np.asarray(np.sign(differences) * ranks, dtype=float)
 
 
 def _exact_signed_rank_p(differences: list[int]) -> float:
@@ -318,7 +319,7 @@ def _exact_signed_rank_p(differences: list[int]) -> float:
         for signs in itertools.product([False, True], repeat=len(ranks))
     ]
     extreme = sum(abs(t - centre) >= abs(observed - centre) for t in sums)
-    return extreme / len(sums)
+    return float(extreme / len(sums))
 
 
 class TestEqualGainsTie:
@@ -527,7 +528,7 @@ def _excludes_zero(result: PairedComparison) -> bool:
     low, high = result.ci_low, result.ci_high
     assert low is not None
     assert high is not None
-    return low > 0 or high < 0
+    return bool(low > 0 or high < 0)
 
 
 class TestDifferenceIntervalMatchesTheTest:
