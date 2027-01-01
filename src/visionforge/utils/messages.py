@@ -159,6 +159,16 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "run the doctor again."
         ),
     },
+    "doctor.fix_failed": {
+        "pt": (
+            "A instalação do torch falhou, e o anterior pode já ter sido "
+            "removido. Veja o erro acima e rode os comandos de instalação de novo."
+        ),
+        "en": (
+            "Installing torch failed, and the previous one may already be gone. "
+            "See the error above and run the install commands again."
+        ),
+    },
     # ── class vocabulary (core/data.py) ─────────────────────────────────────
     "data.empty_split": {
         "pt": "O split {split} ({root}) não tem imagens em nenhuma pasta de classe.",

@@ -218,6 +218,44 @@ class TestTorchSwapSteps:
         assert "install" in calls[1]
         assert "uninstall" not in calls[1]
 
+    @pytest.mark.parametrize("install_code", [0, 1])
+    def test_a_failed_fix_is_not_exit_zero(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
+        install_code: int,
+    ) -> None:
+        """The torch worked before: uninstalled and not replaced, it is now gone."""
+        from visionforge.utils import doctor
+
+        monkeypatch.setattr(doctor, "detect_driver_cuda", lambda: "13.0")
+        monkeypatch.setattr(doctor, "mps_available", lambda: False)
+        monkeypatch.setattr(
+            doctor,
+            "probe_torch",
+            lambda: {
+                "importable": True,
+                "version": "2.7.0+cu126",
+                "cuda_available": True,
+                "cuda_build": "12.6",
+            },
+        )
+        ran: list[str] = []
+
+        def fake_run(argv: list[str], check: bool) -> MagicMock:
+            step = "uninstall" if "uninstall" in argv else "install"
+            ran.append(step)
+            return MagicMock(returncode=install_code if step == "install" else 0)
+
+        monkeypatch.setattr(doctor.subprocess, "run", fake_run)
+
+        code = run_doctor(fix=True, confirm_fn=lambda _prompt: True)
+
+        assert ran == ["uninstall", "install"]
+        assert code == install_code
+        last = capsys.readouterr().out.strip().splitlines()[-1]
+        assert last.startswith("[FAIL]") == bool(install_code)
+
     def test_the_distribution_name_is_not_the_import_name(self) -> None:
         """Plain `visionforge` on PyPI is an unrelated project; pointing users
         at it would install someone else's package."""

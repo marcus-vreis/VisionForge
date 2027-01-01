@@ -532,27 +532,29 @@ def _offer_fix(
     already_working: bool,
     hidden: bool,
     confirm_fn: Callable[[str], bool],
-) -> None:
+) -> int:
     """Offer the install, never over a torch that already drives the GPU.
 
     On a Mac the "recommended" wheel would be the CPU one. Nor over a right one
     that CUDA_VISIBLE_DEVICES keeps off the GPU (``hidden``).
+
+    Returns:
+        The install's exit code; 0 when nothing ran.
     """
     from visionforge.utils.messages import tr
 
     if hidden:
         print(f"\n{tr('doctor.hidden_torch_no_fix')}")
-        return
+        return 0
     if already_working:
         print("\nNothing to fix: torch already runs on the GPU.")
-        return
+        return 0
     prompt = (
         f"\nReplace torch with the {tag} build now? This runs:\n"
         + "\n".join(f"  {line}" for line in commands)
         + "\n[y/N] "
     )
-    if confirm_fn(prompt):
-        _run_install(tag)
+    return _run_install(tag) if confirm_fn(prompt) else 0
 
 
 def _workspace_facts() -> dict[str, object]:
@@ -663,8 +665,11 @@ def run_doctor(
             with ``fix`` (the install prompts would corrupt stdout).
 
     Returns:
-        0 if everything looks good, 1 if any issue was detected.
+        0 if everything looks good, 1 if any issue was detected or the install
+        that ``fix`` ran failed.
     """
+    from visionforge.utils.messages import tr
+
     if json_output:
         if fix:
             raise ValueError("json_output cannot be combined with fix")
@@ -731,7 +736,9 @@ def run_doctor(
         exit_code = 0
 
     # --- Optional install ---
-    if fix:
-        _offer_fix(tag, commands, already_working, hidden, confirm_fn)
+    if fix and _offer_fix(tag, commands, already_working, hidden, confirm_fn) != 0:
+        # The uninstall came first, so a torch that worked may be gone.
+        print(f"\n[FAIL] {tr('doctor.fix_failed')}")
+        exit_code = 1
 
     return exit_code

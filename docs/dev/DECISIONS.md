@@ -3864,6 +3864,8 @@ strategy leaves a satisfied torch alone.
 
 **Update (2027-01-01): a right build behind `CUDA_VISIBLE_DEVICES` is kept.** With the variable empty or `-1`, torch reports no GPU whatever its build, and doctor read that as a CPU-only torch: it printed the swap and `--fix` offered to uninstall a build it would then download again. When the variable hides the GPU and the installed build meets the driver, by the same comparison as above, doctor now keeps the install and names the variable as the cause, in the report and in `--json`. The verdict is still a failure: training would run on the CPU.
 
+**Update (2027-01-01): a failed install is a failed `doctor --fix`.** The exit code came only from the diagnosis made before the swap. An old CUDA build that still saw the GPU counts as no issue, so when its replacement failed to install, after the uninstall, the command still exited with 0. The install's exit code now counts: doctor prints `[FAIL]`, says the previous torch may be gone, and exits with 1.
+
 ## ADR-108 — PatchCore keeps 1% of the patches by default, not 10%
 
 **Date:** 2026-09-23
