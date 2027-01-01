@@ -8,8 +8,15 @@ inside one event loop.
 from __future__ import annotations
 
 import asyncio
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
 
 import visionforge.gui.api.execution as execution_mod
+from tests.helpers import wait_until
 from visionforge.gui.api.run_queue import QueuedJob, RunQueue
 
 
@@ -272,6 +279,39 @@ class TestFailureIsolation:
 
         assert asyncio.run(scenario()) == ["b"]
 
+    def test_on_error_gets_the_exception_before_the_job_ends(self) -> None:
+        async def scenario() -> list[str]:
+            seen: list[str] = []
+
+            async def on_error(job: QueuedJob, error: Exception) -> None:
+                seen.append(f"error {job.run_id}: {error}")
+                raise RuntimeError("the handler broke too")
+
+            def on_finish(job: QueuedJob) -> None:
+                seen.append(f"finish {job.run_id}")
+
+            queue = RunQueue(
+                on_start=lambda job: None, on_finish=on_finish, on_error=on_error
+            )
+
+            async def boom() -> None:
+                raise ImportError("kaboom")
+
+            async def fine() -> None:
+                seen.append("b ran")
+
+            queue.submit(_job("a", boom))
+            queue.submit(_job("b", fine))
+            await asyncio.sleep(0.1)
+            return seen
+
+        assert asyncio.run(scenario()) == [
+            "error a: kaboom",
+            "finish a",
+            "b ran",
+            "finish b",
+        ]
+
     def test_a_finished_worker_is_replaced_on_the_next_submit(self) -> None:
         """The drain task exits when the queue empties; a later submit revives it."""
 
@@ -413,6 +453,45 @@ class TestQueueEndpoints:
             assert execution_mod._job_state("holding").token.cancelled is True
         finally:
             release_queue(execution_mod)
+
+    @pytest.mark.parametrize(
+        ("module", "url"),
+        [
+            ("visionforge.blocks.regression", "/api/regression/run"),
+            ("visionforge.blocks.classification", "/api/experiment/run"),
+        ],
+    )
+    def test_a_block_that_does_not_import_fails_the_run(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        live_client: TestClient,
+        module: str,
+        url: str,
+    ) -> None:
+        """What a damaged install, or a torch DLL that does not load, does."""
+        payload = _regression_payload(tmp_path)
+        if "experiment" in url:
+            for split in ("train", "val", "test"):
+                for name in ("a", "b"):
+                    folder = tmp_path / "ds" / split / name
+                    folder.mkdir(parents=True)
+                    Image.new("RGB", (8, 8)).save(folder / "1.png")
+            payload["model"] = {"name": "resnet18", "pretrained": False}
+        monkeypatch.setitem(sys.modules, module, None)
+
+        started = live_client.post(url, json=payload)
+        assert started.status_code == 200, started.text
+        run_id = started.json()["run_id"]
+        wait_until(lambda: live_client.get("/api/queue").json()["active"] is None)
+
+        status = live_client.get(
+            "/api/experiment/status", params={"run_id": run_id}
+        ).json()
+        assert status["status"] == "failed"
+        assert module in status["error"]
+        # The page's event stream ends instead of waiting for ever.
+        assert execution_mod._JOB_STATES[run_id].log._items[-1:] == [None]
 
     def test_cancelling_an_unknown_id_is_a_404(self) -> None:
         from .conftest import release_queue

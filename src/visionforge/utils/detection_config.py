@@ -22,6 +22,7 @@ from visionforge.utils.config import (
     PreprocessingConfig,
     check_schema_version,
     migrate_config_dict,
+    warn_unknown_keys,
 )
 from visionforge.utils.messages import tr
 from visionforge.utils.paths import RunName
@@ -313,7 +314,9 @@ def load_detection_config(path: Path | str) -> DetectionConfig:
     if not isinstance(raw, dict):
         raise ValueError(tr("config.yaml_not_mapping", kind=type(raw).__name__))
 
-    return DetectionConfig.model_validate(migrate_config_dict(raw))
+    config = DetectionConfig.model_validate(migrate_config_dict(raw))
+    warn_unknown_keys(config, raw)
+    return config
 
 
 def check_detection_kfold(config: DetectionConfig, select_on: str) -> None:

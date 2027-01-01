@@ -3075,6 +3075,8 @@ handed its own directory back; all four continue in the same directory with a
 Ultralytics path is covered for the two things only it can get wrong: it asks to
 resume from `last.pt`, and a fresh run never asks to resume at all.
 
+**Update (2026-12-31):** Ultralytics strips the optimizer and the epoch from `last.pt` when its loop ends, after a stop too, and `resume=True` over a stripped file starts a new training with only a warning in its log. A stopped run therefore trained again from epoch 1, over its own recorded epochs. The trainer now keeps the bytes of `last.pt` at the epoch where the stop cuts the run and puts them back after Ultralytics' final evaluation, so the file is the state its loop owned. A run that reaches its last epoch keeps the stripped one.
+
 ---
 
 ## ADR-094 — The stop button had nothing on the other end
@@ -6166,6 +6168,8 @@ continuation because it has no resumable epoch loop.
 trajectory after a checkpoint disappears or becomes unreadable. Probing history
 must still tolerate older and damaged runs without breaking the listing.
 
+**Update (2026-12-31):** the same holds for an Ultralytics `last.pt` with no epoch or no optimizer (a run stopped before the ADR-093 update of this date, or ended by early stopping): continuing it raises `ResumeStateError` before anything is written in the run's folder, instead of training from epoch 1.
+
 ## ADR-139 — CI validates installed distributions outside the checkout
 
 **Date:** 2026-10-21
@@ -7529,6 +7533,7 @@ UNC or home-like path) keeps it; the preview is where it shows.
 
 **Amended 2026-12-25 (the short form of a Git address):** the public record said "addresses without user or password", but `deploy@host:repos/x.git` kept its user, which names an account of the person or of the lab. `without_user_info` now takes the user out of `user@host:path` too, wherever the rule already ran: the public record, the package READMEs, the Hub checkpoint (ADR-288) and the tracker parameters (ADR-170). The user `git` stays, as in `ssh://git@host`. The form is told from other text by three conditions: the user starts the text or follows a delimiter, the host has a letter or is an IP, and the path has a slash or ends in `.git`. So an e-mail address, `host:port`, a Windows path, `mAP@0.5:0.95`, an image digest and `pkg@https://...` stay as they are. Known limits: a remote whose path has neither a slash nor `.git` (`deploy@host:repo`) keeps its user, because `ana@lab.org:note` has the same form; an e-mail address followed by a colon and a text with a slash, with no space between them, loses its user; the short form has no password, so in `ana:password@host:a/b` only the part next to the `@` is taken out.
 
+**Amended 2026-12-31 (an account name with a space):** a path inside a text ended at its first space, so `C:\Users\Ana Silva\data\x.csv` left `Ana Silva\data\x.csv` in the public record, for instance in the error of a failed seed, fold or trial. The folder after `Users` or `home` may now hold spaces, in the drive, UNC, POSIX and `file:` forms, as long as a slash closes it. Known limits: a space in any other folder (`C:\data\My Data\x.csv`) still ends the path; a text that goes on after a path ending at the account and reaches a slash with nothing else in between (`/home/ana or net/x`) is read as an account and reduced to `x`, because a mangled text is a smaller harm than a published name.
 **Amended 2026-12-31 (users the short form still let through):** three forms kept the user: a Windows account with its domain (`DOM\deploy@host:repos/x.git`, also `.\deploy` and an escaped `DOM\\deploy`), an IPv6 host with a zone id (`deploy@[fe80::1%eth0]:repos/x.git`) and a path that starts at a Windows drive (`ana@server:C:\data\x`). All three now go without it, the domain included. `deploy@host:repo` keeps its user when the host is a name, for the reason above; when the host is a bare IPv4 address, or an IPv6 one written with `::`, what follows the colon counts as a path if it starts with a letter, `_` or `~`, because no e-mail address has that host. Known limit: a relative Windows path (`ana@server:data\x`) keeps the user, because an e-mail address followed by a colon and an escaped line break (`ana@lab.org:note\nmore`) has the same form.
 
 **Amended 2026-12-31 (text taken for a short address):** `AP@IoU:0.5/0.95` lost its `AP`. `AP` or `mAP`, in exactly that letter case, before the word `IoU` and a decimal threshold is no longer read as a user; any other user of a host that is really called `iou` is still taken out, `ap` included, because an account is usually written in lower case. Two other texts stay as they were. `user@example.com:8080/path` keeps losing its user: whether 8080 is a port or a folder, what comes before the `@` is an account of that host. A path that starts with a decimal number is not left alone in general, because `deploy@host:0.24/x.git` is a remote in a folder named after a release. `ana@lab.org:yes/no` has the form of `deploy@host:data/cats`, so it still loses its user: a mangled text is a smaller harm than a published account.
@@ -7647,6 +7652,10 @@ repository until someone deletes them, as in ADR-175.
   the result, not a pipeline to rerun.
 - *Configuring the remote from the page.* Each storage has its own credentials
   and login; DVC already does that well.
+
+**Amended 2026-12-31 (a preparation whose commit failed):** "Prepare folder" ran `dvc init`, then the commit could fail (git without an identity, a hook that refused), and a second click found `.dvc/` and answered "ready" with nothing committed: a clone of that repository would have no DVC configuration. On a ready folder the preparation now commits those of the three `dvc init` files that are staged and new to the history, and reports the failure again if git still refuses. A ready folder with nothing pending is left as it is, and so is a staged change to a file already in the history. The export still commits only the run's folder: it does not finish a preparation.
+
+**Amended 2026-12-31 (a linked cache):** with DVC's `cache.type` set to hardlink or symlink, the weights in the run's folder are a read-only link to the cache, and exporting again, the way to retry a push, failed with a permission error when it opened them for writing. Weights already in the folder with the same content are now left there; others are removed before the copy, so nothing is written through the link into the cache. Checked against a simulated `dvc add`, not against DVC itself.
 
 ---
 
@@ -7851,6 +7860,8 @@ differently now. Each fix has a test that failed before it
 
 - *Keep re-exports in `routes.py`.* `routes._JOB_STATES.clear()` would still work, but `monkeypatch.setattr(routes, "_JOB_STATES", {})` would silently patch a name nobody reads.
 - *A class holding the state.* A cleaner interface, but a behaviour-bearing rewrite inside what should be a move; the module boundary already gives the single owner.
+
+**Update (2026-12-31):** the executors import their block before the `try` that turns a failure into the run's status, so an import that failed (a damaged install, a torch DLL that does not load) left the run "running" for ever, with no message and an event stream that never ended. The lanes have a fourth callback, `on_error`, awaited with what a job raised past its executor: `_fail_job` records the run as failed with that error and closes its log. The imports stay where they are.
 
 ## ADR-195 — Ultralytics (AGPL-3.0) is the optional `detection` extra
 
@@ -10698,6 +10709,8 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 - *Un-normalize the normal loader's output, corrupt, re-normalize.* Floating-point round trips, and the corruptions would no longer act on the pixels the model was fed.
 - *One summary entry per suite.* The History, model card and frontend read `tests[]` entries with scalar `metrics`; one entry per pass is readable today without frontend work.
 - *Seed from `training.seed`.* Two models would then be scored on different noisy images, which spoils a comparison between them.
+
+**Update (2026-12-31):** `/test` had no such re-read: it wrote back the record it had read before the evaluation, so a test, a suite or the end of a continued training recorded meanwhile was erased. Every append to `tests[]` (`/test` for the five tasks and this suite) now goes through `core/run_record_file.append_run_tests`, which reads, adds and replaces the file under one lock. That closes the race between requests of the same server. A training in a child process still writes outside the lock, a window of milliseconds.
 
 ## ADR-287 — A K-fold records the size of each fold, and `visionforge reproduce` takes `n_te/n_tr` from them
 

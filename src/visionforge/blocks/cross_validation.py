@@ -31,6 +31,7 @@ from visionforge.core.cancellation import (
 )
 from visionforge.core.data import (
     _build_transforms,
+    _check_training_class_count,
     _make_preprocessing_transform,
     resolve_num_workers,
 )
@@ -289,6 +290,7 @@ class CrossValidationBlock(ExperimentBlock):
         # Read in the model's view without normalisation: used for the targets
         # and the fold statistics; each fold rebinds its own transforms.
         raw_dataset = ImageFolder(str(pool_dir), transform=_statistics_view(data_cfg))
+        _check_training_class_count(raw_dataset, self._config)
         split_iter = _split_pool(raw_dataset, data_cfg, cv)
 
         base_name = self._config.name

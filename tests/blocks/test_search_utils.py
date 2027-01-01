@@ -222,6 +222,58 @@ class TestWriteBestConfigYaml:
         with yaml_path.open(encoding="utf-8") as f:
             assert yaml.safe_load(f)["training"]["seed"] == 5
 
+    @pytest.mark.parametrize(
+        ("search", "space"),
+        [
+            (
+                "grid_search",
+                {"hyperparameters": {"training.learning_rate": [0.1, 0.01]}},
+            ),
+            (
+                "random_search",
+                {
+                    "n_trials": 2,
+                    "search_space": {
+                        "training.learning_rate": {
+                            "type": "uniform",
+                            "low": 0.01,
+                            "high": 0.1,
+                        }
+                    },
+                },
+            ),
+        ],
+    )
+    def test_the_written_config_trains_the_winner_not_the_search(
+        self, tmp_path: Path, search: str, space: dict[str, object]
+    ) -> None:
+        from visionforge.__main__ import build_task_block
+        from visionforge.blocks.classification import ClassificationBlock
+
+        config = ExperimentConfig.model_validate(
+            {
+                "name": "t",
+                "block": search,
+                search: space,
+                "data": {"base_dir": str(tmp_path)},
+            }
+        )
+        yaml_path = tmp_path / "best.yaml"
+        write_best_config_yaml(
+            yaml_path,
+            config,
+            best_idx=1,
+            best_overrides={"training.learning_rate": 0.01},
+            seed=config.training.seed,
+        )
+
+        # The way `visionforge run best_config.yaml` reads it.
+        best, block = build_task_block(yaml_path)
+
+        assert isinstance(block, ClassificationBlock)
+        assert best.training.learning_rate == 0.01
+        assert (best.grid_search, best.random_search) == (None, None)
+
 
 # ── run_trial ─────────────────────────────────────────────────────────────────
 

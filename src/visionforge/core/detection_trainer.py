@@ -10,6 +10,7 @@ SSE event shape the classification Trainer uses (ADR-032) and write a
 
 from __future__ import annotations
 
+import contextlib
 import sys
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -37,8 +38,8 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
+from visionforge.core.run_record_file import write_run_record
 from visionforge.core.run_record_version import load_run_record
-from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything
 from visionforge.core.training_health import (
@@ -329,6 +330,36 @@ def resolved_workers(requested: int, *, loader_pools: int) -> int:
     return requested
 
 
+def _require_training_state(checkpoint: Path, model: Any) -> None:
+    """Refuse a ``last.pt`` Ultralytics would not continue from.
+
+    It strips the optimizer and the epoch from ``last.pt`` when its loop ends, and
+    ``resume=True`` over a stripped one trains from the first epoch again with
+    only a line in its log.
+
+    Raises:
+        ResumeStateError: when the checkpoint ``model`` was loaded from has no
+            epoch or no optimizer.
+    """
+    state = getattr(model, "ckpt", None)
+    if isinstance(state, dict) and (
+        state.get("epoch", -1) < 0 or state.get("optimizer") is None
+    ):
+        raise ResumeStateError(checkpoint, "checkpoint has no training state")
+
+
+def _put_back(checkpoint: Path, content: bytes) -> None:
+    """Restore a checkpoint whole; a failure costs the resume, never the run."""
+    partial = checkpoint.with_name(checkpoint.name + ".tmp")
+    try:
+        partial.write_bytes(content)
+        partial.replace(checkpoint)
+    except OSError as exc:
+        logger.warning("{} cannot be resumed: {}", checkpoint.parent.parent, exc)
+        with contextlib.suppress(OSError):
+            partial.unlink(missing_ok=True)
+
+
 class DetectionTrainer:
     """Wraps Ultralytics training for a `DetectionConfig`."""
 
@@ -419,6 +450,9 @@ class DetectionTrainer:
         if resuming and resume_dir is not None:
             run_dir = resume_dir
             model = YOLO(str(last_weights))
+            _require_training_state(
+                run_dir / "weights" / _ULTRALYTICS_CHECKPOINT, model
+            )
             # Ultralytics restarts its epoch numbering from the checkpoint, so the
             # epochs already recorded have to come back from run.json or the run
             # would end up with a history that begins mid-training.
@@ -457,9 +491,14 @@ class DetectionTrainer:
         finished = False
         # Cut by the stop: only when epochs were still left to run.
         cut = False
+        # `last.pt` as the last epoch of a cut run left it. Ultralytics strips the
+        # optimizer and the epoch from the file once its loop ends, for a stop
+        # too, and the run could not be continued.
+        checkpoint = run_dir / "weights" / _ULTRALYTICS_CHECKPOINT
+        resumable: bytes | None = None
 
         def _on_epoch_end(trainer: Any) -> None:
-            nonlocal finished, cut
+            nonlocal finished, cut, resumable
             if finished:
                 return
             epoch = self._record_ultralytics_epoch(
@@ -472,6 +511,8 @@ class DetectionTrainer:
                 trainer.stop = True
                 finished = True
                 cut = epoch < cfg.epochs
+                if cut and checkpoint.is_file():
+                    resumable = checkpoint.read_bytes()
             elif epoch >= cfg.epochs:
                 finished = True
 
@@ -514,6 +555,8 @@ class DetectionTrainer:
             resume=resuming,
             **self._ultralytics_train_kwargs(),
         )
+        if resumable is not None:
+            _put_back(checkpoint, resumable)
 
         return self._finish_ultralytics_training(
             run_dir, history, cut, progress_callback
@@ -1232,9 +1275,7 @@ class DetectionTrainer:
             ],
             **training_loop.run_json_tail(result, graphics),
         }
-        (run_dir / "run.json").write_text(
-            dumps_strict(run_json, indent=2), encoding="utf-8"
-        )
+        write_run_record(run_dir / "run.json", run_json)
 
 
 __all__ = [

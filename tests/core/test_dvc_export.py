@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -261,6 +262,49 @@ def test_prepare_leaves_a_ready_repository_alone(tmp_path: Path) -> None:
     assert _git(repo, "rev-list", "--count", "HEAD") == "1"
 
 
+def test_prepare_again_after_a_failed_commit_commits_the_dvc_files(
+    tmp_path: Path,
+) -> None:
+    fake = FakeDvc()
+    repo = tmp_path / "experimentos"
+    repo.mkdir()
+    _git(repo, "init", "-q")
+    (repo / "notes.md").write_text("mine\n", encoding="utf-8")
+    _git(repo, "add", "notes.md")
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(exist_ok=True)
+    hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    hook.chmod(0o755)
+    tools = _tools(fake)
+    with pytest.raises(DvcExportError) as caught:
+        prepare_repository(str(repo), tools)
+    assert (caught.value.tool, caught.value.step) == ("git", "commit")
+    # DVC is initialized by now, and a second refusal is still reported.
+    with pytest.raises(DvcExportError):
+        prepare_repository(str(repo), tools)
+
+    hook.unlink()
+    assert prepare_repository(str(repo), tools)["state"] == "ready"
+
+    assert _git(repo, "ls-tree", "-r", "--name-only", "HEAD").splitlines() == [
+        ".dvc/.gitignore",
+        ".dvc/config",
+        ".dvcignore",
+    ]
+    assert _git(repo, "status", "--porcelain") == "A  notes.md"
+
+
+def test_prepare_leaves_a_staged_dvc_setting_to_the_researcher(tmp_path: Path) -> None:
+    fake = FakeDvc()
+    repo = _ready_repo(tmp_path, fake)
+    (repo / ".dvc" / "config").write_text("[core]\n", encoding="utf-8")
+    _git(repo, "add", ".dvc/config")
+
+    prepare_repository(str(repo), _tools(fake))
+
+    assert _git(repo, "status", "--porcelain") == "M  .dvc/config"
+
+
 def test_prepare_refuses_a_file_and_a_missing_parent(tmp_path: Path) -> None:
     file = tmp_path / "file.txt"
     file.write_text("x", encoding="utf-8")
@@ -320,6 +364,66 @@ def test_exporting_the_same_run_again_makes_no_commit(tmp_path: Path) -> None:
 
     assert again["commit"] is None
     assert _git(repo, "rev-list", "--count", "HEAD") == "2"
+
+
+class LinkingDvc(FakeDvc):
+    """``dvc add`` with ``cache.type`` hardlink: the file links to a read-only cache."""
+
+    def __init__(self, cache: Path) -> None:
+        super().__init__()
+        self.cache = cache
+        cache.mkdir()
+
+    def __call__(
+        self, args: list[str], cwd: Path, timeout: float
+    ) -> subprocess.CompletedProcess[str]:
+        done = super().__call__(args, cwd, timeout)
+        if args[:2] == [_DVC, "add"]:
+            file = cwd / args[-1]
+            cached = self.cache / hashlib.sha256(file.read_bytes()).hexdigest()
+            if not cached.exists():
+                file.rename(cached)
+                os.link(cached, file)
+                cached.chmod(stat.S_IREAD)
+        return done
+
+
+def test_exporting_again_works_when_dvc_links_the_weights_to_its_cache(
+    tmp_path: Path,
+) -> None:
+    fake = LinkingDvc(tmp_path / "cache")
+    repo = _ready_repo(tmp_path, fake)
+    run_dir = _run(tmp_path)
+    digest = preview_run(run_dir, str(repo), _tools(fake))["digest"]
+    export_run(run_dir, str(repo), digest, _tools(fake))
+
+    again = export_run(run_dir, str(repo), digest, _tools(fake))
+
+    assert again["commit"] is None
+    [cached] = fake.cache.iterdir()
+    assert cached.read_bytes() == _WEIGHTS
+    assert (repo / _FOLDER / "model.pth").samefile(cached)
+
+
+def test_new_weights_never_go_through_the_link_into_the_dvc_cache(
+    tmp_path: Path,
+) -> None:
+    fake = LinkingDvc(tmp_path / "cache")
+    repo = _ready_repo(tmp_path, fake)
+    run_dir = _run(tmp_path)
+    digest = preview_run(run_dir, str(repo), _tools(fake))["digest"]
+    export_run(run_dir, str(repo), digest, _tools(fake))
+    # The run was continued: the same folder now has other weights.
+    (run_dir / "best_model.pth").write_bytes(b"continued")
+
+    digest = preview_run(run_dir, str(repo), _tools(fake))["digest"]
+    export_run(run_dir, str(repo), digest, _tools(fake))
+
+    assert (repo / _FOLDER / "model.pth").read_bytes() == b"continued"
+    assert {file.read_bytes() for file in fake.cache.iterdir()} == {
+        _WEIGHTS,
+        b"continued",
+    }
 
 
 def test_the_weights_are_pushed_to_the_default_remote(tmp_path: Path) -> None:

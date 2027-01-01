@@ -128,7 +128,10 @@ class TestUltralyticsTrainsForReal:
         )
         assert stopped.total_epochs == 1
 
-        finished = DetectionTrainer(cfg).fit(resume_dir=stopped.run_dir)
+        events: list[dict[str, Any]] = []
+        finished = DetectionTrainer(cfg).fit(events.append, resume_dir=stopped.run_dir)
 
+        # The history alone reads the same when epoch 1 is trained again.
+        assert [e["epoch"] for e in events if e["event"] == "epoch_end"] == [2]
         assert finished.run_dir == stopped.run_dir
         assert [h.epoch for h in finished.history] == [1, 2]

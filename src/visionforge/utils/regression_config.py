@@ -26,6 +26,7 @@ from visionforge.utils.config import (
     TransformConfig,
     check_schema_version,
     migrate_config_dict,
+    warn_unknown_keys,
 )
 from visionforge.utils.messages import tr
 from visionforge.utils.paths import RunName
@@ -253,7 +254,9 @@ def load_regression_config(path: Path | str) -> RegressionConfig:
     if not isinstance(raw, dict):
         raise ValueError(tr("config.yaml_not_mapping", kind=type(raw).__name__))
 
-    return RegressionConfig.model_validate(migrate_config_dict(raw))
+    config = RegressionConfig.model_validate(migrate_config_dict(raw))
+    warn_unknown_keys(config, raw)
+    return config
 
 
 __all__ = [

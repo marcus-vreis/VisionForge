@@ -81,6 +81,43 @@ def validate_sweep_space(base_config_dict: dict[str, Any], paths: list[str]) -> 
         _set_nested(copy.deepcopy(base_config_dict), path, None)
 
 
+def _checked_space(space: dict[str, Any], mode: str) -> dict[str, Any]:
+    """``space`` with numeric bounds as numbers, refused by path when malformed.
+
+    A YAML bound written ``1e-5`` arrives as text: PyYAML reads an exponent as a
+    number only after a decimal point (``1.0e-5``).
+    """
+    if mode == "grid":
+        for path, values in space.items():
+            if not isinstance(values, list | tuple):
+                raise ValueError(tr("sweep.grid_needs_list", path=path, value=values))
+        return space
+    if mode in ("random", "optuna"):
+        return {path: _checked_param(path, spec) for path, spec in space.items()}
+    return space  # run_sweep refuses the mode itself
+
+
+def _checked_param(path: str, spec: Any) -> dict[str, Any]:
+    if not isinstance(spec, dict):
+        raise ValueError(tr("sweep.param_needs_type", path=path, value=spec))
+    kind = spec.get("type")
+    if kind not in ("uniform", "log_uniform"):
+        return spec
+    bounds: dict[str, float] = {}
+    for name in ("low", "high"):
+        try:
+            bounds[name] = float(spec[name])
+        except (KeyError, TypeError, ValueError):
+            bounds[name] = math.nan
+        if not math.isfinite(bounds[name]) or (
+            kind == "log_uniform" and bounds[name] <= 0
+        ):
+            raise ValueError(
+                tr("sweep.param_bound", path=path, bound=name, value=spec.get(name))
+            )
+    return {**spec, **bounds}
+
+
 def _grid_points(grid: dict[str, list[Any]]) -> list[dict[str, Any]]:
     """Cartesian product of ``{path: [values]}`` into a list of override dicts."""
     if not grid:
@@ -313,12 +350,14 @@ def run_sweep(
     cut is recorded as ``stopped``, outside the ranking.
 
     Raises:
-        ValueError: if ``mode`` is not 'grid', 'random' or 'optuna', or the
-            runner's task has no validation objective to select on.
+        ValueError: if ``mode`` is not 'grid', 'random' or 'optuna', the search
+            space is malformed, or the runner's task has no validation objective
+            to select on.
         ImportError: for mode 'optuna' when the optuna extra is not installed.
     """
     require_validation_selection(runner)
     resolved = direction or runner_metric_direction(runner, metric)
+    search_space = _checked_space(search_space, mode)
     if mode in ("grid", "random"):
         points = (
             _grid_points(search_space)

@@ -23,8 +23,8 @@ from visionforge.core.resume import (
     ResumeState,
     clear_resume_state,
 )
+from visionforge.core.run_record_file import write_run_record
 from visionforge.core.run_trackers import RunTracker, TrackerFactory
-from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import (
     collapsed_predictions,
@@ -771,9 +771,7 @@ class Trainer:
             ],
             **training_loop.run_json_tail(result),
         }
-        (run_dir / "run.json").write_text(
-            dumps_strict(run_json, indent=2), encoding="utf-8"
-        )
+        write_run_record(run_dir / "run.json", run_json)
 
 
 __all__ = ["Trainer", "TrainResult", "EpochResult", "resolve_device"]

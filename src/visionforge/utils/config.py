@@ -2,6 +2,7 @@ from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
+from loguru import logger
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from visionforge.utils.messages import tr
@@ -673,6 +674,40 @@ def migrate_config_dict(raw: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def warn_unknown_keys(config: BaseModel, raw: dict[str, Any]) -> None:
+    """Log the keys of ``raw`` that the schema of ``config`` does not have.
+
+    Validation drops them, so a misspelled field would train with its default. A
+    warning rather than an error: a file with a leftover key still loads.
+    """
+    for key in _unknown_keys(config, raw):
+        logger.warning(
+            "The config key '{}' is unknown and was ignored: check its spelling "
+            "and its section.",
+            key,
+        )
+
+
+def _unknown_keys(
+    config: BaseModel, raw: dict[str, Any], prefix: str = ""
+) -> list[str]:
+    if config.model_config.get("extra") == "allow":
+        return []
+    fields = type(config).model_fields
+    names = {field.alias or name: name for name, field in fields.items()}
+    if config.model_config.get("populate_by_name"):
+        names.update({name: name for name in fields})
+    unknown: list[str] = []
+    for key, value in raw.items():
+        if key not in names:
+            unknown.append(f"{prefix}{key}")
+            continue
+        section = getattr(config, names[key])
+        if isinstance(section, BaseModel) and isinstance(value, dict):
+            unknown += _unknown_keys(section, value, f"{prefix}{key}.")
+    return unknown
+
+
 def load_config(path: Path | str) -> ExperimentConfig:
     """Load, migrate, and validate an experiment config from a YAML file.
 
@@ -702,7 +737,9 @@ def load_config(path: Path | str) -> ExperimentConfig:
     if not isinstance(raw, dict):
         raise ValueError(tr("config.yaml_not_mapping", kind=type(raw).__name__))
 
-    return ExperimentConfig.model_validate(migrate_config_dict(raw))
+    config = ExperimentConfig.model_validate(migrate_config_dict(raw))
+    warn_unknown_keys(config, raw)
+    return config
 
 
 __all__ = [
@@ -726,6 +763,7 @@ __all__ = [
     "ExportONNXConfig",
     "load_config",
     "migrate_config_dict",
+    "warn_unknown_keys",
     "check_schema_version",
     "CURRENT_SCHEMA_VERSION",
 ]

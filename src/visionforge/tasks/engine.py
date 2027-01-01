@@ -27,8 +27,8 @@ from torch import nn
 from visionforge.core.cancellation import CancellationToken, is_cancelled
 from visionforge.core.dataset_fingerprint import fingerprint_from_config
 from visionforge.core.plotter import MetricsPlotter
+from visionforge.core.run_record_file import write_run_record
 from visionforge.core.run_record_version import version_header
-from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything, resolve_device
 from visionforge.core.training_loop import (
@@ -53,6 +53,18 @@ from visionforge.utils.environment import capture_environment
 
 ProgressCallback = Callable[[dict[str, Any]], None]
 _CHECKPOINT_NAME = "best_model.pth"
+
+
+def _plain_metrics(metrics: dict[str, Any]) -> dict[str, Any]:
+    """The metrics with numpy and torch scalars as ``float``.
+
+    A task returns what scikit-learn or numpy gave it, and JSON takes no
+    ``np.float32``: the finished run would fail while its record is written.
+    """
+    return {
+        key: float(value) if hasattr(value, "item") else value
+        for key, value in metrics.items()
+    }
 
 
 @dataclass
@@ -156,7 +168,7 @@ class GenericTaskEngine:
                 emit=emit,
             )
             emit({"event": "start", "total_epochs": 1, "device": self._device_label})
-            metrics = spec.run(cfg, ctx) or {}
+            metrics = _plain_metrics(spec.run(cfg, ctx) or {})
             result = TaskRunResult(
                 metrics=metrics,
                 best_epoch=1,
@@ -228,7 +240,9 @@ class GenericTaskEngine:
                 require_finite("train_loss", epoch, train_loss, best_epoch)
 
                 model.eval()
-                val_metrics = spec.compute_metrics(model, val_loader, cfg)
+                val_metrics = _plain_metrics(
+                    spec.compute_metrics(model, val_loader, cfg)
+                )
                 value = self._primary_metric_value(val_metrics, primary)
                 require_finite(primary, epoch, value, best_epoch)
                 history.append(TaskEpochResult(epoch, train_loss, dict(val_metrics)))
@@ -587,9 +601,7 @@ class GenericTaskEngine:
             "tests": [],
             "warnings": result.warnings,
         }
-        (result.run_dir / "run.json").write_text(
-            dumps_strict(run_json, indent=2), encoding="utf-8"
-        )
+        write_run_record(result.run_dir / "run.json", run_json)
 
 
 __all__ = [

@@ -30,7 +30,6 @@ orchestrators; these functions only arrange and write it.
 
 from __future__ import annotations
 
-import contextlib
 import csv
 import os
 from collections.abc import Iterable
@@ -43,6 +42,7 @@ from loguru import logger
 
 from visionforge.core.cancellation import STOPPED, CancellationToken, job_was_stopped
 from visionforge.core.latex_export import report_to_latex
+from visionforge.core.run_record_file import write_run_record
 from visionforge.core.run_record_version import (
     UnsupportedRecordVersionError,
     load_run_record,
@@ -293,23 +293,6 @@ def _read_json(path: Path) -> dict[str, Any] | None:
         return None
 
 
-def _write_json(path: Path, data: dict[str, Any]) -> None:
-    """Replace ``path`` whole, so a reader never sees a half-written run.json."""
-    tmp = path.with_name(path.name + ".tmp")
-    try:
-        # Every caller builds ``path`` with _metadata_path/_contained_path, which
-        # keeps it inside the outputs root.
-        text = dumps_strict(data)
-        tmp.write_text(text, encoding="utf-8")  # NOSONAR pythonsecurity:S2083
-        tmp.replace(path)
-    except OSError:
-        # Do not leave the half step behind: the next reader of this folder
-        # would find a stray file next to a run.json that never changed.
-        with contextlib.suppress(OSError):
-            tmp.unlink(missing_ok=True)
-        raise
-
-
 def _writes_bare_names(config: dict[str, Any], donor: dict[str, Any] | None) -> bool:
     """Whether this task's run.json names its metrics without a ``test_`` prefix.
 
@@ -419,7 +402,7 @@ def write_run_group(
         "block": kind,
         "group": group,
     }
-    _write_json(group_json, run_json)
+    write_run_record(group_json, run_json)
     return run_dir
 
 
@@ -440,7 +423,7 @@ def _tag_group_children(
         total_epochs += int((data.get("metrics") or {}).get("total_epochs") or 0)
         data["group_id"] = group_id
         try:
-            _write_json(path, data)
+            write_run_record(path, data)
         except OSError as exc:
             # Windows: an antivirus or the indexer can hold a run.json for a
             # moment. That seed stays a loose run; the others are still tagged

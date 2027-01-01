@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 from fastapi.testclient import TestClient
 from PIL import Image
+from torchvision.datasets import ImageFolder
 
 from visionforge.gui.api.datasets_routes import (
     _collect_dataset_samples,
@@ -73,6 +74,19 @@ class TestCollectDatasetStats:
         assert resp.class_names == []
         assert resp.message is not None
         assert "não encontrado" in resp.message
+
+    def test_counts_the_tif_images_the_trainer_reads(self, tmp_path: Path) -> None:
+        for split in ("train", "val", "test"):
+            for name in ("a", "b"):
+                folder = tmp_path / split / name
+                folder.mkdir(parents=True)
+                Image.new("RGB", (8, 8)).save(folder / "1.tif")
+        assert len(ImageFolder(str(tmp_path / "train"))) == 2
+
+        resp = _collect_dataset_stats(DatasetStatsRequest(base_dir=str(tmp_path)))
+
+        assert resp.splits["train"].total_images == 2
+        assert resp.splits["train"].classes == {"a": 1, "b": 1}
 
     def test_ignores_non_image_files(self, tmp_path: Path) -> None:
         """README.md and similar artifacts must not inflate counts."""

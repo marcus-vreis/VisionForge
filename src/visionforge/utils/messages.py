@@ -164,6 +164,30 @@ CATALOG: dict[str, dict[Lang, str]] = {
         ),
     },
     # ── validation selection (core/sweep.py, task runners) ──────────────────
+    "sweep.grid_needs_list": {
+        "pt": "O eixo '{path}' do grid precisa de uma lista de valores, não de {value!r}.",
+        "en": "The grid axis '{path}' needs a list of values, not {value!r}.",
+    },
+    "sweep.param_needs_type": {
+        "pt": (
+            "O parâmetro '{path}' do espaço de busca precisa de um mapa com "
+            "'type' (uniform, log_uniform ou choice), não de {value!r}."
+        ),
+        "en": (
+            "The search-space parameter '{path}' needs a mapping with 'type' "
+            "(uniform, log_uniform or choice), not {value!r}."
+        ),
+    },
+    "sweep.param_bound": {
+        "pt": (
+            "O limite '{bound}' de '{path}' no espaço de busca precisa ser um "
+            "número finito, maior que zero em log_uniform; veio {value!r}."
+        ),
+        "en": (
+            "The '{bound}' bound of '{path}' in the search space must be a finite "
+            "number, above zero for log_uniform; got {value!r}."
+        ),
+    },
     "sweep.no_metrics": {"pt": "nenhuma", "en": "none"},
     "sweep.missing_validation_value": {
         "pt": (
@@ -649,6 +673,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "scan.manifest_unreadable": {
         "pt": "O manifest '{name}' não é um CSV em texto UTF-8.",
         "en": "The manifest '{name}' is not a UTF-8 text CSV.",
+    },
+    "scan.class_names_not_utf8": {
+        "pt": "O arquivo '{name}' não está em UTF-8. Salve-o de novo com a codificação UTF-8.",
+        "en": "The file '{name}' is not UTF-8. Save it again with UTF-8 encoding.",
     },
     "preview.unreadable_image": {
         "pt": "Não foi possível abrir a imagem '{name}' para a prévia.",

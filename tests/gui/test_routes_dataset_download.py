@@ -121,6 +121,37 @@ class TestValidationSplit:
         names = lambda root: sorted(p.name for p in (root / "val").rglob("*.png"))  # noqa: E731
         assert names(first) == names(second)
 
+    @pytest.mark.parametrize(
+        ("first", "second"), [(None, None), (25, None), (None, 25)]
+    )
+    def test_downloading_again_keeps_train_and_val_apart(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        first: int | None,
+        second: int | None,
+    ) -> None:
+        """The same folder twice, and with a limit that changes which files lead."""
+
+        class Many(_FakeCIFAR):
+            def __init__(self, root: str, train: bool, download: bool) -> None:
+                self._n = 200 if train else 4
+
+        monkeypatch.setattr("torchvision.datasets.CIFAR10", Many)
+        out = tmp_path / "ds"
+        download_torchvision("cifar10", out, limit=first)
+
+        result = download_torchvision("cifar10", out, limit=second)
+
+        train, val = (
+            {p.relative_to(out / split) for p in (out / split).rglob("*.png")}
+            for split in ("train", "val")
+        )
+        assert train & val == set()
+        assert len(train | val) == 200
+        assert result.splits == {"train": len(train), "val": len(val), "test": 4}
+        assert result.total_images == 204
+
     def test_zero_fraction_keeps_the_original_two_splits(
         self, _big_fake_cifar: None, tmp_path: Path
     ) -> None:
