@@ -3862,6 +3862,8 @@ visionforge-studio` from 0.9.1 with a CUDA torch installed resolved to exactly
 one package, `visionforge-studio-0.10.0` — pip's default only-if-needed
 strategy leaves a satisfied torch alone.
 
+**Update (2027-01-01): a right build behind `CUDA_VISIBLE_DEVICES` is kept.** With the variable empty or `-1`, torch reports no GPU whatever its build, and doctor read that as a CPU-only torch: it printed the swap and `--fix` offered to uninstall a build it would then download again. When the variable hides the GPU and the installed build meets the driver, by the same comparison as above, doctor now keeps the install and names the variable as the cause, in the report and in `--json`. The verdict is still a failure: training would run on the CPU.
+
 ## ADR-108 — PatchCore keeps 1% of the patches by default, not 10%
 
 **Date:** 2026-09-23

@@ -768,6 +768,67 @@ class TestDoctorNamesHiddenGpu:
             run_doctor(fix=False, confirm_fn=MagicMock())
         assert "CUDA_VISIBLE_DEVICES" not in capsys.readouterr().out
 
+    @staticmethod
+    def _machine(monkeypatch: pytest.MonkeyPatch, version: str, build: str) -> None:
+        """A CUDA 12.8 driver and a CUDA torch that the variable keeps off the GPU."""
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+        monkeypatch.setattr(
+            "visionforge.utils.doctor.detect_driver_cuda", lambda: "12.8"
+        )
+        monkeypatch.setattr("visionforge.utils.doctor.mps_available", lambda: False)
+        monkeypatch.setattr(
+            "visionforge.utils.doctor.probe_torch",
+            lambda: {
+                "importable": True,
+                "version": version,
+                "cuda_available": False,
+                "cuda_build": build,
+            },
+        )
+
+    def test_a_right_torch_is_not_to_be_replaced(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        """The cause is the variable: swapping torch downloads the same build."""
+        self._machine(monkeypatch, "2.11.0+cu128", "12.8")
+        confirm = MagicMock(return_value=True)
+
+        with patch("visionforge.utils.doctor._run_install") as install:
+            code = run_doctor(fix=True, confirm_fn=confirm)
+
+        out = capsys.readouterr().out
+        assert "CPU-only torch" not in out
+        assert "uninstall" not in out
+        assert "already runs on" not in out
+        assert "keep the current install" in out
+        confirm.assert_not_called()
+        install.assert_not_called()
+        assert code == 1  # training would still run on the CPU
+
+    def test_the_json_recommends_no_install_either(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from visionforge.utils.doctor import collect_report
+
+        self._machine(monkeypatch, "2.11.0+cu128", "12.8")
+
+        report = collect_report()
+
+        assert report["recommendation"] == {
+            "wheel": "keep",
+            "keep_current_install": True,
+            "install_commands": [],
+        }
+        assert report["issues"] == ["torch-cuda-mismatch"]
+        assert report["ok"] is False
+
+    def test_an_older_build_behind_the_variable_is_still_replaced(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        self._machine(monkeypatch, "2.6.0+cu124", "12.4")
+        run_doctor(fix=False, confirm_fn=MagicMock())
+        assert "Recommended wheel: cu128" in capsys.readouterr().out
+
 
 # ---------------------------------------------------------------------------
 # Apple GPU (MPS, ADR-192)

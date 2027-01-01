@@ -135,6 +135,30 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "torch. Unset it to use the card."
         ),
     },
+    "doctor.hidden_torch_reason": {
+        "pt": "o torch {version} serve para este driver; só não vê a GPU",
+        "en": "torch {version} suits this driver; it just cannot see the GPU",
+    },
+    "doctor.hidden_torch_fail": {
+        "pt": (
+            "O treino rodaria na CPU: a variável CUDA_VISIBLE_DEVICES esconde a "
+            "GPU. O torch instalado está certo, não há nada a reinstalar."
+        ),
+        "en": (
+            "Training would run on the CPU: CUDA_VISIBLE_DEVICES hides the GPU. "
+            "The installed torch is right, there is nothing to reinstall."
+        ),
+    },
+    "doctor.hidden_torch_no_fix": {
+        "pt": (
+            "Nada a instalar: o torch está certo. Remova a variável "
+            "CUDA_VISIBLE_DEVICES e rode o doctor de novo."
+        ),
+        "en": (
+            "Nothing to install: torch is right. Unset CUDA_VISIBLE_DEVICES and "
+            "run the doctor again."
+        ),
+    },
     # ── class vocabulary (core/data.py) ─────────────────────────────────────
     "data.empty_split": {
         "pt": "O split {split} ({root}) não tem imagens em nenhuma pasta de classe.",

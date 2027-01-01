@@ -334,6 +334,12 @@ def _run_install(tag: str) -> int:
     return subprocess.run(install, check=False).returncode
 
 
+def _gpu_hidden(on_cuda: bool) -> bool:
+    """CUDA_VISIBLE_DEVICES is empty or -1 and torch sees no GPU."""
+    value = os.environ.get("CUDA_VISIBLE_DEVICES")
+    return not on_cuda and value is not None and value.strip() in {"", "-1"}
+
+
 def _report_hidden_gpu(on_cuda: bool) -> None:
     """Name CUDA_VISIBLE_DEVICES when it is set to nothing or to -1 and torch
     sees no GPU.
@@ -345,10 +351,8 @@ def _report_hidden_gpu(on_cuda: bool) -> None:
     """
     from visionforge.utils.messages import tr
 
-    if on_cuda:
-        return
-    value = os.environ.get("CUDA_VISIBLE_DEVICES")
-    if value is not None and value.strip() in {"", "-1"}:
+    if _gpu_hidden(on_cuda):
+        value = os.environ["CUDA_VISIBLE_DEVICES"]
         print(f"[WARN] {tr('doctor.gpu_hidden', value=value)}")
 
 
@@ -372,8 +376,14 @@ def _report_torch_issues(
     issues: list[str],
     *,
     mps: bool = False,
+    hidden: bool = False,
 ) -> None:
-    """Print torch diagnostics and collect missing or mismatched installs."""
+    """Print torch diagnostics and collect missing or mismatched installs.
+
+    ``hidden`` is the answer of :func:`_right_torch_hidden`.
+    """
+    from visionforge.utils.messages import tr
+
     if not torch_info["importable"]:
         # Not an INFO: torch is what trains. Reporting "environment looks good"
         # while the one required dependency is missing sends a new user off to
@@ -396,7 +406,11 @@ def _report_torch_issues(
 
         # Flag the silent-failure case: GPU driver present but CPU-only torch wheel.
         # This is exactly the misconfiguration ADR-005/ADR-042 targets.
-        if _torch_issue(torch_info, driver_cuda) == "torch-cuda-mismatch":
+        if _torch_issue(torch_info, driver_cuda) != "torch-cuda-mismatch":
+            return
+        if hidden:
+            print(f"[FAIL] {tr('doctor.hidden_torch_fail')}")
+        else:
             print(
                 "[FAIL] GPU driver detected but torch.cuda.is_available() is False.\n"
                 "       You have a CPU-only torch on a CUDA machine — training\n"
@@ -405,22 +419,36 @@ def _report_torch_issues(
                 "--fix` does both):\n"
                 f"{steps}"
             )
-            issues.append("torch-cuda-mismatch")
+        issues.append("torch-cuda-mismatch")
+
+
+def _build_meets(torch_info: TorchProbe, tag: str) -> bool:
+    """The installed torch is a CUDA build at least as new as the ``tag`` one."""
+    installed_build = _cuda_int(torch_info["cuda_build"])
+    wanted_build = _cuda_int(tag[2:4] + "." + tag[4:]) if tag.startswith("cu") else None
+    return (
+        installed_build is not None
+        and wanted_build is not None
+        and installed_build >= wanted_build
+    )
 
 
 def _keep_installed_torch(
     torch_info: TorchProbe, driver_cuda: str | None, tag: str, torch_says_cuda: bool
 ) -> bool:
     """Keep a usable CUDA build when it meets the driver recommendation."""
-    installed_build = _cuda_int(torch_info["cuda_build"])
-    wanted_build = _cuda_int(tag[2:4] + "." + tag[4:]) if tag.startswith("cu") else None
-    return torch_says_cuda and (
-        not driver_cuda
-        or (
-            installed_build is not None
-            and wanted_build is not None
-            and installed_build >= wanted_build
-        )
+    return torch_says_cuda and (not driver_cuda or _build_meets(torch_info, tag))
+
+
+def _right_torch_hidden(torch_info: TorchProbe, tag: str) -> bool:
+    """The build suits the driver and CUDA_VISIBLE_DEVICES keeps it off the GPU.
+
+    Replacing that torch would download the same build and change nothing.
+    """
+    return (
+        torch_info["importable"]
+        and _gpu_hidden(torch_info["cuda_available"])
+        and _build_meets(torch_info, tag)
     )
 
 
@@ -477,10 +505,16 @@ def _report_gpu(
     _report_hidden_gpu(on_cuda)
 
 
-def _print_keep_install(version: str, on_mps_only: bool) -> None:
-    """Tell the user the installed torch already drives the GPU."""
-    where = "the Apple GPU (MPS)" if on_mps_only else "GPU"
+def _print_keep_install(version: str, on_mps_only: bool, hidden: bool) -> None:
+    """Tell the user why the installed torch stays."""
+    from visionforge.utils.messages import tr
+
     print("  Recommended wheel: keep the current install")
+    if hidden:
+        reason = tr("doctor.hidden_torch_reason", version=version)
+        print(f"  Reason           : {reason}")
+        return
+    where = "the Apple GPU (MPS)" if on_mps_only else "GPU"
     print(f"  Reason           : torch {version} already runs on {where}")
 
 
@@ -496,12 +530,19 @@ def _offer_fix(
     tag: str,
     commands: list[str],
     already_working: bool,
+    hidden: bool,
     confirm_fn: Callable[[str], bool],
 ) -> None:
     """Offer the install, never over a torch that already drives the GPU.
 
-    On a Mac the "recommended" wheel would be the CPU one.
+    On a Mac the "recommended" wheel would be the CPU one. Nor over a right one
+    that CUDA_VISIBLE_DEVICES keeps off the GPU (``hidden``).
     """
+    from visionforge.utils.messages import tr
+
+    if hidden:
+        print(f"\n{tr('doctor.hidden_torch_no_fix')}")
+        return
     if already_working:
         print("\nNothing to fix: torch already runs on the GPU.")
         return
@@ -546,10 +587,13 @@ def collect_report() -> dict[str, object]:
     on_cuda = torch_info["importable"] and torch_info["cuda_available"]
     on_mps = torch_info["importable"] and mps_available()
     tag = select_wheel_tag(driver_cuda)
-    keep = on_mps or _keep_installed_torch(torch_info, driver_cuda, tag, on_cuda)
+    keep = (
+        on_mps
+        or _keep_installed_torch(torch_info, driver_cuda, tag, on_cuda)
+        or _right_torch_hidden(torch_info, tag)
+    )
     commands, _index_url = build_install_command(tag)
 
-    hidden = os.environ.get("CUDA_VISIBLE_DEVICES")
     issues: list[str] = []
     if not py["ok"]:
         issues.append("python-version")
@@ -575,9 +619,7 @@ def collect_report() -> dict[str, object]:
         },
         "gpu": {
             "driver_cuda": driver_cuda,
-            "cuda_visible_devices_hides_gpu": (
-                not on_cuda and hidden is not None and hidden.strip() in {"", "-1"}
-            ),
+            "cuda_visible_devices_hides_gpu": _gpu_hidden(on_cuda),
         },
         "recommendation": {
             "wheel": "keep" if keep else tag,
@@ -656,17 +698,20 @@ def run_doctor(
     already_working = torch_says_mps or _keep_installed_torch(
         torch_info, driver_cuda, tag, torch_says_cuda
     )
+    hidden = not already_working and _right_torch_hidden(torch_info, tag)
     commands, _index_url = build_install_command(tag)
     steps = "\n".join(f"         {line}" for line in commands)
     print()
-    if already_working:
+    if already_working or hidden:
         on_mps_only = torch_says_mps and not torch_says_cuda
-        _print_keep_install(torch_info["version"], on_mps_only)
+        _print_keep_install(torch_info["version"], on_mps_only, hidden)
     else:
         _print_install_commands(tag, commands)
     print()
 
-    _report_torch_issues(torch_info, driver_cuda, steps, issues, mps=torch_says_mps)
+    _report_torch_issues(
+        torch_info, driver_cuda, steps, issues, mps=torch_says_mps, hidden=hidden
+    )
 
     # --- Workspace ---
     # Custom models and tasks are picked up from folders *relative to the
@@ -687,6 +732,6 @@ def run_doctor(
 
     # --- Optional install ---
     if fix:
-        _offer_fix(tag, commands, already_working, confirm_fn)
+        _offer_fix(tag, commands, already_working, hidden, confirm_fn)
 
     return exit_code
