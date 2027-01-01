@@ -1155,7 +1155,9 @@ class DetectionTrainer:
         stopped: bool = False,
     ) -> DetectionTrainResult:
         scored = [h for h in history if h.map50_95 is not None]
-        best = max(scored, key=lambda h: h.map50_95 or 0.0, default=None)
+        # Ultralytics rewrites best.pt when an epoch equals the best so far, so a
+        # tie belongs to the last one: the epoch the checkpoint holds.
+        best = max(reversed(scored), key=lambda h: h.map50_95 or 0.0, default=None)
         map50 = best.map50 if best else None
         health = summarize([no_detections(map50, len(history)), self._mps_warning()])
         for warning in health:

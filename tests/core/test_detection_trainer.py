@@ -305,8 +305,45 @@ class TestUltralyticsPath:
         assert result.best_epoch == 2
         assert result.best_map50_95 == pytest.approx(0.4)
 
+    # ── weight resolution ─────────────────────────────────────────────────────────
 
-# ── weight resolution ─────────────────────────────────────────────────────────
+    def test_a_tie_in_map_goes_to_the_epoch_best_pt_holds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Ultralytics rewrites best.pt on an equal fitness, so the last tie wins."""
+        scores = [0.3, 0.995, 0.7, 0.995]
+
+        class _TyingYOLO:
+            def __init__(self, weights: str) -> None:
+                self.callbacks: list[Any] = []
+
+            def add_callback(self, event: str, fn: Any) -> None:
+                if event == "on_fit_epoch_end":
+                    self.callbacks.append(fn)
+
+            def train(self, **kwargs: Any) -> None:
+                weights = Path(kwargs["project"]) / kwargs["name"] / "weights"
+                weights.mkdir(parents=True)
+                for epoch, score in enumerate(scores):
+                    # BaseTrainer.save_model: if self.best_fitness == self.fitness
+                    if score == max(scores[: epoch + 1]):
+                        torch.save({"epoch": epoch}, weights / "best.pt")
+                    trainer = _FakeUTrainer(epoch, len(scores))
+                    trainer.metrics["metrics/mAP50-95(B)"] = score
+                    for fn in self.callbacks:
+                        fn(trainer)
+
+        monkeypatch.setattr(dt_mod, "YOLO", _TyingYOLO)
+        cfg = _config(tmp_path)
+        cfg.training.epochs = len(scores)
+
+        result = DetectionTrainer(cfg).fit()
+
+        assert result.best_epoch == torch.load(result.model_path)["epoch"] + 1 == 4
+        metrics = json.loads((result.run_dir / "run.json").read_text("utf-8"))[
+            "metrics"
+        ]
+        assert metrics["precision"] == result.history[3].precision
 
 
 class _FakeDetector(nn.Module):
