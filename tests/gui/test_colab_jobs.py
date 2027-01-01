@@ -600,6 +600,37 @@ def test_colab_run_still_rejects_a_bad_config_before_paying_for_a_vm(
     assert response.json()["detail"][0]["loc"][:3] == ["body", "config", "training"]
 
 
+@pytest.mark.parametrize("field", ["weights_path", "custom_model"])
+def test_colab_run_refuses_a_model_that_lives_on_this_computer(
+    field: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from visionforge.gui.server import app
+
+    monkeypatch.setattr(
+        colab_run_mod._COLAB_CLI, "installed_version", lambda: cc.PINNED_VERSION
+    )
+    monkeypatch.setattr(colab_run_mod._COLAB_CLI, "logged_in", lambda slug: True)
+    monkeypatch.setattr(colab_run_mod._COLAB_CLI, "account", lambda slug: "a@b.c")
+    weights = tmp_path / "weights.pth"
+    weights.write_bytes(b"x")
+    value = str(weights) if field == "weights_path" else "my_net"
+    occupy_queue(execution_mod, lane="colab:a@b.c")
+    try:
+        response = TestClient(app).post(
+            "/api/colab/experiment/run",
+            json={
+                "config": {**_config(), "model": {field: value}},
+                "source": {"kind": "url", "url": "https://x/d.zip"},
+            },
+        )
+    finally:
+        release_queue(execution_mod)
+    assert response.status_code == 422, response.text
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", "config", "model", field]
+    assert "Colab" in error["msg"]
+
+
 # ── a kernel that is slow to start (second real run, 2026-11-05) ──────────────
 
 OK_END = [event_line({"event": "job_end", "status": "ok", "report": {"accuracy": 0.7}})]

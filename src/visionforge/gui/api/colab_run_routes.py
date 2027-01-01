@@ -304,7 +304,8 @@ def _validate_colab_config(raw: dict[str, Any]) -> ExperimentConfig:
 
     ``base_dir`` is swapped for a folder that exists only for the check; the VM
     sets the real one. Any other mistake is still a 422 here, before a runtime
-    is paid for.
+    is paid for. So is a model read from this machine (a local checkpoint, or
+    the code of ``user_models/``): the payload carries only the config.
     """
     data = raw.get("data")
     probe = {
@@ -312,11 +313,29 @@ def _validate_colab_config(raw: dict[str, Any]) -> ExperimentConfig:
         "data": {**(data if isinstance(data, dict) else {}), "base_dir": "."},
     }
     try:
-        return ExperimentConfig.model_validate(probe)
+        config = ExperimentConfig.model_validate(probe)
     except ValidationError as exc:
         raise RequestValidationError(
             [{**err, "loc": ("body", "config", *err["loc"])} for err in exc.errors()]
         ) from None
+    model = config.model
+    local = (
+        ("weights_path", model.weights_path, "colab.local_weights_path"),
+        ("custom_model", model.custom_model, "colab.local_custom_model"),
+    )
+    errors = [
+        {
+            "type": "value_error",
+            "loc": ("body", "config", "model", field),
+            "msg": tr(key, value=value),
+            "input": str(value),
+        }
+        for field, value, key in local
+        if value is not None
+    ]
+    if errors:
+        raise RequestValidationError(errors)
+    return config
 
 
 def _import_colab_run(

@@ -63,6 +63,9 @@ replicada (ADR-211).
   limite é 2 GB; o Histórico marca a execução. O pacote não leva os gráficos
   PNG: a execução importada tem `run.json` e checkpoint.
 - A VM é liberada ao fim do job, também quando ele falha ou é parado.
+- Só a config vai para a VM: um checkpoint local (`model.weights_path`) e um
+  modelo de `user_models/` (`model.custom_model`) são recusados com 422 antes de
+  alocar.
 
 ## Rotas
 
