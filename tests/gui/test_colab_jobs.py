@@ -500,6 +500,30 @@ def test_colab_run_rejects_a_non_http_url() -> None:
     assert client.post("/api/colab/experiment/run", json=body).status_code == 422
 
 
+def test_colab_run_refuses_a_name_axis_over_a_fixed_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refused here, before a VM is paid for (ADR-265)."""
+    from visionforge.gui.server import app
+
+    monkeypatch.setattr(
+        colab_run_mod._COLAB_CLI, "installed_version", lambda: cc.PINNED_VERSION
+    )
+    monkeypatch.setattr(colab_run_mod._COLAB_CLI, "logged_in", lambda slug: True)
+    config = {
+        **_config(),
+        "block": "grid_search",
+        "model": {"timm_model": "resnet10t"},
+        "grid_search": {"hyperparameters": {"model.name": ["resnet18", "alexnet"]}},
+    }
+    body = {"config": config, "source": {"kind": "url", "url": "https://x/d.zip"}}
+
+    response = TestClient(app).post("/api/colab/experiment/run", json=body)
+
+    assert response.status_code == 422
+    assert "model.timm_model" in response.json()["detail"]
+
+
 def test_colab_run_is_queued_with_a_vm_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     from visionforge.gui.server import app
 

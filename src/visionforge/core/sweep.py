@@ -27,6 +27,7 @@ from typing import Any, Literal
 from loguru import logger
 
 from visionforge.core.cancellation import STOPPED, STOPPED_NOTE, is_cancelled
+from visionforge.core.comparison import validate_name_axis
 from visionforge.core.task_runner import (
     SELECTION_SPLIT,
     RunResult,
@@ -351,13 +352,14 @@ def run_sweep(
 
     Raises:
         ValueError: if ``mode`` is not 'grid', 'random' or 'optuna', the search
-            space is malformed, or the runner's task has no validation objective
-            to select on.
+            space is malformed or varies a ``model.name`` no trial would read,
+            or the runner's task has no validation objective to select on.
         ImportError: for mode 'optuna' when the optuna extra is not installed.
     """
     require_validation_selection(runner)
     resolved = direction or runner_metric_direction(runner, metric)
     search_space = _checked_space(search_space, mode)
+    validate_name_axis(base_config_dict, search_space)
     if mode in ("grid", "random"):
         points = (
             _grid_points(search_space)

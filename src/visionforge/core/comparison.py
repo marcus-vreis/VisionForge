@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import gc
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from loguru import logger
 from pydantic import ValidationError
@@ -27,6 +27,9 @@ from visionforge.core.task_runner import (
     runner_metric_direction,
 )
 from visionforge.utils.messages import tr
+
+if TYPE_CHECKING:
+    from visionforge.utils.config import ExperimentConfig
 
 
 @dataclass
@@ -62,7 +65,10 @@ def _reason(error: Any) -> str:
 _MODEL_SOURCE_FIELDS = ("custom_model", "timm_model")
 
 
-def _fixed_model_source(base_config_dict: dict[str, Any]) -> str | None:
+_NAME_AXIS = "model.name"
+
+
+def fixed_model_source(base_config_dict: dict[str, Any]) -> str | None:
     """The dotted name of the field that fixes the model, or ``None``.
 
     A blank text counts as unset, as the task config reads it.
@@ -76,6 +82,52 @@ def _fixed_model_source(base_config_dict: dict[str, Any]) -> str | None:
             continue
         return f"model.{key}"
     return None
+
+
+def validate_name_axis(
+    base_config_dict: dict[str, Any], search_space: dict[str, Any]
+) -> None:
+    """Refuse a search over ``model.name`` whose trials would not read it.
+
+    ``search_space`` maps a dot-path to a grid's list or to a parameter with
+    ``options``. A trial builds ``model.custom_model`` or ``model.timm_model``
+    when either is set, so the ranking would name architectures that never
+    trained (ADR-265). The two fields are read as the trials have them: an axis
+    that empties one frees ``model.name``, an axis that fills one does not.
+
+    Raises:
+        ValueError: naming the field that wins over ``model.name``.
+    """
+    if _NAME_AXIS not in search_space:
+        return
+    model = base_config_dict.get("model")
+    models = [dict(model) if isinstance(model, dict) else {}]
+    for key in _MODEL_SOURCE_FIELDS:
+        axis = search_space.get(f"model.{key}")
+        values = axis.get("options") if isinstance(axis, dict) else axis
+        if isinstance(values, list | tuple):
+            models = [{**m, key: value} for m in models for value in values]
+    for trial_model in models:
+        fixed = fixed_model_source({"model": trial_model})
+        if fixed is not None:
+            raise ValueError(tr("sweep.model_source_fixed", field=fixed))
+
+
+def validate_search_block(config: ExperimentConfig) -> None:
+    """:func:`validate_name_axis` for a classification ``grid_search`` or ``random_search``.
+
+    Any other block has no axes to check.
+
+    Raises:
+        ValueError: naming the field that wins over ``model.name``.
+    """
+    if config.block == "grid_search" and config.grid_search is not None:
+        axes = config.grid_search.hyperparameters
+    elif config.block == "random_search" and config.random_search is not None:
+        axes = config.random_search.search_space
+    else:
+        return
+    validate_name_axis(config.model_dump(mode="json"), axes)
 
 
 def validate_model_names(
@@ -99,7 +151,7 @@ def validate_model_names(
             it; or naming every rejected architecture, and the task config's
             reason for the first one.
     """
-    fixed = _fixed_model_source(base_config_dict)
+    fixed = fixed_model_source(base_config_dict)
     if fixed is not None:
         raise ValueError(tr("compare.model_source_fixed", field=fixed))
     reasons: dict[str, str] = {}
@@ -215,4 +267,11 @@ def _release_trial_memory() -> None:
         torch.cuda.empty_cache()
 
 
-__all__ = ["ComparisonTrial", "run_model_comparison", "validate_model_names"]
+__all__ = [
+    "ComparisonTrial",
+    "fixed_model_source",
+    "run_model_comparison",
+    "validate_model_names",
+    "validate_name_axis",
+    "validate_search_block",
+]

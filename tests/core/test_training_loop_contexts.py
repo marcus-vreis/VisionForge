@@ -401,7 +401,7 @@ def test_non_finite_error_says_whether_a_checkpoint_exists() -> None:
     assert "without saving" not in later.health_warning().message
 
 
-def test_record_non_finite_failure_marks_run_json_failed(tmp_path: Path) -> None:
+def test_record_fit_failure_marks_run_json_failed(tmp_path: Path) -> None:
     """run.json keeps the history, says it failed and stays valid JSON."""
     (tmp_path / "run.json").write_text(
         json.dumps(
@@ -414,7 +414,7 @@ def test_record_non_finite_failure_marks_run_json_failed(tmp_path: Path) -> None
         encoding="utf-8",
     )
     error = loop.NonFiniteMetricError("val_loss", 1, float("nan"))
-    loop.record_non_finite_failure(tmp_path, error)
+    loop.record_fit_failure(tmp_path, error)
     text = (tmp_path / "run.json").read_text(encoding="utf-8")
     data = json.loads(text, parse_constant=lambda c: pytest.fail(c))
     assert data["status"] == "failed"

@@ -22,6 +22,8 @@ from pathlib import Path
 
 from visionforge.core.public_run_record import without_local_paths
 
+# The formats torch.save writes; ONNX and safetensors pickle no text.
+PICKLED_SUFFIXES = frozenset({".pt", ".pth"})
 _MAX_PICKLE_BYTES = 256 * 1024 * 1024
 _TEXT_OPCODES = {"UNICODE", "SHORT_BINUNICODE", "BINUNICODE", "BINUNICODE8"}
 _MEMO_WRITES = {"PUT", "BINPUT", "LONG_BINPUT", "MEMOIZE"}
