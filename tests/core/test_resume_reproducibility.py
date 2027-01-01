@@ -467,7 +467,8 @@ def test_async_best_checkpoint_owns_submission_time_weights(
     epochs = 0
 
     def blocked_save(payload: Any, path: Any, *args: Any, **kwargs: Any) -> None:
-        if Path(path).name == "best_model.pth":
+        # Written to a staging name first, then moved over best_model.pth.
+        if Path(path).name.startswith("best_model.pth"):
             writer_started.set()
             assert release_writer.wait(10), "test did not release checkpoint writer"
         original_save(payload, path, *args, **kwargs)

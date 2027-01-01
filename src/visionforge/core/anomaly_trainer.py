@@ -354,7 +354,7 @@ class AnomalyTrainer(training_loop.TrainingOutput):
                     best_loss = train_loss
                     best_epoch = epoch
                     patience = 0
-                    torch.save(model.state_dict(), model_path)
+                    training_loop.save_weights(model.state_dict(), model_path)
                 else:
                     patience += 1
 

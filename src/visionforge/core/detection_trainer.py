@@ -834,7 +834,7 @@ class DetectionTrainer:
                 if map50 > best_map:
                     best_map = map50
                     best_epoch = epoch
-                    torch.save(model.state_dict(), model_path)
+                    training_loop.save_weights(model.state_dict(), model_path)
 
                 _report_epoch(
                     progress_callback,

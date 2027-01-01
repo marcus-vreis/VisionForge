@@ -5,7 +5,6 @@ import random
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -65,18 +64,6 @@ class TrainResult:
     stopped: bool = False
 
 
-def frozen_state_dict(state_dict: dict[str, Any]) -> dict[str, Any]:
-    """Copy state tensors to independent CPU storage for asynchronous writes."""
-    return deepcopy(
-        state_dict,
-        {
-            id(value): value.detach().to("cpu", copy=True)
-            for value in state_dict.values()
-            if isinstance(value, torch.Tensor)
-        },
-    )
-
-
 def save_best_checkpoint(
     pool: ThreadPoolExecutor,
     pending: Future[None] | None,
@@ -91,7 +78,9 @@ def save_best_checkpoint(
     )
     if pending is not None:
         pending.result()
-    return pool.submit(torch.save, frozen_state_dict(state), path)
+    return pool.submit(
+        training_loop.save_weights, training_loop.frozen_state_dict(state), path
+    )
 
 
 def _seed_everything(seed: int, *, deterministic: bool = False) -> None:

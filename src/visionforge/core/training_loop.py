@@ -7,6 +7,7 @@ import math
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +30,11 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
-from visionforge.core.run_record_file import update_run_record, write_fit_record
+from visionforge.core.run_record_file import (
+    replace_file,
+    update_run_record,
+    write_fit_record,
+)
 from visionforge.core.run_record_version import version_header
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import HealthWarning, non_finite_metric
@@ -293,6 +298,12 @@ def restore_training_state[Epoch](
     if resumed is None:
         return [], initial_best, 0, 0, 1
     model.load_state_dict(resumed.model)
+    if resumed.best_epoch == resumed.epoch:
+        # resume.pt may have landed before the best weights, which a thread
+        # writes: a process killed in between left the file of an older epoch,
+        # or none. They are the weights of this very state, so write them again.
+        core = model.module if isinstance(model, nn.DataParallel) else model
+        save_weights(frozen_state_dict(core.state_dict()), run_dir / "best_model.pth")
     optimizer.load_state_dict(resumed.optimizer)
     if scheduler is not None and resumed.scheduler is not None:
         scheduler.load_state_dict(resumed.scheduler)
@@ -512,6 +523,10 @@ def save_epoch_checkpoint(
         )
     else:
         state.patience_counter += 1
+        if writes.future is not None:
+            # This epoch's resume.pt cannot give the best weights back (see
+            # restore_training_state): they have to be on disk before it.
+            writes.future.result()
     save_resume_state(
         checkpoint.model_path.parent,
         ResumeState(
@@ -569,17 +584,35 @@ def recording_failure(run_dir: Path) -> Iterator[None]:
         logger.warning("Could not record the failed run {}: {}", run_dir.name, failure)
 
 
+def frozen_state_dict(state_dict: dict[str, Any]) -> dict[str, Any]:
+    """Copy state tensors to independent CPU storage for asynchronous writes."""
+    return deepcopy(
+        state_dict,
+        {
+            id(value): value.detach().to("cpu", copy=True)
+            for value in state_dict.values()
+            if isinstance(value, torch.Tensor)
+        },
+    )
+
+
+def save_weights(weights: dict[str, Any], path: Path) -> None:
+    """Replace the checkpoint at ``path`` whole: a cut write keeps the one it had."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        torch.save(weights, tmp)
+        replace_file(tmp, path)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+
+
 def with_checkpoint(
     model: nn.Module, model_path: Path, score: Callable[[], Any]
 ) -> None:
     """Call ``score`` with the checkpoint's weights in ``model``, then undo it."""
     core = model.module if isinstance(model, nn.DataParallel) else model
-    own = {
-        name: value.detach().to("cpu", copy=True)
-        if isinstance(value, torch.Tensor)
-        else value
-        for name, value in core.state_dict().items()
-    }
+    own = frozen_state_dict(core.state_dict())
     core.load_state_dict(torch.load(model_path, map_location="cpu", weights_only=True))
     try:
         score()
