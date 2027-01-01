@@ -439,6 +439,26 @@ class TestBuild:
         assert plan.classes[-1] == "class_5"
         assert len(plan.classes) == 6  # the gap is filled with placeholders
 
+    @pytest.mark.parametrize("name", ["Classes.txt", "Names.txt", "Data.yaml"])
+    def test_a_capitalised_class_file_of_the_original_is_not_rewritten(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """On a disk that ignores case, the result wrote it through the hardlink."""
+        base = _yolo(tmp_path / "ds")
+        (base / "classes.txt").rename(base / name)
+        if name == "Data.yaml":
+            (base / name).write_text("names: [apple, pear]\n", encoding="utf-8")
+        if not (base / name.lower()).is_file():
+            pytest.skip("this disk tells Classes.txt from classes.txt")
+        source = _yolo_new(tmp_path / "new", {"a": ["2 0.5 0.5 0.2 0.2"]})
+        before = _tree_hash(base)
+        analysis = _analyze(base, source, "detection")
+        plan = plan_incorporation(analysis, accept_classes=["class_2"])
+        build_incorporated_dataset(analysis, plan, "ds-v2")
+        assert _tree_hash(base) == before
+        written = (tmp_path / "ds-v2" / name).read_text(encoding="utf-8")
+        assert "class_2" in written
+
     def test_registry_records_origin_fingerprint_and_counts(
         self, tmp_path: Path
     ) -> None:

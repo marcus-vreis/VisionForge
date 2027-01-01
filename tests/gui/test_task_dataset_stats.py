@@ -49,6 +49,34 @@ class TestSegmentationDatasetStats:
         # sampled class ids include the ignore_index-style 255
         assert resp.mask_class_ids == [0, 1, 255]
 
+    def test_a_palette_mask_reports_its_ids_not_its_colours(
+        self, tmp_path: Path
+    ) -> None:
+        """The VOC format: the pixel is the class, the palette only paints it."""
+        mask = Image.new("P", (8, 8))
+        mask.putpalette([0, 0, 0, 128, 0, 0, 0, 128, 0] + [0] * 759)
+        mask.putdata([0] * 32 + [1] * 16 + [2] * 16)
+        masks = tmp_path / "train" / "masks"
+        masks.mkdir(parents=True)
+        mask.save(masks / "a.png")
+
+        resp = _collect_segmentation_dataset_stats(
+            SegmentationDatasetStatsRequest(base_dir=str(tmp_path))
+        )
+        assert resp.mask_class_ids == [0, 1, 2]
+
+    def test_a_colour_mask_has_no_ids(self, tmp_path: Path) -> None:
+        """Training refuses it, so its luminance is not a list of classes."""
+        masks = tmp_path / "train" / "masks"
+        masks.mkdir(parents=True)
+        Image.new("RGB", (8, 8), (128, 0, 0)).save(masks / "a.png")
+        _write_image(masks / "b.png", [0, 1])
+
+        resp = _collect_segmentation_dataset_stats(
+            SegmentationDatasetStatsRequest(base_dir=str(tmp_path))
+        )
+        assert resp.mask_class_ids == [0, 1]
+
     def test_missing_base_dir_reports_message(self, tmp_path: Path) -> None:
         resp = _collect_segmentation_dataset_stats(
             SegmentationDatasetStatsRequest(base_dir=str(tmp_path / "nope"))

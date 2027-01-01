@@ -234,7 +234,7 @@ class GenericTaskEngine:
                 set_progress_epoch(train_loader, epoch)
                 epoch_lr = current_lr(optimizer)
                 train_loss = self._train_epoch(
-                    spec, model, train_loader, cfg, optimizer, scaler, use_amp
+                    spec, model, train_loader, cfg, optimizer, scaler, use_amp, epoch
                 )
                 # A NaN loss poisons the weights; stop before scoring them (ADR-182).
                 require_finite("train_loss", epoch, train_loss, best_epoch)
@@ -368,8 +368,13 @@ class GenericTaskEngine:
         optimizer: torch.optim.Optimizer,
         scaler: Any,
         use_amp: bool,
+        epoch: int,
     ) -> float:
-        """Train one epoch and return its mean batch loss."""
+        """Train one epoch and return its mean batch loss.
+
+        Raises:
+            ValueError: if the loader yields no batch: the epoch trained nothing.
+        """
         model.train()
         total = 0.0
         batches = 0
@@ -382,7 +387,14 @@ class GenericTaskEngine:
             scaler.update()
             total += float(loss.detach())
             batches += 1
-        return total / batches if batches else 0.0
+        if not batches:
+            raise ValueError(
+                f"The train loader gave no batch in epoch {epoch}, so nothing was "
+                f"trained. Check build_loaders: drop_last=True with fewer samples "
+                f"than batch_size ({cfg.training.batch_size}), an empty dataset, or "
+                f"an iterator that can only be read once."
+            )
+        return total / batches
 
     @staticmethod
     def _step_scheduler(scheduler: Any | None, value: float) -> None:

@@ -81,6 +81,23 @@ def test_the_probe_reads_a_cuda_error_as_broken(
     assert cuda_context_broken() is True
 
 
+def test_a_full_card_is_not_a_broken_context(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another job holds the memory; the next one may still wait in the queue."""
+    import torch
+
+    from visionforge.gui.api.gpu_health import cuda_context_broken
+
+    monkeypatch.setattr(torch.cuda, "is_initialized", lambda: True)
+
+    def full(*args: object, **kwargs: object) -> None:
+        raise torch.cuda.OutOfMemoryError(
+            "CUDA out of memory. Tried to allocate 2.00 MiB."
+        )
+
+    monkeypatch.setattr(torch, "zeros", full)
+    assert cuda_context_broken() is False
+
+
 _PROBE_WITHOUT_TORCH = (
     "import sys\n"
     "from visionforge.gui.api.gpu_health import cuda_context_broken\n"

@@ -8465,6 +8465,10 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Amended 2026-12-04 (ADR-271):** a classification K-fold (block `cross_validation`) is no longer refused: it is re-run and judged by ADR-268's rule. The other classification blocks (`grid_search`, `random_search`, `model_comparison`) still exit 2.
 
+**Update (2026-12-31):** a public bundle always needs `--data` (exit 2 without it). Its dataset path is only a final name, which was looked up in the current folder, so an unrelated folder of the same name there was trained on without a word.
+
+**Update (2026-12-31):** the 2026-11-18 rule (recorded value and delta only for the seed's own finished run) also covers a single run the person stopped (`stopped: true`): it gets `recorded: null` and the warning, as a stopped replicate does. The reproduction trains every epoch of the config, so the delta compared trainings of different lengths.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18
@@ -9596,6 +9600,8 @@ ships with the next release.
 - *A marker file inside the dataset folder.* Simple to find, and a loader that lists the folder (an image folder, a CSV dataset) would read it as data or as a class.
 - *Hook the deletion into the trainers.* Five tasks, the strategies and the child-process path of ADR-248 would each need it; the queue's end is the one place every job passes.
 - *Name the dataset by `data.base_dir` only.* Detection may name `data.data_yaml` and no `base_dir`, and a checkpoint can sit inside a dataset; the gate's walk already reads every path.
+
+**Update (2026-12-31):** the rename now comes before the dataset is measured, right after the running and waiting jobs are read and on the event loop, where jobs are queued. The jobs used to be read once and the folder measured before the rename, so a run sent in between (longer the bigger the dataset) was accepted and lost its dataset. What is left is the time between a request's validation and its submission: a run whose dataset goes in those milliseconds is queued and fails when it starts.
 ## ADR-248 — In server mode a training runs in a child process with a scrubbed environment and a folder of its own
 
 **Date:** 2026-11-25
@@ -10011,6 +10017,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Re-train the variants on n′ new seeds and judge the new mean difference by the replication interval `d̄ ± t · s_d · √(1/n + 1/n′)`.* It asks whether the effect repeats with other seeds, at the cost of a whole new comparison (V·n′ trainings); left as a possible optional mode.
 - *An equivalence test (TOST) between the recorded and the reproduced effect.* It needs a margin Δ that the record does not hold, so it would change the contract, and with five seeds it almost never passes.
 - *Judge each variant alone by ADR-210 and call that the verdict.* It judges numbers the comparison does not claim and fails a repeated difference under a uniform shift.
+
+**Update (2026-12-31):** `--data` is refused with exit 2 when the variants were trained on different datasets (an override of `data.base_dir` or `data.data_yaml`). It was applied to every variant after its overrides, so raw against clean became the same dataset twice and the verdict judged a difference nobody recorded. Such a comparison is reproduced only where its recorded paths exist, without `--data`. In a public bundle, where two folders may share the name left of them, any override of the dataset is refused. One `--data` per variant would be a new option and is not decided here.
 
 ## ADR-261 — CI installs `uv.lock`; a weekly workflow tests the newest releases
 

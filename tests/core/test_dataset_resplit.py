@@ -748,3 +748,69 @@ def test_detection_creates_a_new_split_in_the_standard_layout(tmp_path: Path) ->
 def test_summary_is_json_serialisable(ds: Path) -> None:
     summary: dict[str, Any] = plan_resplit(_analyze(ds)).summary()
     assert json.loads(json.dumps(summary)) == summary
+
+
+# ── a disk that ignores case (Windows, macOS by default) ──────────────────────
+
+
+@pytest.fixture
+def folds_case(tmp_path: Path) -> None:
+    (tmp_path / "Probe").mkdir()
+    if not (tmp_path / "probe").is_dir():
+        pytest.skip("this disk tells Train from train")
+
+
+def _shas(folder: Path) -> set[str]:
+    return {_sha(p) for p in folder.rglob("*.png")}
+
+
+@pytest.mark.usefixtures("folds_case")
+@pytest.mark.parametrize(
+    ("task", "train", "val"),
+    [
+        ("classification", "Train/cat", "Val/cat"),
+        ("detection", "images/Train", "images/Val"),
+        ("detection", "Train/images", "Val/images"),
+    ],
+)
+def test_capitalised_split_folders_do_not_leak(
+    tmp_path: Path, task: ExplorerTask, train: str, val: str
+) -> None:
+    """``Train`` opens as ``train``; a moved image must still leave its old split."""
+    root = tmp_path / "ds"
+    for n in range(10):
+        _png(root / train / f"t{n}.png", n)
+    _png(root / val / "v0.png", 99)
+    analysis = _analyze(root, task)
+    plan = plan_resplit(analysis, ratios={"train": 0.5, "val": 0.5})
+    result = build_resplit_dataset(analysis, plan, "out")
+    assert result is not None
+    out = Path(result["path"])
+    in_train, in_val = _shas(out / train), _shas(out / val)
+    assert not in_train & in_val
+    assert in_train | in_val == _shas(root)
+    assert len(list(out.rglob("*.png"))) == 11
+
+
+@pytest.mark.usefixtures("folds_case")
+def test_a_removed_capitalised_split_is_gone(tmp_path: Path) -> None:
+    root = _folder_set(tmp_path / "ds", {"Train": {"cat": 4}, "Val": {"cat": 2}})
+    (root / "Val" / "notes.md").write_text("old split", encoding="utf-8")
+    analysis = _analyze(root)
+    plan = plan_resplit(analysis, ratios={"train": 1, "val": 0})
+    assert build_resplit_dataset(analysis, plan, "out") is not None
+    assert not (tmp_path / "out" / "Val").exists()
+    assert len(_shas(tmp_path / "out" / "Train")) == 6
+
+
+@pytest.mark.usefixtures("folds_case")
+def test_a_capitalised_yaml_of_the_original_is_not_rewritten(tmp_path: Path) -> None:
+    root = _detection(tmp_path)
+    (root / "data.yaml").rename(root / "Data.yaml")
+    before = _tree_hash(root)
+    analysis = _analyze(root, "detection")
+    plan = plan_resplit(analysis, ratios={"train": 1, "val": 0})
+    assert build_resplit_dataset(analysis, plan, "out") is not None
+    assert _tree_hash(root) == before
+    data = yaml.safe_load((tmp_path / "out" / "data.yaml").read_text("utf-8"))
+    assert "val" not in data

@@ -292,13 +292,13 @@ on every field being plain JSON.
 | `task_label` | string | runs of: custom | `tasks/engine` | history list, model card | v0.1.0 |
 | `timestamp` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, report, github | v0.1.0 |
 | `status` | string | every run; group records | `core/training_loop.run_json_header`; `completed`, or `failed` through `record_fit_failure` | history list, history detail, model card, report, github, hub, trackers, job tracking | v0.1.0 |
-| `stopped` | boolean | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, trackers, MLflow, W&B, Comet | v0.13.0 |
+| `stopped` | boolean | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, trackers, bundle and reproduce, MLflow, W&B, Comet | v0.13.0 |
 | `device_used` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, reproduce (environment diff) | v0.1.0 |
 | `environment` | object | every run; group records | `utils/environment.capture_environment` | history detail, reproduce (environment diff) | v0.1.0 |
 | `runtime` | object | runs of: classification, regression, segmentation, anomaly, detection, custom_model | `core/training_loop.run_json_header` | none found | v0.18.0 |
 | `dataset_fingerprint` | object | every run; group records | `core/dataset_fingerprint` | history list, history detail, resume, dataset badge | v0.1.0 |
 | `user_code` | object | optional | `core/user_code` (ADR-266): only a run that used a `user_tasks/` or `user_models/` file | reproduce (user-code report) | unreleased (after v0.23.0) |
-| `run_dir` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, job tracking | v0.1.0 |
+| `run_dir` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, bundle and reproduce, job tracking | v0.1.0 |
 | `class_names` | array | runs of: classification, custom_model | `core/trainer` | evaluation routes | v0.8.0 |
 | `config` | object | every run; group records | the task config, `model_dump` | history list, history detail, model card, report, github, hub, trackers, bundle and reproduce, evaluation routes, Grad-CAM, detection export and test, MLflow, W&B, Comet, dataset badge | v0.1.0 |
 | `metrics` | object | every run; group records | the task trainer | history list, history detail, model card, report, github, hub, reproduce (recorded values), W&B, Comet | v0.1.0 |

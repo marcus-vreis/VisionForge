@@ -430,6 +430,8 @@ class SegmentationTrainer(training_loop.GradientTrainerMethods):
         model.eval()
         total_loss = 0.0
         metrics = SegmentationMetricAccumulator(self._num_classes, self._ignore_index)
+        # The collapse check at the end of the fit reads the last validation.
+        self._last_metrics = metrics
         with torch.no_grad():
             for inputs, targets in loader:
                 check_mask_ids(targets, self._num_classes, self._ignore_index)
