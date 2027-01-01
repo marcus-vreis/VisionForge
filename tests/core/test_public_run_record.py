@@ -270,15 +270,58 @@ def test_an_account_name_with_a_space_leaves_the_text(
     ("value", "expected"),
     [
         # Text after a path is not part of the account.
-        (r"copiado de C:\Users\ana para D:\dados\x", "copiado de ana para x"),
-        ("copiado de /home/ana para /home/bia/x", "copiado de ana para x"),
+        (r"copiado de C:\Users\ana para D:\dados\x", "copiado de ~ para x"),
+        ("copiado de /home/ana para /home/bia/x", "copiado de ~ para x"),
         ("em /home/ana/gatos ou dados/x", "em gatos ou dados/x"),
-        ("em /home/ana, ou dados/x", "em ana, ou dados/x"),
+        ("em /home/ana, ou dados/x", "em ~, ou dados/x"),
         # Read as an account with spaces: losing text beats leaking a name.
         ("em /home/ana ou rede/x", "em x"),
     ],
 )
 def test_where_an_account_name_ends(value: str, expected: str) -> None:
+    assert without_local_paths(value) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (r"C:\Users\Ana Silva", "~"),
+        ("C:/Users/ana/", "~"),
+        (r"\\servidor\Users\Ana Silva", "~"),
+        ("/home/ana", "~"),
+        ("/mnt/c/Users/Ana Silva", "~"),
+        ("file:///home/ana", "~"),
+        ("~ana/", "~"),
+        (r"Pasta 'C:\Users\Ana Silva' vazia", "Pasta '~' vazia"),
+        (
+            r"[WinError 5] Access is denied: 'C:\\Users\\Ana Silva'",
+            "[WinError 5] Access is denied: '~'",
+        ),
+        ('"/home/Ana Silva/" e "/dados/x"', '"~" e "/dados/x"'),
+        ("(em /home/ana.silva).", "(em ~)."),
+        ("caiu em /home/ana: disco cheio", "caiu em ~: disco cheio"),
+        # Known limit: only the first word is told from the text that follows.
+        (r"Pasta C:\Users\Ana Silva vazia", "Pasta ~ Silva vazia"),
+    ],
+)
+def test_a_path_that_ends_at_the_account_does_not_name_it(
+    value: str, expected: str
+) -> None:
+    assert without_local_paths(value) == expected
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "/home",
+        "home/ana",
+        "https://example.org/home/ana",
+        "'https://example.org/home/ana'",
+        "'src/home/ana'",
+    ],
+)
+def test_a_home_that_holds_no_account_is_not_one(value: str) -> None:
+    expected = "home" if value == "/home" else value
     assert without_local_paths(value) == expected
 
 

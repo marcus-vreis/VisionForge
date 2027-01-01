@@ -12,7 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from visionforge.core.run_record_file import write_run_record
+from visionforge.core.run_record_file import update_run_record
 from visionforge.gui.api.schemas import ExportOnnxRequest, ExportOnnxResponse
 from visionforge.utils.doctor import ultralytics_missing_message
 from visionforge.utils.messages import tr
@@ -65,9 +65,12 @@ def export_detection_run(
             exported.replace(target)
         exported = target
 
-    # Record the exported artifact on the run so it shows up next time.
-    data.setdefault("artifacts", {})["onnx"] = str(exported.resolve())
-    write_run_record(run_dir / "run.json", data)
+    # Record the exported artifact on the run so it shows up next time. The record
+    # is read again: the export takes a while, and `data` dates from before it.
+    def add_onnx(record: dict[str, Any]) -> None:
+        record.setdefault("artifacts", {})["onnx"] = str(exported.resolve())
+
+    update_run_record(run_dir / "run.json", add_onnx)
 
     size = exported.stat().st_size if exported.is_file() else 0
     return ExportOnnxResponse(

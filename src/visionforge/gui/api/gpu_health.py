@@ -34,6 +34,10 @@ def cuda_context_broken() -> bool:
         return False
     try:
         torch.zeros(1, device="cuda")
+    except torch.cuda.OutOfMemoryError:
+        # The card is full, by the running job or another process. The context
+        # works, and the job being sent only starts later, or not on this GPU.
+        return False
     except RuntimeError as exc:
         if any(marker in str(exc) for marker in _CUDA_ERROR_MARKERS):
             logger.error("The CUDA context of this server is broken: {}", exc)

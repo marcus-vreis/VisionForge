@@ -19,6 +19,8 @@ import visionforge.gui.api.execution as execution_mod
 from tests.helpers import wait_until
 from visionforge.gui.api.run_queue import QueuedJob, RunQueue
 
+from .conftest import release_queue, start_job
+
 
 def _job(run_id: str, body, **extra) -> QueuedJob:
     return QueuedJob(
@@ -283,7 +285,7 @@ class TestFailureIsolation:
         async def scenario() -> list[str]:
             seen: list[str] = []
 
-            async def on_error(job: QueuedJob, error: Exception) -> None:
+            async def on_error(job: QueuedJob, error: Exception | SystemExit) -> None:
                 seen.append(f"error {job.run_id}: {error}")
                 raise RuntimeError("the handler broke too")
 
@@ -311,6 +313,81 @@ class TestFailureIsolation:
             "b ran",
             "finish b",
         ]
+
+    def test_a_job_that_calls_sys_exit_does_not_end_the_server(self) -> None:
+        """A task raises SystemExit out of ``asyncio.run``, server and all."""
+
+        async def scenario() -> list[str]:
+            seen: list[str] = []
+
+            async def on_error(job: QueuedJob, error: Exception | SystemExit) -> None:
+                seen.append(f"error {job.run_id}: {error}")
+
+            queue = RunQueue(
+                on_start=lambda job: None,
+                on_finish=lambda job: seen.append(f"finish {job.run_id}"),
+                on_error=on_error,
+            )
+
+            async def leaves() -> None:
+                await asyncio.to_thread(sys.exit, "dataset not found")
+
+            async def fine() -> None:
+                seen.append("b ran")
+
+            queue.submit(_job("a", leaves))
+            queue.submit(_job("b", fine))
+            async with asyncio.timeout(10):
+                while "finish b" not in seen:
+                    await asyncio.sleep(0.01)
+            return seen
+
+        assert asyncio.run(scenario()) == [
+            "error a: dataset not found",
+            "finish a",
+            "b ran",
+            "finish b",
+        ]
+
+    def test_a_custom_task_that_calls_sys_exit_fails_its_run(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        from visionforge.gui.api import custom_task_routes
+
+        class Engine:
+            def __init__(self, info: object, cfg: object) -> None: ...
+
+            def run(self, progress: object, token: object) -> None:
+                sys.exit("dataset not found")
+
+        monkeypatch.setattr(custom_task_routes, "_generic_task_engine", lambda: Engine)
+        try:
+            state = start_job(execution_mod, "a")
+            asyncio.run(
+                custom_task_routes._execute_custom_task(
+                    SimpleNamespace(key="k"), SimpleNamespace(name="a"), "a"
+                )
+            )
+            assert state.run["status"] == "failed"
+            assert state.run["error"] == "SystemExit: dataset not found"
+        finally:
+            release_queue(execution_mod)
+
+    def test_a_strategy_whose_task_calls_sys_exit_fails_its_run(self) -> None:
+        from visionforge.gui.api import strategies
+
+        async def body(progress: object, token: object) -> tuple[dict, str]:
+            return await asyncio.to_thread(sys.exit, "dataset not found")
+
+        try:
+            state = start_job(execution_mod, "a")
+            asyncio.run(strategies._run_group_job("a", "Sweep", None, body))
+            assert state.run["status"] == "failed"
+            assert state.run["error"] == "SystemExit: dataset not found"
+        finally:
+            release_queue(execution_mod)
 
     def test_a_finished_worker_is_replaced_on_the_next_submit(self) -> None:
         """The drain task exits when the queue empties; a later submit revives it."""

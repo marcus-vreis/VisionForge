@@ -433,11 +433,19 @@ def _materialize_hf(
     label_col: str,
     class_names: list[str],
 ) -> int:
-    """Write a Hugging Face split's ``(image, label)`` rows into an ImageFolder."""
+    """Write a Hugging Face split's ``(image, label)`` rows into an ImageFolder.
+
+    A row without a label is left out: ``None``, or the negative id a
+    ``ClassLabel`` uses for it (the Hub's unlabelled test splits).
+    """
     written = 0
+    unlabelled = 0
     for idx, example in enumerate(split_ds):
         image = example[image_col]
         label = example[label_col]
+        if label is None or (class_names and isinstance(label, int) and label < 0):
+            unlabelled += 1
+            continue
         if class_names and isinstance(label, int) and label < len(class_names):
             name = class_names[label]
         else:
@@ -447,6 +455,12 @@ def _materialize_hf(
         class_dir.mkdir(parents=True, exist_ok=True)
         image.convert("RGB").save(class_dir / f"{idx}.png")
         written += 1
+    if unlabelled:
+        logger.warning(
+            "huggingface {}: {} images without a label were left out",
+            split_dir.name,
+            unlabelled,
+        )
     return written
 
 
@@ -492,7 +506,8 @@ def download_huggingface(
     All splits the dataset provides are written to ``<out>/<split>/<class>/*.png``.
 
     Raises:
-        ValueError: if the dataset has no image+label features to materialize.
+        ValueError: if the dataset has no image+label features to materialize,
+            or no labelled image.
         ImportError: if ``datasets`` is missing from the install.
     """
     try:
@@ -524,9 +539,12 @@ def download_huggingface(
         count = _materialize_hf(
             split_ds, split_dirs[split], image_col, label_col, class_names
         )
-        split_counts[split] = count
+        if count:
+            split_counts[split] = count
         total += count
         logger.info("huggingface {} {}: {} images", dataset, split, count)
+    if total == 0:
+        _require_images(out, "Hugging Face", dataset)
 
     result = DatasetDownloadResult(
         provider="huggingface",

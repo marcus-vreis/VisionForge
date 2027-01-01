@@ -182,6 +182,13 @@ class RegressionBlock:
             data["metric_cis"] = {
                 name: ci.to_dict() for name, ci in self._metric_cis.items()
             }
+        # The test evaluation adds its own check after the trainer wrote this file.
+        if self._train_result is not None:
+            warnings: list[dict[str, str]] = data.setdefault("warnings", [])
+            known = {w.get("code") for w in warnings}
+            warnings.extend(
+                w for w in self._train_result.warnings if w["code"] not in known
+            )
         data["artifacts"]["graphics"] = [str(p) for p in graphics]
         write_run_record(run_json_path, data)
 

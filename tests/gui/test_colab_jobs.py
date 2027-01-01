@@ -500,6 +500,30 @@ def test_colab_run_rejects_a_non_http_url() -> None:
     assert client.post("/api/colab/experiment/run", json=body).status_code == 422
 
 
+def test_colab_run_refuses_a_name_axis_over_a_fixed_source(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refused here, before a VM is paid for (ADR-265)."""
+    from visionforge.gui.server import app
+
+    monkeypatch.setattr(
+        colab_run_mod._COLAB_CLI, "installed_version", lambda: cc.PINNED_VERSION
+    )
+    monkeypatch.setattr(colab_run_mod._COLAB_CLI, "logged_in", lambda slug: True)
+    config = {
+        **_config(),
+        "block": "grid_search",
+        "model": {"timm_model": "resnet10t"},
+        "grid_search": {"hyperparameters": {"model.name": ["resnet18", "alexnet"]}},
+    }
+    body = {"config": config, "source": {"kind": "url", "url": "https://x/d.zip"}}
+
+    response = TestClient(app).post("/api/colab/experiment/run", json=body)
+
+    assert response.status_code == 422
+    assert "model.timm_model" in response.json()["detail"]
+
+
 def test_colab_run_is_queued_with_a_vm_stop(monkeypatch: pytest.MonkeyPatch) -> None:
     from visionforge.gui.server import app
 
@@ -598,6 +622,37 @@ def test_colab_run_still_rejects_a_bad_config_before_paying_for_a_vm(
     response = client.post("/api/colab/experiment/run", json=body)
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"][:3] == ["body", "config", "training"]
+
+
+@pytest.mark.parametrize("field", ["weights_path", "custom_model"])
+def test_colab_run_refuses_a_model_that_lives_on_this_computer(
+    field: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from visionforge.gui.server import app
+
+    monkeypatch.setattr(
+        colab_run_mod._COLAB_CLI, "installed_version", lambda: cc.PINNED_VERSION
+    )
+    monkeypatch.setattr(colab_run_mod._COLAB_CLI, "logged_in", lambda slug: True)
+    monkeypatch.setattr(colab_run_mod._COLAB_CLI, "account", lambda slug: "a@b.c")
+    weights = tmp_path / "weights.pth"
+    weights.write_bytes(b"x")
+    value = str(weights) if field == "weights_path" else "my_net"
+    occupy_queue(execution_mod, lane="colab:a@b.c")
+    try:
+        response = TestClient(app).post(
+            "/api/colab/experiment/run",
+            json={
+                "config": {**_config(), "model": {field: value}},
+                "source": {"kind": "url", "url": "https://x/d.zip"},
+            },
+        )
+    finally:
+        release_queue(execution_mod)
+    assert response.status_code == 422, response.text
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", "config", "model", field]
+    assert "Colab" in error["msg"]
 
 
 # ── a kernel that is slow to start (second real run, 2026-11-05) ──────────────

@@ -197,7 +197,8 @@ name exits with status 2 and lists every name the task does not accept.
 A base config with `model.custom_model` or `model.timm_model` is refused the same
 way (status 2, nothing trains): those fields replace `model.name`, so every
 architecture would train the same model. Remove the field, or use
-`replicated_comparison` with one variant per model.
+`replicated_comparison` with one variant per model. A sweep axis or a variant
+that changes `model.name` with one of those fields set is refused too.
 
 ```yaml
 strategy:
@@ -434,6 +435,10 @@ seed não diz que um modelo é melhor: para isso, use `replicated_comparison`
 com uma variante de `model.name` por arquitetura. Cada nome de `model_names` é
 conferido com as arquiteturas da tarefa antes do primeiro treino; um nome
 desconhecido sai com código 2 e lista todos os que a tarefa não aceita.
+Uma config base com `model.custom_model` ou `model.timm_model` também é recusada
+(código 2, nada treina): esses campos valem no lugar de `model.name`. O mesmo
+vale para um eixo de sweep ou uma variante que troque `model.name` com um deles
+preenchido.
 
 ```yaml
 strategy:

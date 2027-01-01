@@ -4,6 +4,7 @@ import time
 from typing import Any
 
 from visionforge.blocks.classification import ClassificationBlock
+from visionforge.blocks.transfer_learning import TransferLearningBlock
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.task_runner import (
     ProgressCallback,
@@ -15,7 +16,10 @@ from visionforge.utils.config import ExperimentConfig
 
 
 class ClassificationRunner:
-    """TaskRunner adapter that drives ClassificationBlock for one training run.
+    """TaskRunner adapter that drives one classification training run.
+
+    A config with ``block: transfer_learning`` trains the TransferLearningBlock,
+    as ``visionforge run`` does with it; any other trains the ClassificationBlock.
 
     GPU cleanup (gc.collect / torch.cuda.empty_cache) is the caller's
     responsibility — kept out of this module to keep the call-count assertions
@@ -34,7 +38,8 @@ class ClassificationRunner:
 
     def run(self, cfg: Any) -> RunResult:
         """Run a single classification training trial and return a uniform RunResult."""
-        block = ClassificationBlock()
+        transfer = getattr(cfg, "block", None) == "transfer_learning"
+        block = TransferLearningBlock() if transfer else ClassificationBlock()
         try:
             block.setup(cfg)
             block._cancel_token = self._cancel_token

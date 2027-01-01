@@ -721,6 +721,85 @@ def test_visionforge_run_refuses_a_fixed_model_source_before_training(
     assert f"model.{field}" in capsys.readouterr().err
 
 
+# The same fields under an axis or a variant that changes `model.name` (ADR-265).
+_NAMED_AXES = [
+    (task, strategy, field)
+    for task, field in (
+        (CLASSIFICATION, "custom_model"),
+        (CLASSIFICATION, "timm_model"),
+        *_FIXED_SOURCES,
+    )
+    for strategy in (SWEEP, PAIRED)
+]
+
+
+def _named_axis_requests(
+    task: str, strategy: str, base: dict[str, Any]
+) -> list[tuple[str, dict[str, Any]]]:
+    """The requests of the cell, with ``model.name`` as the axis they vary."""
+    names = _ARCHITECTURES[task]
+    if strategy == PAIRED:
+        variants = {"baseline": {}, "other": {"model.name": names[1]}}
+        body = {"config": base, "seeds": [1, 2], "variants": variants}
+        return [(_gui_path(task, PAIRED), body)]
+    if task != CLASSIFICATION:
+        space = {"model.name": names}
+        body = {"config": base, "mode": "grid", "search_space": space}
+        return [(_gui_path(task, SWEEP), body)]
+    grid = {"hyperparameters": {"model.name": names}}
+    choice = {"type": "choice", "options": names}
+    random_search = {"n_trials": 2, "search_space": {"model.name": choice}}
+    return [
+        (_gui_path(task, SWEEP), {**base, "block": block, block: section})
+        for block, section in (("grid_search", grid), ("random_search", random_search))
+    ]
+
+
+@pytest.mark.parametrize(("task", "strategy", "field"), _NAMED_AXES)
+def test_the_api_refuses_a_model_name_axis_over_a_fixed_source(
+    task: str,
+    strategy: str,
+    field: str,
+    base_configs: dict[str, dict[str, Any]],
+    client: TestClient,
+    submitted: list[tuple[str, str]],
+) -> None:
+    base = _with_source(base_configs[task], field)
+    for path, body in _named_axis_requests(task, strategy, base):
+        resp = client.post(path, json=body, headers={"X-VF-Lang": "en"})
+        assert resp.status_code == 422, resp.text
+        assert f"model.{field}" in resp.json()["detail"]
+    assert submitted == []
+
+
+@pytest.mark.parametrize(("task", "strategy", "field"), _NAMED_AXES)
+@pytest.mark.usefixtures("orchestrators")
+def test_visionforge_run_refuses_a_model_name_axis_over_a_fixed_source(
+    task: str,
+    strategy: str,
+    field: str,
+    base_configs: dict[str, dict[str, Any]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    base = _cli_config(task, _with_source(base_configs[task], field))
+    for _, body in _named_axis_requests(task, strategy, base):
+        if "config" not in body:
+            # A classification search is a plain YAML: its block refuses it.
+            path = _write(tmp_path, body)
+            with pytest.raises(ValueError, match=rf"model\.{field}"):
+                main_mod.build_task_block(path)
+            continue
+        options = {key: value for key, value in body.items() if key != "config"}
+        strategy_of = {"kind": _ENVELOPE_KIND[strategy], **options}
+        path = _write(tmp_path, {"strategy": strategy_of, "config": base})
+        with pytest.raises(SystemExit) as exit_info:
+            _run_main(monkeypatch, path)
+        assert exit_info.value.code == 2
+        assert f"model.{field}" in capsys.readouterr().err
+
+
 # ── GUI panels ──────────────────────────────────────────────────────────────
 
 _PANEL = {

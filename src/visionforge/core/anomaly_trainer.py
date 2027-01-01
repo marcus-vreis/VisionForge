@@ -247,6 +247,7 @@ class AnomalyTrainer(training_loop.TrainingOutput):
     ) -> AnomalyTrainResult:
         cfg = self._config.training
         optimizer = optimizer or self._build_optimizer(model)
+        scheduler = training_loop.build_scheduler(optimizer, cfg)
         criterion = nn.MSELoss()
         train_loader = training_loop.with_batch_progress(
             data_module.train_loader(), progress_callback, cfg.epochs
@@ -275,6 +276,17 @@ class AnomalyTrainer(training_loop.TrainingOutput):
         if resumed is not None:
             model.load_state_dict(resumed.model)
             optimizer.load_state_dict(resumed.optimizer)
+            if scheduler is not None and resumed.scheduler is not None:
+                scheduler.load_state_dict(resumed.scheduler)
+            elif scheduler is not None:
+                # Stopped by a version that never applied it: the epochs already
+                # trained had one rate, and so will the rest of this run.
+                logger.warning(
+                    "Resume state of {} has no scheduler: continuing at a fixed "
+                    "learning rate, as the run started.",
+                    run_dir.name,
+                )
+                scheduler = None
             best_loss = resumed.best_metric
             best_epoch = resumed.best_epoch
             patience = resumed.patience_counter
@@ -328,6 +340,9 @@ class AnomalyTrainer(training_loop.TrainingOutput):
                 auroc, threshold, f1 = self._metrics(
                     normal_scores, test_scores, test_labels
                 )
+                # No validation split: plateau watches the loss that also picks
+                # the checkpoint.
+                training_loop.step_scheduler(scheduler, train_loss)
                 history.append(
                     AnomalyEpochResult(epoch, train_loss, auroc, threshold, f1)
                 )
@@ -350,7 +365,7 @@ class AnomalyTrainer(training_loop.TrainingOutput):
                         epoch=epoch,
                         model=model.state_dict(),
                         optimizer=optimizer.state_dict(),
-                        scheduler=None,
+                        scheduler=training_loop.scheduler_state_dict(scheduler),
                         scaler=None,
                         best_metric=best_loss,
                         best_epoch=best_epoch,
@@ -368,16 +383,21 @@ class AnomalyTrainer(training_loop.TrainingOutput):
                 if self._autoencoder_early_stopping_reached(patience):
                     logger.info("Early stopping at epoch {}.", epoch)
                     break
-        except training_loop.NonFiniteMetricError as error:
-            self._record_non_finite(error, model_path, history, best_epoch)
+            if not is_cancelled(cancel_token):
+                resume.clear_resume_state(run_dir)
+            return self._build_autoencoder_result(
+                model, model_path, history, best_epoch, stopped
+            )
+        except Exception as error:
+            with training_loop.recording_failure(run_dir):
+                self._record_failure(
+                    error,
+                    model_path,
+                    history,
+                    best_epoch,
+                    trained=len(history) >= start_epoch,
+                )
             raise
-
-        if not is_cancelled(cancel_token):
-            resume.clear_resume_state(run_dir)
-
-        return self._build_autoencoder_result(
-            model, model_path, history, best_epoch, stopped
-        )
 
     def _report_autoencoder_epoch(
         self,
@@ -453,14 +473,16 @@ class AnomalyTrainer(training_loop.TrainingOutput):
         n = len(train_loader)
         return total / n if n > 0 else 0.0
 
-    def _record_non_finite(
+    def _record_failure(
         self,
-        error: training_loop.NonFiniteMetricError,
+        error: Exception,
         model_path: Path,
         history: list[AnomalyEpochResult],
         best_epoch: int,
+        *,
+        trained: bool,
     ) -> None:
-        """Leave a failed run.json that names the epoch and the metric (ADR-182)."""
+        """Leave a failed run.json with the error and the epochs that ran (ADR-182)."""
         best = next((r for r in history if r.epoch == best_epoch), None)
         failed = AnomalyTrainResult(
             best_epoch=best_epoch,
@@ -469,10 +491,14 @@ class AnomalyTrainer(training_loop.TrainingOutput):
             device_used=self._device_label,
             history=history,
             model_path=model_path,
-            warnings=[error.health_warning().to_dict()],
         )
-        self._write_run_json(model_path.parent, failed)
-        training_loop.record_non_finite_failure(model_path.parent, error)
+        run_dir = model_path.parent
+        training_loop.record_failed_fit(
+            run_dir,
+            error,
+            lambda: self._write_run_json(run_dir, failed),
+            trained=trained,
+        )
 
     def _build_autoencoder_result(
         self,

@@ -58,6 +58,15 @@ _EMBEDDED_POSIX = re.compile(
     r"(?=(?:home|Users|root|content|mnt|media|tmp|var|opt|srv|workspace)/)"
     rf"{_PATH_REST}"
 )
+# An account folder that ends a quoted path: only there may its name hold spaces.
+_QUOTED_ACCOUNT = re.compile(
+    r"(['\"])(?=file:[\\/]|[A-Za-z]:[\\/]|[\\/])[^'\"<>|\r\n]*[\\/](?i:Users|home)"
+    r"[\\/]+[^\\/'\"<>|\r\n]+[\\/]*\1"
+)
+# What the folder of an account becomes when a path ends there.
+_HOME_NAME = "~"
+_ACCOUNT_PARENTS = {"users", "home"}
+_CLOSING = ".,;:)]}"
 # An approximate rate, ~ms/step, has the form of ~ana/x. Only a known unit per a
 # known unit, with no further folder or extension, is one.
 _UNIT = (
@@ -76,7 +85,8 @@ _EMBEDDED_HOME = re.compile(rf"(?<![\w~\\/]){HOME_FOLDER}[^\s'\"<>|]*")
 def without_local_paths(value: Any) -> Any:
     """``value`` with local absolute paths reduced to their final name.
 
-    An address in it also loses its user and password. Dictionaries and lists
+    A path that ends at the folder of an account becomes ``~``, since its final
+    name is the account's. An address in it also loses its user and password. Dictionaries and lists
     are rebuilt; numbers, booleans and ``None`` pass through unchanged.
     """
     if isinstance(value, dict):
@@ -109,6 +119,7 @@ def _text_without_local_paths(text: str) -> str:
     text = without_user_info(text)
     if _is_absolute(text):
         return _final_name(text)
+    text = _QUOTED_ACCOUNT.sub(rf"\1{_HOME_NAME}\1", text)
     for embedded in (
         _FILE_ADDRESS,
         _EMBEDDED_WINDOWS,
@@ -128,4 +139,10 @@ def _is_absolute(text: str) -> bool:
 
 
 def _final_name(path: str) -> str:
-    return path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]
+    *folders, name = path.replace("\\", "/").rstrip("/").split("/")
+    parents = [folder for folder in folders if folder]
+    account = parents[-1].lower() in _ACCOUNT_PARENTS if parents else name[:1] == "~"
+    if not account:
+        return name
+    # The punctuation belongs to the text around the path, not to the name.
+    return _HOME_NAME + name[len(name.rstrip(_CLOSING)) :]

@@ -23,7 +23,7 @@ import contextlib
 import os
 import secrets
 import shutil
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -31,8 +31,7 @@ from typing import Any
 from loguru import logger
 
 from visionforge.core.experiment_bundle import RUN_FILENAME
-from visionforge.core.run_record_version import load_run_record
-from visionforge.core.strict_json import dumps_strict
+from visionforge.core.run_record_file import update_run_record
 from visionforge.gui.api.run_queue import QueuedJob
 from visionforge.gui.disk_quota import folder_bytes
 from visionforge.gui.server_mode import USAGE
@@ -85,23 +84,37 @@ def _entry(folder: Path, size: int, error: str | None) -> dict[str, Any]:
     }
 
 
-def _delete(folder: Path) -> dict[str, Any]:
-    """Delete ``folder`` and its mark; the entry that says how it went.
+def _hide(folder: Path) -> Path:
+    """Rename ``folder`` to a hidden name beside it, drop its mark, return the name.
 
-    The folder is first renamed to a hidden name: from that moment no new run
-    can name it, and a deletion cut halfway leaves no half dataset under the
-    old name, only a folder the person sees and can delete.
+    From that moment no new run can name it, and a deletion cut halfway leaves
+    no half dataset under the old name, only a folder the person sees and can
+    delete.
+
+    Raises:
+        OSError: the rename was refused; the dataset is intact.
     """
+    gone = folder.parent / f".{folder.name}.deleting-{secrets.token_hex(4)}"
+    os.rename(folder, gone)
+    # Now, not after the removal: a new dataset may take the name meanwhile.
+    with contextlib.suppress(OSError):
+        _mark(folder.parent, folder.name).unlink(missing_ok=True)
+    return gone
+
+
+def _not_deleted(folder: Path, error: OSError) -> dict[str, Any]:
+    """The entry of a ``folder`` that could not be renamed.
+
+    It is intact and still marked: the next run that uses it tries again.
+    """
+    logger.warning("GUI: could not delete the dataset {}: {}", folder, error)
+    return _entry(folder, folder_bytes(folder), error.strerror or type(error).__name__)
+
+
+def _delete(folder: Path, gone: Path) -> dict[str, Any]:
+    """Delete ``gone``, which was ``folder``; the entry that says how it went."""
     own = folder.parent
-    size = folder_bytes(folder)
-    try:
-        gone = own / f".{folder.name}.deleting-{secrets.token_hex(4)}"
-        os.rename(folder, gone)
-    except OSError as exc:
-        # The dataset is intact and still marked: the next run tries again.
-        logger.warning("GUI: could not delete the dataset {}: {}", folder, exc)
-        return _entry(folder, size, exc.strerror or type(exc).__name__)
-    _mark(own, folder.name).unlink(missing_ok=True)
+    size = folder_bytes(gone)
     try:
         shutil.rmtree(gone)
     except OSError as exc:
@@ -142,52 +155,48 @@ def _run_json(job: QueuedJob, run_dir: str | None) -> Path | None:
 
 def _record(path: Path, entries: list[dict[str, Any]]) -> None:
     """Add ``entries`` to the ``dataset_cleanup`` list of the run.json ``path``."""
+
+    def add(record: dict[str, Any]) -> None:
+        before = record.get(RUN_KEY)
+        record[RUN_KEY] = [*(before if isinstance(before, list) else []), *entries]
+
     try:
-        # Not an object, or a newer contract (ADR-275): logged, left as it is.
-        data = load_run_record(path)
+        update_run_record(path, add)
     except (OSError, ValueError) as exc:
-        logger.warning("GUI: could not read {} to record a deletion: {}", path, exc)
-        return
-    before = data.get(RUN_KEY)
-    data[RUN_KEY] = [*(before if isinstance(before, list) else []), *entries]
-    tmp = path.with_name(path.name + ".tmp")
-    try:
-        # The path is a run.json found inside the job's own models folder
-        # (`_run_json`); what the file held reaches the content, not the path.
-        text = dumps_strict(data)
-        tmp.write_text(text, encoding="utf-8")  # NOSONAR pythonsecurity:S2083
-        tmp.replace(path)
-    except OSError as exc:
-        with contextlib.suppress(OSError):
-            tmp.unlink(missing_ok=True)
+        # Not an object, or a newer contract (ADR-275): logged, left as it is.
         logger.warning("GUI: could not record a deletion in {}: {}", path, exc)
 
 
-def _in_use(folder: Path, others: Iterable[QueuedJob]) -> bool:
-    return any(folder in job.datasets for job in others)
-
-
 async def clean_after(
-    job: QueuedJob, others: Iterable[QueuedJob], run_dir: str | None
+    job: QueuedJob, others: Callable[[], Iterable[QueuedJob]], run_dir: str | None
 ) -> list[dict[str, Any]]:
-    """Delete the marked datasets ``job`` read that no job in ``others`` names.
+    """Delete the marked datasets ``job`` read that no job of ``others()`` names.
+
+    ``others`` is asked again for each dataset, and the rename follows on the
+    event loop with no ``await`` between: a job is queued on that loop, so none
+    comes in after the answer and before the dataset is out of reach. Measuring
+    and removing it take as long as it is big, and happen in a thread.
 
     Returns the entries, also written into the job's ``run.json`` when it left
     one. Nothing here raises: a failure is an entry with its reason.
     """
-    waiting = list(others)
     entries: list[dict[str, Any]] = []
     for folder in job.datasets:
         if not is_marked(folder.parent, folder.name) or not folder.is_dir():
             continue
-        if _in_use(folder, waiting):
+        if any(folder in other.datasets for other in others()):
             logger.info(
                 "GUI: keeping the dataset {} after {}: another job uses it",
                 folder,
                 job.run_id,
             )
             continue
-        entries.append(await asyncio.to_thread(_delete, folder))
+        try:
+            gone = _hide(folder)
+        except OSError as exc:
+            entries.append(await asyncio.to_thread(_not_deleted, folder, exc))
+            continue
+        entries.append(await asyncio.to_thread(_delete, folder, gone))
     if entries:
         target = await asyncio.to_thread(_run_json, job, run_dir)
         if target is not None:

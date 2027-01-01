@@ -18,6 +18,7 @@ from visionforge.blocks._search_utils import (
 )
 from visionforge.blocks.base import ExperimentBlock
 from visionforge.core.cancellation import STOPPED, is_cancelled, job_was_stopped
+from visionforge.core.comparison import validate_name_axis
 from visionforge.core.learning_rate import grid_trial_rate
 from visionforge.utils.config import ExperimentConfig
 
@@ -31,7 +32,8 @@ class GridSearchBlock(ExperimentBlock):
         """Validate the search space against the base config and store state.
 
         Raises:
-            ValueError: if grid_search config is missing or any dot-key is unknown.
+            ValueError: if grid_search config is missing, any dot-key is unknown or
+                a ``model.name`` axis would not be read (ADR-265).
         """
         if config.grid_search is None:
             raise ValueError(
@@ -39,6 +41,7 @@ class GridSearchBlock(ExperimentBlock):
             )
 
         base_raw: dict[str, Any] = config.model_dump(mode="json")
+        validate_name_axis(base_raw, config.grid_search.hyperparameters)
         validate_dot_keys(base_raw, config.grid_search.hyperparameters)
 
         self._config = config

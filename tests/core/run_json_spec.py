@@ -74,7 +74,7 @@ FIELDS: dict[str, Field] = {
     "status": _f(
         str,
         RUN_LABELS,
-        f"{_HEADER}; `completed`, or `failed` through `record_non_finite_failure`",
+        f"{_HEADER}; `completed`, or `failed` through `record_fit_failure`",
         "v0.1.0",
         group=True,
     ),
@@ -138,9 +138,7 @@ FIELDS: dict[str, Field] = {
     "origin": _f(
         dict, (), "`core/experiment_bundle.import_experiment_bundle`", "v0.21.0"
     ),
-    "error": _f(
-        str, (), "`record_non_finite_failure`, next to `status: failed`", "v0.22.0"
-    ),
+    "error": _f(str, (), "`record_fit_failure`, next to `status: failed`", "v0.22.0"),
     "transfer_learning": _f(
         dict, (), "`blocks/transfer_learning` (that block only)", "v0.1.0"
     ),
@@ -321,7 +319,7 @@ READS: dict[str, frozenset[str]] = {
     "zenodo": frozenset("* artifacts experiment record_version".split()),
     "trackers": frozenset("config history record_version status stopped task".split()),
     "bundle and reproduce": frozenset(
-        "artifacts block config group record_version task".split()
+        "artifacts block config group record_version run_dir stopped task".split()
     ),
 }
 # Readers the spy cannot observe (they open the file inside a request or a trainer);

@@ -31,6 +31,7 @@ from visionforge.gui.api.datasets_routes import _remember_dataset_root
 from visionforge.gui.api.detection_export import export_detection_run
 from visionforge.gui.api.detection_testing import evaluate_detection_run
 from visionforge.gui.api.error_messages import unexpected_error
+from visionforge.gui.api.execution import _LANES
 from visionforge.gui.api.http_responses import (
     BAD_REQUEST_TEXT,
     NOT_FOUND_TEXT,
@@ -281,15 +282,19 @@ def _checkpoint_run_dir(
     return run_dir
 
 
-def _reject_unresumable(run_dir: Path, profile: Profile) -> None:
-    """Refuse to continue a run a person's code wrote, or a replicate group.
+def _reject_unresumable(run_id: str, run_dir: Path, profile: Profile) -> None:
+    """Refuse to continue a busy run, one a person's code wrote, or a group.
 
     Continuing loads the run's checkpoint in a job whose sandbox writes the
     whole profile; a forged run folder would carry a person's code there.
 
     Raises:
-        HTTPException: 400.
+        HTTPException: 409 while a job writes the run, else 400.
     """
+    # resume.pt stays until the run ends, so it does not say that a job already
+    # continues this folder; the queue does.
+    if _LANES.is_writing(run_id, run_dir, profile.slug):
+        raise HTTPException(409, tr("run.resume_busy"))
     _reject_own_code_run(run_dir, profile)
     _reject_group_action(run_dir)
 

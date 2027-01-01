@@ -126,6 +126,18 @@ class TestClassNames:
         )
         assert list(spec["names"]) == ["car", "bike", "bus"]
 
+    @pytest.mark.parametrize("name", ["classes.txt", "names.txt"])
+    def test_names_that_are_not_utf8_say_which_file(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """A list saved as ANSI by an editor: the message says what to do."""
+        base = tmp_path / "ds"
+        _make_layout(base, "images_split", ("train", "val"))
+        (base / name).write_bytes("caminhão\nônibus\n".encode("cp1252"))
+        cfg = _config(tmp_path, {"base_dir": str(base)})
+        with pytest.raises(ValueError, match=f"'{name}' não está em UTF-8"):
+            DetectionDataModule(cfg).resolve_data_yaml()
+
     def test_generated_names_from_num_classes(self, tmp_path: Path) -> None:
         base = tmp_path / "ds"
         _make_layout(base, "images_split", ("train", "val"))

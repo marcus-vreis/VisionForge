@@ -12,6 +12,7 @@ from loguru import logger
 from PIL import Image
 
 from visionforge.gui.api.dataset_download import (
+    _materialize_hf,
     _parse_roboflow_dataset,
     credentials_in_play,
     download_dataset,
@@ -615,6 +616,76 @@ class TestHuggingFaceDownload:
         _install_fake_datasets(monkeypatch, with_label=False)
         with pytest.raises(ValueError, match="não tem colunas de imagem e rótulo"):
             download_huggingface("owner/text-ds", tmp_path)
+
+
+class TestHuggingFaceRowsWithoutLabel:
+    """-1 is how a ClassLabel says "no label"; it was read as the last class."""
+
+    NAMES = ["cat", "dog"]
+
+    @staticmethod
+    def _rows(labels: list[int | None]) -> list[dict[str, Any]]:
+        return [{"image": Image.new("RGB", (8, 8)), "label": v} for v in labels]
+
+    @staticmethod
+    def _tree(root: Path) -> list[str]:
+        return sorted(p.relative_to(root).as_posix() for p in root.rglob("*.png"))
+
+    @pytest.mark.parametrize("missing", [-1, None])
+    def test_a_split_without_labels_writes_nothing(
+        self, tmp_path: Path, missing: int | None
+    ) -> None:
+        rows = self._rows([missing] * 3)
+        split_dir = tmp_path / "test"
+        assert _materialize_hf(rows, split_dir, "image", "label", self.NAMES) == 0
+        assert not split_dir.exists()
+
+    def test_labelled_rows_keep_their_class_and_index(self, tmp_path: Path) -> None:
+        rows = self._rows([0, -1, 1, None])
+        assert _materialize_hf(rows, tmp_path, "image", "label", self.NAMES) == 2
+        assert self._tree(tmp_path) == ["cat/0.png", "dog/2.png"]
+
+    def test_a_plain_column_may_use_minus_one_as_a_class(self, tmp_path: Path) -> None:
+        """Without a ClassLabel there is no convention: the value is the class."""
+        rows = self._rows([-1, 1])
+        assert _materialize_hf(rows, tmp_path, "image", "label", []) == 2
+        assert self._tree(tmp_path) == ["-1/0.png", "1/1.png"]
+
+    @staticmethod
+    def _install(
+        monkeypatch: pytest.MonkeyPatch, splits: dict[str, list[int | None]]
+    ) -> None:
+        _install_fake_datasets(monkeypatch)
+        features = next(iter(sys.modules["datasets"].load_dataset("x").values()))
+
+        class Split(list):  # type: ignore[type-arg]
+            pass
+
+        def load(*_a: object, **_k: object) -> dict[str, Any]:
+            loaded = {}
+            for name, labels in splits.items():
+                split = Split(TestHuggingFaceRowsWithoutLabel._rows(labels))
+                split.features = features.features  # type: ignore[attr-defined]
+                loaded[name] = split
+            return loaded
+
+        monkeypatch.setattr(sys.modules["datasets"], "load_dataset", load)
+
+    def test_the_result_lists_only_the_splits_written(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._install(monkeypatch, {"train": [0, 1], "test": [-1, -1]})
+        result = download_huggingface("owner/ds", tmp_path / "ds", token="tok")
+        assert result.splits == {"train": 2}
+        assert result.total_images == 2
+        assert not (tmp_path / "ds" / "test").exists()
+
+    def test_a_dataset_without_any_label_is_an_error(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        self._install(monkeypatch, {"train": [-1, -1]})
+        with pytest.raises(ValueError, match="nenhuma imagem chegou"):
+            download_huggingface("owner/ds", tmp_path / "ds", token="tok")
 
 
 class TestHuggingFaceRevisionIsPinned:
