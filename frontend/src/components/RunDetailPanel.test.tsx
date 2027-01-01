@@ -39,6 +39,24 @@ async function open(run: object) {
   return page.text();
 }
 
+describe("a test recorded before the run was continued", () => {
+  const test = (test_id: string, over = {}) => ({
+    test_id, label: `holdout_${test_id}`, base_dir: "C:/d", timestamp: "2026-12-01T12:00:00",
+    metrics: { accuracy: 0.5 }, artifacts: {}, ...over,
+  });
+  const words = pt.runDetail.tests;
+  const marks = () => page.all().filter((n) => n.textContent === words.beforeResume);
+
+  it("is marked where it is, and the others read as before", async () => {
+    const tests = [test("1"), test("2", { before_resume: true }), test("3", { before_resume: false })];
+    const text = await open({ ...detail, tests });
+    expect(text.match(/holdout_\d/g)).toEqual(["holdout_1", "holdout_2", "holdout_3"]);
+    expect(marks()).toHaveLength(1);
+    expect(marks()[0].parentNode!.textContent).toContain("holdout_2");
+    expect(marks()[0].getAttribute("title")).toBe(words.beforeResumeTitle);
+  });
+});
+
 describe("the actions of a finished run", () => {
   it("are all there for a classification run", async () => {
     const text = await open(detail);

@@ -80,6 +80,19 @@ describe("replicatedComparisonLaunch (ADR-193)", () => {
     expect((body["config"] as Record<string, unknown>)["block"]).toBe("classification");
   });
 
+  it("trains classification's variants with the transfer learning the form asks for", () => {
+    const { body } = replicatedComparisonLaunch(
+      "classification",
+      { name: "exp", block: "transfer_learning", transfer_learning: { mode: "feature_extraction" } },
+      cardPayload(),
+    );
+
+    expect(body["config"]).toMatchObject({
+      block: "transfer_learning",
+      transfer_learning: { mode: "feature_extraction" },
+    });
+  });
+
   it("sends a custom task's comparison to its own route", async () => {
     const fetchMock = stubFetch();
 

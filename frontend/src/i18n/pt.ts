@@ -968,6 +968,9 @@ export const pt = {
     noteMissing: (split: string) => `Pasta de ${split} não encontrada.`,
     noteUnlabeled: (n: number) =>
       n === 1 ? "1 imagem sem caixas." : `${n} imagens sem caixas.`,
+    // `where` is the count per split, e.g. "Treino: 2, Validação: 1".
+    noteSubfolders: (n: number, where: string) =>
+      `O treino com Ultralytics lerá ${n} ${n === 1 ? "imagem" : "imagens"} a mais do que as contadas aqui (${where}), em subpastas de images/<divisão>, que o explorador, a união e a exportação COCO não leem. Para que ${n === 1 ? "entre, mova-a, com o rótulo," : "entrem, mova-as, com os rótulos,"} para a pasta da divisão.`,
     cardTotal: "Imagens",
     cardClasses: "Classes",
     cardBoxes: "Caixas",
@@ -1255,6 +1258,8 @@ export const pt = {
     reasons: {
       discarded_class: "classe descartada",
       all_boxes_discarded: "perdeu todas as caixas",
+      bad_label: "rótulo ilegível ou com linha que não é caixa nem polígono",
+      in_subfolder: "em subpasta da divisão, que a união não lê",
     } as Record<string, string>,
     reasonCount: (reason: string, n: number) => `${reason}: ${n}`,
     droppedItem: (side: string, path: string, reason: string) =>
@@ -1400,6 +1405,7 @@ export const pt = {
     exportReasons: {
       unreadable_image: "a imagem não abre",
       malformed_label: "linha malformada no arquivo de rótulos",
+      in_subfolder: "em subpasta da divisão, que a exportação não lê",
     } as Record<string, string>,
     reasonCount: (reason: string, n: number) => `${reason}: ${n}`,
     moreNotShown: (n: number) => `mais ${n} não mostrados`,
@@ -1416,6 +1422,10 @@ export const pt = {
       `${listed} ${listed === 1 ? "imagem listada" : "imagens listadas"}, ${kept} ${kept === 1 ? "mantida" : "mantidas"}; ${annotations} ${annotations === 1 ? "anotação" : "anotações"}, ${boxes} ${boxes === 1 ? "caixa" : "caixas"}`,
     skippedTitle: "Ficam de fora",
     adjustedTitle: "Mantidas, mas alteradas",
+    // Photos shown on their side by EXIF; the counts are in `importReasons`.
+    orientationTitle: "Fotos para conferir",
+    orientationHelp:
+      "Estas fotos estão guardadas deitadas, com uma marca EXIF que manda girá-las. As caixas delas podem estar no quadro errado: antes de treinar, abra algumas com as caixas desenhadas e confira se caem sobre os objetos.",
     importReasons: {
       missing_image: "imagem não encontrada no disco",
       unreadable_image: "a imagem não abre",
@@ -1430,6 +1440,8 @@ export const pt = {
       bad_category: "entrada de categoria malformada",
       size_mismatch: "o tamanho real da imagem difere do JSON (vale o real)",
       clipped_box: "caixa recortada nos limites da imagem",
+      ambiguous_orientation: "o JSON não permite saber em qual orientação da foto as caixas foram desenhadas",
+      orientation_mismatch: "as caixas seguem uma orientação e o treino do YOLO abre a foto na outra",
     } as Record<string, string>,
     ignoredTitle: "Arquivos JSON que não são anotações COCO (ignorados)",
     ignoredReasons: {
@@ -2000,6 +2012,9 @@ export const pt = {
       needFolder: "Informe a pasta de teste ou o manifesto .csv.",
       starting: "Avaliando modelo no novo dataset…",
       recorded: (id: string) => `Teste registrado: ${id}`,
+      beforeResume: "antes da retomada",
+      beforeResumeTitle:
+        "Teste anterior à retomada do treino: o checkpoint pode ter mudado depois.",
       failed: "Falha no teste.",
     },
     cv: {
@@ -3349,6 +3364,9 @@ export const pt = {
     waiting: (waited: string) => `esperando ${waited}`,
     watch: "🔬 ver treino",
     removeTitle: "Remover da fila (não afeta treinos já iniciados)",
+    // After `removeTitle`, on a shared server only (ADR-249).
+    removeDeletesDataset:
+      "Um dataset marcado para apagar, já usado por outro treino e mantido só para este, é apagado na hora.",
     stopTitle: "Interromper este treino (o trabalho já feito é mantido)",
     // The running row of a job whose `stop_at` is null (lib/run-control.ts).
     stopUnavailable:

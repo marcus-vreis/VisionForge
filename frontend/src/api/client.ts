@@ -170,7 +170,8 @@ function errorTexts(): Dict["errors"] {
 }
 
 export interface FastApiValidationError {
-  loc: (string | number)[];
+  /** Absent, or only `body`, when the error is not of one field. */
+  loc?: (string | number)[] | null;
   msg: string;
   type?: string;
 }
@@ -1468,6 +1469,9 @@ export interface TestRecord {
   timestamp: string;
   metrics: Record<string, number | null>;
   artifacts: Record<string, string>;
+  /** Recorded before the training was continued: the checkpoint it scored may
+   *  have been replaced since (ADR-092). Absent from every other entry. */
+  before_resume?: boolean;
 }
 
 /** A run as saved, its history under today's names (`lib/history-keys.ts`). */

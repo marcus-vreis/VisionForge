@@ -16,7 +16,7 @@ import { findQueuedJob } from "../lib/queue-lanes";
 import type { Dict } from "../i18n/pt";
 import { PREPROCESS_KIND_LABELS } from "../lib/preprocess-kinds";
 import { isNetworkError, startStatusPoll } from "../lib/status-poll";
-import { validationMessage } from "../lib/validation-message";
+import { validationField, validationReason } from "../lib/validation-message";
 import type {
   RunResponse,
   RunResult,
@@ -318,8 +318,8 @@ export function useExperiment(): ExperimentState {
       if (e.status === 422 && e.validationErrors) {
         setValidationErrors(
           e.validationErrors.map((err) => ({
-            field: err.loc.filter((l) => l !== "body").map((l) => String(l)),
-            message: validationMessage(err.msg),
+            field: validationField(err),
+            message: validationReason(err) || tRef.current.errors.validation,
           })),
         );
         setError(

@@ -2120,7 +2120,7 @@ interface TestRowProps {
 }
 
 function TestRow({ test, onOpenImage }: TestRowProps) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   return (
     <div
       style={{
@@ -2138,6 +2138,19 @@ function TestRow({ test, onOpenImage }: TestRowProps) {
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 13, color: "var(--vf-text-muted)" }}>
           {new Date(test.timestamp).toLocaleString(locale)}
         </span>
+        {test.before_resume && (
+          <span
+            title={t.runDetail.tests.beforeResumeTitle}
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 13,
+              color: "var(--vf-text-muted)",
+              cursor: "help",
+            }}
+          >
+            {t.runDetail.tests.beforeResume}
+          </span>
+        )}
       </div>
       <code
         style={{

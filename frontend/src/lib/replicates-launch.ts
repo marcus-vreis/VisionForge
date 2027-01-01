@@ -10,17 +10,24 @@ export interface ReplicatesLaunch {
   run: (payload: Record<string, unknown>) => Promise<RunResponse>;
 }
 
+/** A classification config for a job that trains it once per seed. The server
+ *  runs the two blocks that are one training, `classification` and
+ *  `transfer_learning`, and refuses any other (ADR-056); a form that still
+ *  names one of those goes as plain classification. */
+export function withOneTrainingBlock(config: Record<string, unknown>): Record<string, unknown> {
+  return config["block"] === "transfer_learning" ? config : { ...config, block: "classification" };
+}
+
 /** The body and the submit call for `task`'s replicate route.
  *
- *  Classification's Réplicas is a strategy of the GUI, not a block: the
- *  replicate runner trains each seed as a single run, so the config always
- *  goes with `block: "classification"`. */
+ *  Classification's Réplicas is a strategy of the GUI, not a block: each seed
+ *  is a single run, of the block `withOneTrainingBlock` leaves. */
 export function replicatesLaunch(
   task: string,
   config: Record<string, unknown>,
   payload: ReplicatesPayload,
 ): ReplicatesLaunch {
-  const base = task === "classification" ? { ...config, block: "classification" } : config;
+  const base = task === "classification" ? withOneTrainingBlock(config) : config;
   return {
     body: { config: base, ...payload },
     run: (p) => runReplicates(task, p),

@@ -60,6 +60,20 @@ describe("fields whose text is read as numbers or a list", () => {
     expect(form.grid_search).toEqual({ hyperparameters: { "training.learning_rate": [0.001, 0.01] } });
   });
 
+  it("grid search: the decimal comma", async () => {
+    page = await mount(<Panel start={{
+      block: "grid_search",
+      training: { learning_rate: 0.001 },
+      grid_search: { hyperparameters: { "training.learning_rate": [0.001, 0.0005] } },
+    }} />);
+    const field = page.all("input").find((n) => n.value === "0.0005")!;
+    await page.fill(field, "");
+    await page.type(() => field, "0,5");
+    await page.blur(field);
+    expect(form.grid_search).toEqual({ hyperparameters: { "training.learning_rate": [0.001, 0.5] } });
+    expect(page.text()).not.toContain(pt.gridAxis.invalidValue);
+  });
+
   it("random search: the options of a choice", async () => {
     page = await mount(<Panel start={{
       block: "random_search",
