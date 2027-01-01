@@ -55,8 +55,11 @@ describe("the strategy of a task survives a visit to another tab", () => {
     const steps = page.all("button").filter((n) => n.getAttribute("class") === "vf-step-tab");
     await page.click(steps.at(-1)!);
     expect(propsOf(trainButton()).disabled).toBe(false);
-    expect(posts.filter((url) => url.includes("/regression/"))).toEqual([]);
+    // The folder just typed also asks for the dataset's numbers, after a pause
+    // that may or may not have ended by now; only the training calls are counted.
+    const trainings = () => posts.filter((url) => url.includes("/regression/") && !url.includes("/dataset/"));
+    expect(trainings()).toEqual([]);
     await page.click(trainButton());
-    expect(posts.filter((url) => url.includes("/regression/"))).toEqual(["/api/regression/replicates"]);
+    expect(trainings()).toEqual(["/api/regression/replicates"]);
   }, 60_000);
 });
