@@ -396,11 +396,7 @@ async def resume_run(run_id: str, profile: ProfileDep) -> RunResponse:
         raise HTTPException(404, tr(RUN_NOT_FOUND_KEY, run_id=run_id))
     if _EVIDENCE_EXPORTS.is_exporting(run_dir):
         raise HTTPException(409, tr("evidence.export_busy"))
-    # resume.pt stays until the run ends, so it does not say that a job already
-    # continues this folder; the queue does.
-    if _LANES.is_writing(run_id, run_dir, profile.slug):
-        raise HTTPException(409, tr("run.resume_busy"))
-    _reject_unresumable(run_dir, profile)
+    _reject_unresumable(run_id, run_dir, profile)
     try:
         data = load_run_record(run_dir / RUN_FILENAME)
     except Exception as exc:  # noqa: BLE001
