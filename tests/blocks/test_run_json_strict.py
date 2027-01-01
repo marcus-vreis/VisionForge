@@ -44,6 +44,7 @@ def test_a_nan_test_metric_is_written_as_null(
     # Only the attributes _update_run_json reads; building the block would
     # need a dataset and a model.
     block = object.__new__(block_cls)
+    block._train_result = None
     block._test_metrics = test_metrics
     block._metric_cis = {}
     block._test_scores = None
