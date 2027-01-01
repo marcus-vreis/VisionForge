@@ -388,7 +388,8 @@ async def _execute_custom_task(info: Any, cfg: Any, run_id: str) -> None:
             "run_dir": str(result.run_dir),
         }
         logger.success("GUI: Custom task {} completed.", run_id)
-    except Exception as e:
+    # sys.exit() in the researcher's code fails this run, not the server.
+    except (Exception, SystemExit) as e:  # NOSONAR python:S5754
         logger.exception("GUI: Custom task {} failed", run_id)
         state.run = {
             "run_id": run_id,

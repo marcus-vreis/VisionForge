@@ -165,7 +165,7 @@ def _finish_job(job: QueuedJob) -> dict[str, Any] | None:
     return {**state.run, "profile": job.profile} if state is not None else None
 
 
-async def _fail_job(job: QueuedJob, error: Exception) -> None:
+async def _fail_job(job: QueuedJob, error: Exception | SystemExit) -> None:
     """Record as failed a run whose job raised before its executor could.
 
     An executor imports its block outside its ``try``. Without this the run would
@@ -358,7 +358,7 @@ def _run_dir_of(block: _Block) -> str | None:
     return None
 
 
-def _failed_run(run_id: str, error: Exception) -> dict[str, Any]:
+def _failed_run(run_id: str, error: Exception | SystemExit) -> dict[str, Any]:
     """The run dict of a job whose block raised ``error``."""
     cls = type(error).__name__
     msg = str(error) or tr(RUN_NO_MESSAGE_KEY)

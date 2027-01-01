@@ -158,7 +158,8 @@ class RunQueue:
         on_start: Callable[[QueuedJob], None],
         on_finish: Callable[[QueuedJob], dict[str, Any] | None],
         on_end: Callable[[QueuedJob], Awaitable[None]] | None = None,
-        on_error: Callable[[QueuedJob, Exception], Awaitable[None]] | None = None,
+        on_error: Callable[[QueuedJob, Exception | SystemExit], Awaitable[None]]
+        | None = None,
     ) -> None:
         self._on_start = on_start
         self._on_finish = on_finish
@@ -348,7 +349,9 @@ class RunQueue:
             try:
                 self._on_start(job)
                 await job.start()
-            except Exception as exc:
+            # SystemExit too: a researcher's code that calls sys.exit() would carry
+            # it out of this task and end the server with every job waiting.
+            except (Exception, SystemExit) as exc:  # NOSONAR python:S5754
                 # The executors already convert failures into a "failed" status;
                 # reaching here means something outside them broke. Log it and
                 # keep draining — one bad job must not strand the rest of the
@@ -362,7 +365,7 @@ class RunQueue:
                     self._remember(job.run_id, snapshot)
                 self._active = None
 
-    async def _failed(self, job: QueuedJob, error: Exception) -> None:
+    async def _failed(self, job: QueuedJob, error: Exception | SystemExit) -> None:
         """Await ``on_error``; what it raises is logged, never the next job's."""
         if self._on_error is None:
             return
