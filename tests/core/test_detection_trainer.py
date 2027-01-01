@@ -926,6 +926,122 @@ class TestUltralyticsResume:
         assert torch.load(last, weights_only=False)["optimizer"] is None
         assert sorted(p.name for p in last.parent.iterdir()) == ["best.pt", "last.pt"]
 
+    @staticmethod
+    def _yolo_that_dies(scores: list[float], after: int | None = None) -> type:
+        """Fake loop that writes what a killed process leaves on disk.
+
+        ``results.csv`` gets the epoch's row, then ``last.pt`` is saved, then the
+        callback runs (``BaseTrainer._do_train``). ``after`` kills the process at
+        the end of that epoch: nothing of the trainer runs past it.
+        """
+        from ultralytics.utils.torch_utils import strip_optimizer
+
+        class _DyingYOLO:
+            def __init__(self, weights: str) -> None:
+                self.callbacks: list[Any] = []
+                last = weights.endswith("last.pt")
+                self.ckpt = torch.load(weights, weights_only=False) if last else None
+
+            def add_callback(self, event: str, fn: Any) -> None:
+                if event == "on_fit_epoch_end":
+                    self.callbacks.append(fn)
+
+            def train(self, **kwargs: Any) -> None:
+                run_dir = Path(kwargs["project"]) / kwargs["name"]
+                weights = run_dir / "weights"
+                weights.mkdir(parents=True, exist_ok=True)
+                first = self.ckpt["epoch"] + 1 if kwargs["resume"] and self.ckpt else 0
+                for epoch in range(first, int(kwargs["epochs"])):
+                    trainer = _FakeUTrainer(epoch, int(kwargs["epochs"]))
+                    trainer.stop = False  # type: ignore[attr-defined]
+                    trainer.metrics["metrics/mAP50-95(B)"] = scores[epoch]
+                    row = {
+                        "epoch": epoch + 1,
+                        "time": 1.0,
+                        **trainer.label_loss_items(trainer.tloss),
+                        **trainer.metrics,
+                        "lr/pg0": 0.01,
+                    }
+                    log = run_dir / "results.csv"
+                    header = "" if log.exists() else ",".join(row) + "\n"
+                    with log.open("a", encoding="utf-8") as f:
+                        f.write(header + ",".join(f"{v:.6g}" for v in row.values()))
+                        f.write("\n")
+                    state = {"epoch": epoch, "optimizer": {"lr": 0.1}, "ema": None}
+                    torch.save(state | {"model": nn.Linear(1, 1)}, weights / "last.pt")
+                    for fn in self.callbacks:
+                        fn(trainer)
+                    if after == epoch + 1:
+                        raise KeyboardInterrupt
+                    if trainer.stop:  # type: ignore[attr-defined]
+                        break
+                strip_optimizer(weights / "last.pt")
+
+        return _DyingYOLO
+
+    def _killed_continuation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scores: list[float]
+    ) -> tuple[DetectionConfig, Path]:
+        """A run stopped at epoch 2 whose continuation died after epoch 4."""
+        cfg = _config(tmp_path)
+        cfg.training.epochs = len(scores)
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_dies(scores))
+        run_dir = DetectionTrainer(cfg).fit(**self._stopping_at(2)).run_dir
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_dies(scores, after=4))
+        with pytest.raises(KeyboardInterrupt):
+            DetectionTrainer(cfg).fit(resume_dir=run_dir)
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_dies(scores))
+        return cfg, run_dir
+
+    def test_the_epochs_of_a_killed_continuation_are_not_lost(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """run.json is only written when a fit ends; last.pt is already ahead of it."""
+        scores = [0.1, 0.2, 0.9, 0.3, 0.4, 0.5]
+        cfg, run_dir = self._killed_continuation(tmp_path, monkeypatch, scores)
+        recorded = json.loads((run_dir / "run.json").read_text("utf-8"))["history"]
+
+        finished = DetectionTrainer(cfg).fit(resume_dir=run_dir)
+
+        assert [h.epoch for h in finished.history] == [1, 2, 3, 4, 5, 6]
+        assert (finished.best_epoch, finished.best_map50_95) == (3, 0.9)
+        record = json.loads((run_dir / "run.json").read_text("utf-8"))
+        assert record["metrics"]["total_epochs"] == 6
+        # The epochs run.json already had are the ones it keeps.
+        assert record["history"][:2] == recorded
+        third = record["history"][2]
+        assert third["map50"] == pytest.approx(0.7)
+        assert third["box_loss"] == third["val_box_loss"] == pytest.approx(0.8)
+        assert third["train_cls_loss"] == pytest.approx(0.7)
+
+    def test_an_epoch_past_the_checkpoint_or_cut_in_the_log_is_not_taken(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Ultralytics trains epoch 5 again, and a row cut by the kill is no epoch."""
+        scores = [0.1, 0.2, 0.9, 0.3, 0.4, 0.5]
+        cfg, run_dir = self._killed_continuation(tmp_path, monkeypatch, scores)
+        log = run_dir / "results.csv"
+        header, *rows = log.read_text("utf-8").splitlines()
+        rows[2] = rows[2][:9]
+        rows.append("5" + rows[3][1:].replace("0.3,", "0.99,"))
+        log.write_text("\n".join([header, *rows]) + "\n", encoding="utf-8")
+
+        finished = DetectionTrainer(cfg).fit(resume_dir=run_dir)
+
+        assert [h.epoch for h in finished.history] == [1, 2, 4, 5, 6]
+        assert finished.history[3].map50_95 == 0.4
+
+    def test_a_missing_or_unreadable_log_still_continues(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        scores = [0.1, 0.2, 0.9, 0.3, 0.4, 0.5]
+        cfg, run_dir = self._killed_continuation(tmp_path, monkeypatch, scores)
+        (run_dir / "results.csv").write_bytes(b"epoch,time\n\xff,1\n")
+
+        finished = DetectionTrainer(cfg).fit(resume_dir=run_dir)
+
+        assert [h.epoch for h in finished.history] == [1, 2, 5, 6]
+
     def test_a_checkpoint_without_training_state_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

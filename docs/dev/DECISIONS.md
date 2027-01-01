@@ -3106,6 +3106,8 @@ resume from `last.pt`, and a fresh run never asks to resume at all.
 
 **Update (2026-12-31):** Ultralytics strips the optimizer and the epoch from `last.pt` when its loop ends, after a stop too, and `resume=True` over a stripped file starts a new training with only a warning in its log. A stopped run therefore trained again from epoch 1, over its own recorded epochs. The trainer now keeps the bytes of `last.pt` at the epoch where the stop cuts the run and puts them back after Ultralytics' final evaluation, so the file is the state its loop owned. A run that reaches its last epoch keeps the stripped one.
 
+**Update (2027-01-01): the epochs of a continuation that was killed come back from `results.csv`.** `run.json` is written when a fit ends, so a continuation whose process died (a reboot, a kill) left `last.pt` ahead of it, and the next one recorded a history with a hole, a best epoch chosen without the missing ones and fewer epochs than the config asks for. The trainer now completes the history up to the checkpoint's epoch from the `results.csv` Ultralytics appends to every epoch. `run.json` stays the main source: an epoch it holds is never replaced, an epoch past the checkpoint is trained again and not taken, and a row the kill cut short is skipped.
+
 ---
 
 ## ADR-094 — The stop button had nothing on the other end

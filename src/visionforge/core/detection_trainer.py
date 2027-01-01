@@ -11,8 +11,9 @@ SSE event shape the classification Trainer uses (ADR-032) and write a
 from __future__ import annotations
 
 import contextlib
+import csv
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -165,7 +166,7 @@ class DetectionTrainResult:
     stopped: bool = False
 
 
-def _extract(metrics: dict[str, Any], key: str) -> float | None:
+def _extract(metrics: Mapping[str, Any], key: str) -> float | None:
     """Read a float metric defensively; Ultralytics omits keys early in training."""
     value = metrics.get(key)
     if value is None:
@@ -255,6 +256,51 @@ def _epoch_event(
         ),
         "val_accuracy": _first_present(result.map50_95, result.map50, default=0.0),
     }
+
+
+def _epoch_result(
+    epoch: int, metrics: Mapping[str, Any], train_metrics: Mapping[str, Any]
+) -> DetectionEpochResult:
+    """One epoch from Ultralytics' namespaced metrics and training losses."""
+    return DetectionEpochResult(
+        epoch=epoch,
+        map50=_extract(metrics, _MAP50_KEY),
+        map50_95=_extract(metrics, _MAP5095_KEY),
+        box_loss=_extract(metrics, _BOXLOSS_KEY),
+        precision=_extract(metrics, _PRECISION_KEY),
+        recall=_extract(metrics, _RECALL_KEY),
+        **{k: _extract(train_metrics, v) for k, v in _TRAIN_LOSS_KEYS.items()},
+        **{k: _extract(metrics, v) for k, v in _VAL_LOSS_KEYS.items()},
+    )
+
+
+def _with_logged_epochs(
+    history: list[DetectionEpochResult], run_dir: Path, last_epoch: int
+) -> list[DetectionEpochResult]:
+    """Complete ``history`` up to ``last_epoch`` from Ultralytics' results.csv.
+
+    run.json is written when a fit ends, so a continuation whose process died
+    left its epochs only in the log Ultralytics appends to, while ``last.pt``
+    had already moved on. An epoch run.json holds is never replaced, and one
+    past the checkpoint is trained again, so it is not taken.
+    """
+    missing = set(range(1, last_epoch + 1)) - {h.epoch for h in history}
+    if not missing:
+        return history
+    found: dict[int, DetectionEpochResult] = {}
+    try:
+        with (run_dir / "results.csv").open(encoding="utf-8", newline="") as log:
+            for row in csv.DictReader(log):
+                # A row the kill cut short, or glued to the next one.
+                if None in row or None in row.values():
+                    continue
+                metrics = {name.strip(): value for name, value in row.items()}
+                epoch = int(metrics["epoch"])
+                if epoch in missing:
+                    found[epoch] = _epoch_result(epoch, metrics, metrics)
+    except (OSError, ValueError, KeyError, csv.Error) as exc:
+        logger.warning("Could not read the epoch log of {}: {}", run_dir, exc)
+    return sorted([*history, *found.values()], key=lambda h: h.epoch)
 
 
 def _ultralytics_lr(trainer: Any) -> float | None:
@@ -479,6 +525,10 @@ class DetectionTrainer:
             # epochs already recorded have to come back from run.json or the run
             # would end up with a history that begins mid-training.
             history = self._history_from_run_json(run_dir)
+            state = getattr(model, "ckpt", None)
+            if isinstance(state, dict):
+                # The checkpoint's epoch is 0-based.
+                history = _with_logged_epochs(history, run_dir, int(state["epoch"]) + 1)
             logger.info(
                 "Resuming {} at epoch {} of {}.",
                 run_dir.name,
@@ -622,27 +672,10 @@ class DetectionTrainer:
         """Record the backend metrics once per epoch and report progress."""
         epoch = int(getattr(trainer, "epoch", len(history))) + 1
         metrics: dict[str, Any] = getattr(trainer, "metrics", {}) or {}
-        map50 = _extract(metrics, _MAP50_KEY)
-        map95 = _extract(metrics, _MAP5095_KEY)
-        box_loss = _extract(metrics, _BOXLOSS_KEY)
         # `trainer.metrics` only holds what the validator returned, so the
         # training losses are not in it: Ultralytics keeps their running
         # mean in `trainer.tloss` and labels it through `label_loss_items`.
-        train_metrics = _train_loss_metrics(trainer)
-        train_losses = {
-            k: _extract(train_metrics, v) for k, v in _TRAIN_LOSS_KEYS.items()
-        }
-        val_losses = {k: _extract(metrics, v) for k, v in _VAL_LOSS_KEYS.items()}
-        result = DetectionEpochResult(
-            epoch=epoch,
-            map50=map50,
-            map50_95=map95,
-            box_loss=box_loss,
-            precision=_extract(metrics, _PRECISION_KEY),
-            recall=_extract(metrics, _RECALL_KEY),
-            **train_losses,
-            **val_losses,
-        )
+        result = _epoch_result(epoch, metrics, _train_loss_metrics(trainer))
         # On a resumed run the seeded history can overlap what Ultralytics
         # re-reports, so the epoch replaces its own record instead of
         # appending a second one under the same number.
