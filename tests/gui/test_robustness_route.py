@@ -313,6 +313,27 @@ class TestTheRoute:
         assert body["tests"] == _read(run_dir)["tests"]
         assert len(body["tests"]) == 2
 
+    def test_it_does_not_need_the_initial_weights_of_the_training(
+        self, run_dir: Path
+    ) -> None:
+        """The checkpoint holds every weight; the file the run started from may be gone."""
+        from visionforge.gui.server import app
+
+        record = _read(run_dir)
+        gone = str(run_dir / "deleted.pth")
+        record["config"]["model"]["weights_path"] = gone
+        (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+        with patch("visionforge.gui.api.routes._MODELS_DIR", run_dir.parent.parent):
+            response = TestClient(app).post(
+                f"/api/runs/{run_dir.name}/robustness",
+                json={"perturbations": ["jpeg"], "severities": [1]},
+            )
+        assert response.status_code == 200, response.text
+        after = _read(run_dir)
+        assert len(after["tests"]) == 2
+        # The record still says what the run trained with.
+        assert after["config"] == record["config"]
+
     def test_404_on_an_unknown_run(self, tmp_path: Path) -> None:
         from visionforge.gui.server import app
 

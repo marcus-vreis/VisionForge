@@ -4,6 +4,7 @@ No ``from __future__ import annotations``: ``ProfileDep`` is built inside the
 builder, and FastAPI resolves string annotations against module globals only.
 """
 
+import re
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -14,6 +15,7 @@ from loguru import logger
 
 from visionforge.core.dataset_fingerprint import dataset_identity
 from visionforge.core.history_keys import upgrade_run_history
+from visionforge.core.public_run_record import without_local_paths
 from visionforge.core.run_record_version import load_run_record
 from visionforge.gui.api.attachment import attachment_headers
 from visionforge.gui.api.evidence_routes import EvidenceExports
@@ -56,6 +58,12 @@ from visionforge.gui.api.schemas import (
 )
 from visionforge.gui.server_mode import mode_of
 from visionforge.utils.messages import LANG_HEADER, parse_lang, tr, using_lang
+
+# The header of a Python traceback and its frames, which are indented.
+_PYTHON_TRACEBACK = re.compile(
+    r"^.*Traceback \(most recent call last\):.*\n(?:(?:[ \t].*)?\n)*", re.M
+)
+_NATIVE_STACK = re.compile(r"^.*\(most recent call first\):", re.M)
 
 
 def build_runs_router(
@@ -225,6 +233,22 @@ def _run_warnings(data: dict[str, Any]) -> list[RunWarning]:
     return warnings
 
 
+def _run_error(data: dict[str, Any]) -> str | None:
+    """Why the run failed (ADR-182), or None when the record does not say.
+
+    The record keeps the message as it was raised. What is a traceback in it (a
+    loader worker's, the native stack of a torch error) is left out, and a local
+    path that ``without_local_paths`` recognizes is reduced to its final name.
+    """
+    error = data.get("error")
+    if not isinstance(error, str):
+        return None
+    # A native stack ends the message; after a Python one comes its exception.
+    message = _NATIVE_STACK.split(error, maxsplit=1)[0]
+    message = _PYTHON_TRACEBACK.sub("", message).strip()
+    return str(without_local_paths(message)) or None
+
+
 def read_mlflow_status(run_dir: Path) -> MlflowStatus | None:
     """Read optional tracking diagnostics from a regular file inside the run."""
     sidecar = run_dir / "tracking.json"
@@ -295,6 +319,7 @@ def _build_run_detail(
         group=data.get("group") if isinstance(data.get("group"), dict) else None,
         dataset_cleanup=_dataset_cleanup(data),
         warnings=_run_warnings(data),
+        error=_run_error(data),
         task=task,
         can_reveal=can_reveal(host),
         metric_directions=metric_directions(task, metrics, history),

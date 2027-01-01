@@ -478,8 +478,9 @@ class TestConsumers:
             for child in group["children"]:
                 written |= set(_read(Path(child["run_dir"]) / "run.json"))
         read = set().union(*READS.values()) - {"*"}
-        # Each is optional by declaration: an import, a server job, a small test split.
-        assert read - written == {"dataset_cleanup", "metric_cis", "origin"}
+        # Each is optional by declaration: an import, a server job, a small test split,
+        # a run that failed.
+        assert read - written == {"dataset_cleanup", "error", "metric_cis", "origin"}
         assert all(not FIELDS[name].in_runs for name in read - written)
 
     def test_an_imported_bundle_is_listed_with_its_origin(

@@ -131,10 +131,12 @@ def open_preview_image(path: Path) -> Any:
     """
     from PIL import Image
 
+    from visionforge.core.image_quality import DECODE_ERRORS
+
     try:
         with Image.open(path) as opened:
             return opened.convert("RGB")
-    except (OSError, ValueError, Image.DecompressionBombError) as exc:
+    except DECODE_ERRORS as exc:
         raise HTTPException(
             400, tr("preview.unreadable_image", name=path.name)
         ) from exc
@@ -1036,6 +1038,8 @@ def _sample_mask_class_ids(mask_dir: Path) -> list[int]:
     import numpy as np
     from PIL import Image
 
+    from visionforge.core.image_quality import DECODE_ERRORS
+
     class_ids: set[int] = set()
     sampled = 0
     for path in sorted(mask_dir.iterdir()):
@@ -1049,7 +1053,7 @@ def _sample_mask_class_ids(mask_dir: Path) -> list[int]:
                 if values.ndim == 2:
                     class_ids.update(int(value) for value in np.unique(values))
             sampled += 1
-        except OSError:
+        except DECODE_ERRORS:
             continue
     return sorted(class_ids)
 

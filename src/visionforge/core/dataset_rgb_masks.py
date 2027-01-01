@@ -48,6 +48,7 @@ from visionforge.core.dataset_derived import (
 )
 from visionforge.core.dataset_explorer import SPLIT_NAMES
 from visionforge.core.dataset_fingerprint import fingerprint_dataset
+from visionforge.core.image_quality import DECODE_ERRORS
 from visionforge.core.mask_stats import list_pairs
 
 Color = tuple[int, int, int]
@@ -248,7 +249,7 @@ def _mask_colors(path: Path) -> tuple[bool, dict[int, int]] | None:
                 mask.load()
                 return False, {}
             rgb = np.asarray(mask.convert("RGB"))
-    except (OSError, ValueError, Image.DecompressionBombError):
+    except DECODE_ERRORS:
         logger.warning("Could not open {}", path.name)
         return None
     values, counts = np.unique(_pack(rgb), return_counts=True)

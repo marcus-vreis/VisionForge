@@ -313,7 +313,7 @@ on every field being plain JSON.
 | `group_kind` | string | optional | `core/run_groups`, on each fold's run of a K-fold (`kfold`) | bundle and reproduce (refuses a fold alone) | unreleased (after v0.23.0) |
 | `fold` | integer | optional | `core/run_groups`, on each fold's run of a K-fold | reproduce (the refusal of a fold) | unreleased (after v0.23.0) |
 | `origin` | object | optional | `core/experiment_bundle.import_experiment_bundle` | history list | v0.21.0 |
-| `error` | string | optional | `record_fit_failure`, next to `status: failed` | none found | v0.22.0 |
+| `error` | string | optional | `record_fit_failure`, next to `status: failed` | history detail | v0.22.0 |
 | `transfer_learning` | object | optional | `blocks/transfer_learning` (that block only) | none found | v0.1.0 |
 | `dataset_cleanup` | array | optional | `gui/api/upload_cleanup` (server mode, ADR-249) | history detail | unreleased (after v0.23.0) |
 <!-- run-json-contract:end -->

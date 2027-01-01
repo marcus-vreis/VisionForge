@@ -33,6 +33,15 @@ começam abertos; a pasta da execução e o checkpoint, o ambiente (versões de
 Python, torch e das demais bibliotecas, GPU, commit do git) e o pipeline de
 imagem abrem com um clique.
 
+Numa execução que falhou, a **Causa da falha** aparece no topo, junto do
+estado: o tipo do erro e a mensagem gravados no `run.json` (`error`), sem o
+traceback e com os caminhos locais reconhecidos reduzidos ao nome final. São
+reconhecidos os do Windows, os de rede e, no Linux e no macOS, os que começam em
+pastas como `/home`, `/Users`, `/mnt` e `/tmp`. Um caminho de outra pasta, como
+`/data/...`, aparece inteiro, e um com espaço no nome pode aparecer em parte:
+confira a mensagem antes de compartilhar a tela. O arquivo guarda a mensagem como
+ela veio. Uma execução que falhou e não gravou a causa mostra só o estado.
+
 Quando a execução registrou algum aviso, o bloco **Avisos** aparece logo acima
 das métricas: por exemplo, modelo que previu a mesma classe para tudo, loss que
 quase não caiu, métrica não finita que parou o treino ou lote de uma imagem só

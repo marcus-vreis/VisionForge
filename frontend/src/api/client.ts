@@ -1451,6 +1451,9 @@ export interface RunDetail {
   dataset_cleanup?: DatasetCleanup[];
   /** What the run warned about (ADR-099). Absent on an older server. */
   warnings?: RunWarning[];
+  /** Why a failed run failed (ADR-182). Null when the record does not say;
+   *  absent on an older server. */
+  error?: string | null;
   /** The task family: a built-in name, or `custom:<key>` for a researcher's own
    *  task. Absent from a server older than the comparison by task. */
   task?: string;

@@ -89,6 +89,26 @@ describe("what the run warned about", () => {
   });
 });
 
+describe("why a failed run failed", () => {
+  const block = () => page.all().filter((n) => n.getAttribute("data-run-failure") !== null);
+
+  it("is said beside the status, with the recorded message", async () => {
+    const error = "RuntimeError: CUDA out of memory.";
+    const text = await open({ ...detail, status: "failed", error, warnings: [] });
+    expect(block().map((n) => n.textContent)).toEqual([`${pt.runDetail.failureCause}${error}`]);
+    expect(text.indexOf(pt.runDetail.runStatus.failed)).toBeLessThan(text.indexOf(error));
+    expect(text.indexOf(error)).toBeLessThan(text.indexOf(pt.runDetail.metrics.title));
+  });
+
+  it("is absent when the record does not say, and from a server that does not send it", async () => {
+    await open({ ...detail, status: "failed", error: null });
+    expect(block()).toEqual([]);
+    await page.unmount();
+    await open({ ...detail, status: "failed" });
+    expect(block()).toEqual([]);
+  });
+});
+
 describe("the actions of a finished run", () => {
   it("are all there for a classification run", async () => {
     const text = await open(detail);

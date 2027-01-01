@@ -157,8 +157,9 @@ def build_evaluation_router(
     ) -> GradCamResponse:
         """Generate Grad-CAM overlays for sample images using this run's checkpoint.
 
-        Classification-only (detection/regression/segmentation/anomaly have no
-        softmax-classifier CAM path). Overlays are written to ``<run_dir>/gradcam/``.
+        Classification, regression and segmentation; detection, anomaly and a
+        researcher's own task are refused (ADR-053). Overlays are written to
+        ``<run_dir>/gradcam/``, under the input folder's own subfolders.
         """
         run_dir = _checkpoint_run_dir(find_run_dir, run_id, profile, "gradcam")
         return await _run_off_loop(

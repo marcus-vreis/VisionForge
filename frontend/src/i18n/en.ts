@@ -1907,6 +1907,8 @@ export const en: Dict = {
       actual: "actual",
       predicted: "predicted",
     },
+    // Above the message a failed run recorded in `error` (components/RunFailure.tsx).
+    failureCause: "Cause of the failure",
     // What the run recorded in `warnings` (components/RunWarnings.tsx). Keys are
     // the backend's codes (core/training_health.py, core/lone_batch.py); the
     // recorded message, with the run's own numbers, is shown under the heading.
