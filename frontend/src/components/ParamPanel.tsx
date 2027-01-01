@@ -56,6 +56,7 @@ import {
   withAxisStart,
   withLrMultiplier,
 } from "../lib/grid-axis";
+import { renamedRow, rowsFor } from "../lib/named-rows";
 import { learningRatePlanRequest, rateIsPerModel } from "../lib/lr-plan";
 import { WhenToUse, type WhenToUseKey } from "./WhenToUse";
 import {
@@ -1008,6 +1009,11 @@ function RandomSearchFields({
   const seed = typeof value["seed"] === "number" ? (value["seed"] as number) : 42;
   const space = (value["search_space"] ?? {}) as Record<string, RandomParamDef>;
   const entries = Object.entries(space);
+  const names = Object.keys(space);
+  const [knownRows, setRows] = useState(() => rowsFor([], names));
+  // Follows the space wherever it changes: here, or a config loaded over it.
+  const rows = rowsFor(knownRows, names);
+  if (rows !== knownRows) setRows(rows);
 
   const setSpace = (next: Record<string, RandomParamDef>) =>
     onChange({ ...value, search_space: next });
@@ -1019,6 +1025,7 @@ function RandomSearchFields({
     for (const [k, v] of entries) {
       next[k === oldKey ? newKey : k] = v;
     }
+    setRows(renamedRow(rows, oldKey, newKey));
     setSpace(next);
   };
 
@@ -1146,11 +1153,11 @@ function RandomSearchFields({
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {entries.map(([key, def]) => (
+          {rows.map(({ id, name: key }) => (
             <RandomSearchRow
-              key={key}
+              key={id}
               paramKey={key}
-              def={def}
+              def={space[key]}
               onRenameKey={(nk) => renameKey(key, nk)}
               onChangeType={(type) => setParamType(key, type)}
               onChangeField={(field, raw) => setParamField(key, field, raw)}
@@ -1192,10 +1199,10 @@ function RandomSearchRow({
         alignItems: "center",
       }}
     >
-      <input
-        type="text"
+      {/* Read on leaving it: a name half typed can be another row's. */}
+      <DraftInput
         value={paramKey}
-        onChange={(e) => onRenameKey(e.target.value)}
+        onCommit={onRenameKey}
         placeholder={t.paramPanel.randomSearch.keyPlaceholder}
         style={rsInputStyle}
       />
