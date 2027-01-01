@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query
 from fastapi.responses import StreamingResponse
 
 from visionforge.gui.api.dataset_scope import current_scope
@@ -20,8 +20,10 @@ from visionforge.gui.api.execution import (
     _is_settling,
     _run_state,
     _sse_generator,
+    drop_job,
     latest_run_of,
     profile_of_run,
+    waiting_job,
 )
 from visionforge.gui.api.http_responses import (
     CONFLICT_TEXT,
@@ -162,10 +164,11 @@ async def get_queue() -> QueueSnapshot:
     },
     tags=[TAG_EXPERIMENTS],
 )
-async def cancel_queued_run(run_id: str) -> dict[str, str]:
+async def cancel_queued_run(run_id: str, background: BackgroundTasks) -> dict[str, str]:
     """Stop a job, whether it is waiting or already training.
 
-    A pending job is dropped. A running one is asked to stop at the boundary its
+    A pending job is dropped, and a dataset sent to be deleted after its run that
+    was waiting only for it goes too (ADR-249), after the answer. A running one is asked to stop at the boundary its
     ``stop_at`` names and keeps the best checkpoint it has earned (ADR-088,
     ADR-111), so a 200 here means the request was delivered, not that training
     has already ended.
@@ -175,12 +178,16 @@ async def cancel_queued_run(run_id: str) -> dict[str, str]:
             never submitted. 409 if the job is running and cannot be stopped
             (``stop_at`` is null); nothing is asked of it.
     """
+    seen = _visible_run(run_id) or run_id
+    waiting = waiting_job(seen)
     try:
-        found = _LANES.cancel(_visible_run(run_id) or run_id)
+        found = _LANES.cancel(seen)
     except NotStoppableError:
         raise HTTPException(409, tr("queue.not_stoppable")) from None
     if not found:
         raise HTTPException(404, tr("queue.unknown_id"))
+    if waiting is not None and waiting.datasets:
+        background.add_task(drop_job, waiting)
     return {"run_id": run_id, "status": "cancelled"}
 
 
