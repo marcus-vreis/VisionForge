@@ -569,6 +569,24 @@ def recording_failure(run_dir: Path) -> Iterator[None]:
         logger.warning("Could not record the failed run {}: {}", run_dir.name, failure)
 
 
+def with_checkpoint(
+    model: nn.Module, model_path: Path, score: Callable[[], Any]
+) -> None:
+    """Call ``score`` with the checkpoint's weights in ``model``, then undo it."""
+    core = model.module if isinstance(model, nn.DataParallel) else model
+    own = {
+        name: value.detach().to("cpu", copy=True)
+        if isinstance(value, torch.Tensor)
+        else value
+        for name, value in core.state_dict().items()
+    }
+    core.load_state_dict(torch.load(model_path, map_location="cpu", weights_only=True))
+    try:
+        score()
+    finally:
+        core.load_state_dict(own)
+
+
 def finish_checkpoint_writes(
     run_dir: Path,
     cancel_token: CancellationToken | None,
@@ -950,6 +968,8 @@ def fit_training[Result](
             run_dir, cancel_token, writes.pool, writes.future
         )
 
+        if history and model_path.is_file():
+            trainer._score_best_checkpoint(model, model_path, val_loader, criterion)
         health = trainer._training_warnings(history)
 
         if adapter.ensure_checkpoint is not None:
@@ -1032,6 +1052,15 @@ class GradientTrainerMethods(TrainingOutput):
     _step_scheduler = staticmethod(step_scheduler)
     _scheduler_state_dict = staticmethod(scheduler_state_dict)
     _finish_checkpoint_writes = staticmethod(finish_checkpoint_writes)
+
+    def _score_best_checkpoint(
+        self,
+        model: nn.Module,
+        model_path: Path,
+        val_loader: Any,
+        criterion: nn.Module,
+    ) -> None:
+        """Hook for a task whose warnings read the best checkpoint's validation."""
 
     def _resolve_run_dir(
         self, resumed: ResumeState | None, resume_dir: Path | None

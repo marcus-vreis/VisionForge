@@ -3474,6 +3474,8 @@ the consequence as a measurement.
 
 **Update (2027-01-01): the run page shows the recorded warnings.** They reached `run.json` and the log, but `RunDetail` dropped the field, so a collapsed run opened in the History looked like any other. `GET /api/runs/{id}` now returns `warnings`, each with the `code` and `message` of the record; a record without the field, or with something else in it, gives an empty list, and a damaged entry is skipped. The page lists them right above the metrics, which they qualify, only when there is any. A code the interface knows gets a heading from the i18n dictionaries, and the recorded message stays below it: it says what that run saw (the epoch, the value, what to change) in one sentence, in the language the run was recorded in. An unknown code shows the message alone. A test holds the headings to the codes that `core/training_health.py` and `core/lone_batch.py` write. The content of `run.json` does not change.
 
+**Update (2027-01-01): the collapse check reads the best epoch.** It read the predictions of the last validation, while the checkpoint that is evaluated, exported and shown is the best epoch's. An early minimum of the validation loss followed by overfitting hid a `best_model.pth` that predicts one class, and a late collapse accused a good one. Classification and segmentation now keep the validation of the epoch that improved, in memory. A continuation that never improves has none, since that epoch ran in another fit, so its best checkpoint is validated once more at the end; `resume.pt` does not change. The live confusion matrix still shows the latest epoch.
+
 
 ---
 
