@@ -73,6 +73,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - GUI: um `sys.exit()` no código de uma tarefa própria (ou de um modelo de `user_models/`) encerrava o servidor inteiro, com os jobs que esperavam na fila. Agora só aquela execução termina como falha, com a mensagem do `sys.exit`, e a fila segue ([ADR-075](docs/dev/DECISIONS.md)).
 - GUI: com a memória da GPU cheia (pelo treino em andamento ou por outro programa), pôr outro treino na fila, mesmo em CPU ou no Colab, podia responder 500. Agora ele entra na fila; só um contexto CUDA quebrado recusa o envio ([ADR-122](docs/dev/DECISIONS.md)).
 - Modo servidor, dataset marcado para apagar depois do treino: um treino enviado enquanto a pasta era medida, antes da exclusão, era aceito e perdia o dataset; quanto maior a pasta, maior o intervalo. Agora a pasta sai do lugar antes de ser medida, e a fila é relida a cada dataset: quem já esperava na fila mantém o dataset, e quem chega depois é recusado no envio ([ADR-249](docs/dev/DECISIONS.md)).
+- Predição em lote de regressão: os filtros de `data.preprocessing` (tons de cinza, CLAHE, wavelet...) com que o modelo foi treinado e avaliado não eram aplicados às imagens da pasta, e o CSV saía com valores errados, sem aviso. Agora são aplicados. Refaça os CSVs de runs treinados com filtro; sem filtro, nada muda ([ADR-041](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

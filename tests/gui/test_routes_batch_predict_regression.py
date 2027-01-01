@@ -4,6 +4,7 @@ import csv
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 import torch
 from PIL import Image
@@ -85,6 +86,63 @@ class TestRegressionBatchPredict:
         for row in rows:
             float(row["height"])
             float(row["weight"])
+
+
+@pytest.mark.parametrize("steps", [[], [{"kind": "grayscale"}]])
+def test_the_folder_goes_through_the_filters_the_run_was_scored_with(
+    tmp_path: Path, steps: list[dict[str, str]]
+) -> None:
+    from visionforge.core.regression_data import RegressionDataModule
+    from visionforge.gui.api.torch_batch_predict import batch_predict_regression_run
+    from visionforge.models.regression_factory import RegressionModelFactory
+    from visionforge.utils.regression_config import RegressionConfig
+
+    images = tmp_path / "ds" / "images"
+    images.mkdir(parents=True)
+    rng = np.random.default_rng(0)
+    for i in range(3):
+        pixels = rng.integers(0, 255, (40, 40, 3), dtype=np.uint8)
+        Image.fromarray(pixels).save(images / f"{i}.png")
+    rows = "image,target\n" + "".join(f"{i}.png,{i}\n" for i in range(3))
+    for split in ("train", "val", "test"):
+        (tmp_path / "ds" / f"{split}.csv").write_text(rows, encoding="utf-8")
+    cfg = RegressionConfig.model_validate(
+        {
+            "model": {"pretrained": False},
+            "data": {
+                "base_dir": str(tmp_path / "ds"),
+                "num_workers": 0,
+                "pin_memory": False,
+                "transforms": {"image_size": 32},
+                "preprocessing": {"steps": steps},
+            },
+            "output": {"models_dir": str(tmp_path / "out")},
+            "device": {"kind": "cpu"},
+        }
+    )
+    torch.manual_seed(0)
+    model = RegressionModelFactory.create(cfg.model).eval()
+    torch.save(model.state_dict(), tmp_path / "m.pth")
+    loader = RegressionDataModule(cfg).test_loader()
+    assert loader is not None
+    batch, _ = next(iter(loader))
+    with torch.no_grad():
+        expected = model(batch).squeeze(1).tolist()  # what test_* metrics score
+
+    batch_predict_regression_run(
+        run_name="r",
+        data={
+            "config": cfg.model_dump(mode="json"),
+            "artifacts": {"model": str(tmp_path / "m.pth")},
+        },
+        input_dir=images,
+        output_csv=tmp_path / "pred.csv",
+        recursive=False,
+    )
+
+    with (tmp_path / "pred.csv").open(encoding="utf-8") as f:
+        got = [float(r["target"]) for r in csv.DictReader(f)]
+    assert got == pytest.approx(expected, abs=1e-4)
 
 
 class TestBatchPredictUnsupportedTasks:
