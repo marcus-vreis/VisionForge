@@ -51,6 +51,7 @@ from visionforge.gui.api.schemas import (
     MlflowStatus,
     RunDetail,
     RunSummary,
+    RunWarning,
     WandbStatus,
 )
 from visionforge.gui.server_mode import mode_of
@@ -210,6 +211,20 @@ def _dataset_cleanup(data: dict[str, Any]) -> list[DatasetCleanup]:
     return cleanup
 
 
+def _run_warnings(data: dict[str, Any]) -> list[RunWarning]:
+    """The warnings the run recorded (ADR-099); a damaged entry is skipped."""
+    entries = data.get("warnings")
+    if not isinstance(entries, list):
+        return []
+    warnings: list[RunWarning] = []
+    for entry in entries:
+        try:
+            warnings.append(RunWarning.model_validate(entry))
+        except ValueError:
+            continue
+    return warnings
+
+
 def read_mlflow_status(run_dir: Path) -> MlflowStatus | None:
     """Read optional tracking diagnostics from a regular file inside the run."""
     sidecar = run_dir / "tracking.json"
@@ -279,6 +294,7 @@ def _build_run_detail(
         group_id=data.get("group_id"),
         group=data.get("group") if isinstance(data.get("group"), dict) else None,
         dataset_cleanup=_dataset_cleanup(data),
+        warnings=_run_warnings(data),
         task=task,
         can_reveal=can_reveal(host),
         metric_directions=metric_directions(task, metrics, history),
