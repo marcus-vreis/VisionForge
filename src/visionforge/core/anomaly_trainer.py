@@ -383,16 +383,21 @@ class AnomalyTrainer(training_loop.TrainingOutput):
                 if self._autoencoder_early_stopping_reached(patience):
                     logger.info("Early stopping at epoch {}.", epoch)
                     break
-        except training_loop.NonFiniteMetricError as error:
-            self._record_non_finite(error, model_path, history, best_epoch)
+            if not is_cancelled(cancel_token):
+                resume.clear_resume_state(run_dir)
+            return self._build_autoencoder_result(
+                model, model_path, history, best_epoch, stopped
+            )
+        except Exception as error:
+            with training_loop.recording_failure(run_dir):
+                self._record_failure(
+                    error,
+                    model_path,
+                    history,
+                    best_epoch,
+                    trained=len(history) >= start_epoch,
+                )
             raise
-
-        if not is_cancelled(cancel_token):
-            resume.clear_resume_state(run_dir)
-
-        return self._build_autoencoder_result(
-            model, model_path, history, best_epoch, stopped
-        )
 
     def _report_autoencoder_epoch(
         self,
@@ -468,14 +473,16 @@ class AnomalyTrainer(training_loop.TrainingOutput):
         n = len(train_loader)
         return total / n if n > 0 else 0.0
 
-    def _record_non_finite(
+    def _record_failure(
         self,
-        error: training_loop.NonFiniteMetricError,
+        error: Exception,
         model_path: Path,
         history: list[AnomalyEpochResult],
         best_epoch: int,
+        *,
+        trained: bool,
     ) -> None:
-        """Leave a failed run.json that names the epoch and the metric (ADR-182)."""
+        """Leave a failed run.json with the error and the epochs that ran (ADR-182)."""
         best = next((r for r in history if r.epoch == best_epoch), None)
         failed = AnomalyTrainResult(
             best_epoch=best_epoch,
@@ -484,10 +491,14 @@ class AnomalyTrainer(training_loop.TrainingOutput):
             device_used=self._device_label,
             history=history,
             model_path=model_path,
-            warnings=[error.health_warning().to_dict()],
         )
-        self._write_run_json(model_path.parent, failed)
-        training_loop.record_non_finite_failure(model_path.parent, error)
+        run_dir = model_path.parent
+        training_loop.record_failed_fit(
+            run_dir,
+            error,
+            lambda: self._write_run_json(run_dir, failed),
+            trained=trained,
+        )
 
     def _build_autoencoder_result(
         self,

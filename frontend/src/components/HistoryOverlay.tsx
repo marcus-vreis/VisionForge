@@ -815,12 +815,12 @@ export function HistoryOverlay({
   const [selection, setSelection] = useState<string[]>([]);
   const [compareActiveIds, setCompareActiveIds] = useState<string[] | null>(null);
   const [query, setQuery] = useState("");
-  const [taskFilter, setTaskFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [blockFilter, setBlockFilter] = useState<string>("all");
+  const [taskChoice, setTaskFilter] = useState<string>("all");
+  const [statusChoice, setStatusFilter] = useState<string>("all");
+  const [blockChoice, setBlockFilter] = useState<string>("all");
   // The raw `run.task` within a family — `binary` vs `multiclass` inside
   // Classificação. Only meaningful where the family has more than one.
-  const [subtypeFilter, setSubtypeFilter] = useState<string>("all");
+  const [subtypeChoice, setSubtypeFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<SortKey>("recent");
   const [pendingDeletes, setPendingDeletes] = useState<RunSummary[] | null>(null);
   const [deletingIds, setDeletingIds] = useState<string[]>([]);
@@ -968,6 +968,44 @@ export function HistoryOverlay({
   // seeds are never counted twice. A search that only a seed matches keeps its
   // group, so the match has somewhere to be shown.
   const entries = foldGroups(runs);
+  const taskCounts = entries.reduce<Record<string, number>>((acc, { run: r }) => {
+    const f = taskFamily(r.task);
+    acc[f] = (acc[f] ?? 0) + 1;
+    return acc;
+  }, {});
+  const knownRunIds = new Set(runs.map((r) => r.run_id));
+  // Built-in families in the GUI's own order, then the researcher's custom
+  // tasks alphabetically after them.
+  const presentFamilies = new Set(Object.keys(taskCounts));
+  const availableTasks = [
+    ...FAMILY_ORDER.filter((f) => presentFamilies.has(f)),
+    ...Array.from(presentFamilies).filter((f) => f.startsWith("custom:")).sort(),
+  ];
+
+  // A choice lasts while there are runs under it. Once the last one is deleted
+  // its chip or tab is gone too, and the empty list would have no way out.
+  const standing = (choice: string, options: readonly string[]) =>
+    options.includes(choice) ? choice : "all";
+  const taskFilter = standing(taskChoice, availableTasks);
+
+  // Status and block options are derived from the runs of the *active tab*, so
+  // a tab never offers a filter that would empty its own list.
+  const listedRuns = entries.map((e) => e.run);
+  const tabRuns =
+    taskFilter === "all"
+      ? listedRuns
+      : listedRuns.filter((r) => taskFamily(r.task) === taskFilter);
+  const availableStatuses = Array.from(new Set(tabRuns.map((r) => r.status))).sort();
+  const availableBlocks = Array.from(
+    new Set(tabRuns.map((r) => r.block ?? "classification")),
+  ).sort();
+  // Classification records `binary`/`multiclass`/`multilabel` as its task, so
+  // inside that tab the raw value is a real second dimension to filter by.
+  const availableSubtypes = Array.from(new Set(tabRuns.map((r) => r.task))).sort();
+  const statusFilter = standing(statusChoice, availableStatuses);
+  const blockFilter = standing(blockChoice, availableBlocks);
+  const subtypeFilter = standing(subtypeChoice, availableSubtypes);
+
   const filteredEntries = (() => {
     if (entries.length === 0) return entries;
     const q = query.trim().toLowerCase();
@@ -995,34 +1033,6 @@ export function HistoryOverlay({
     return sorted;
   })();
 
-  const taskCounts = entries.reduce<Record<string, number>>((acc, { run: r }) => {
-    const f = taskFamily(r.task);
-    acc[f] = (acc[f] ?? 0) + 1;
-    return acc;
-  }, {});
-  const knownRunIds = new Set(runs.map((r) => r.run_id));
-  // Built-in families in the GUI's own order, then the researcher's custom
-  // tasks alphabetically after them.
-  const presentFamilies = new Set(Object.keys(taskCounts));
-  const availableTasks = [
-    ...FAMILY_ORDER.filter((f) => presentFamilies.has(f)),
-    ...Array.from(presentFamilies).filter((f) => f.startsWith("custom:")).sort(),
-  ];
-
-  // Status and block options are derived from the runs of the *active tab*, so
-  // a tab never offers a filter that would empty its own list.
-  const listedRuns = entries.map((e) => e.run);
-  const tabRuns =
-    taskFilter === "all"
-      ? listedRuns
-      : listedRuns.filter((r) => taskFamily(r.task) === taskFilter);
-  const availableStatuses = Array.from(new Set(tabRuns.map((r) => r.status))).sort();
-  const availableBlocks = Array.from(
-    new Set(tabRuns.map((r) => r.block ?? "classification")),
-  ).sort();
-  // Classification records `binary`/`multiclass`/`multilabel` as its task, so
-  // inside that tab the raw value is a real second dimension to filter by.
-  const availableSubtypes = Array.from(new Set(tabRuns.map((r) => r.task))).sort();
   const activeFilterCount =
     (query !== "" ? 1 : 0) +
     (statusFilter !== "all" ? 1 : 0) +
@@ -1395,6 +1405,9 @@ export function HistoryOverlay({
           {/* Detail panel takes over when a run is selected. */}
           {selectedRunId && !compareActiveIds && (
             <RunDetailPanel
+              // A page per run: what one started (a test, an export) and is
+              // still to answer must not land on the page of the next.
+              key={selectedRunId}
               runId={selectedRunId}
               onBack={() => {
                 setSelectedRunId(backTo);

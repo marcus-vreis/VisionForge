@@ -23,7 +23,7 @@ from visionforge.core.resume import (
     ResumeState,
     clear_resume_state,
 )
-from visionforge.core.run_record_file import write_run_record
+from visionforge.core.run_record_file import write_fit_record
 from visionforge.core.run_trackers import RunTracker, TrackerFactory
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import (
@@ -315,58 +315,60 @@ class Trainer:
                 ),
                 training_loop.MetricPolicy("val_loss"),
             )
-        except training_loop.NonFiniteMetricError as error:
-            self._record_non_finite(error, state, run_dir, model_path, data_module, tb)
+            if not is_cancelled(cancel_token):
+                clear_resume_state(run_dir)
+
+            train_result = TrainResult(
+                stopped=stopped,
+                best_epoch=state.best_epoch,
+                best_val_loss=state.best_metric,
+                total_epochs=len(history),
+                device_used=self._device_label,
+                history=history,
+                model_path=model_path,
+            )
+            self._finish_training(
+                train_result, run_dir, data_module, writes.pool, writes.future
+            )
+        except Exception as error:
+            with training_loop.recording_failure(run_dir):
+                self._record_failure(error, state, run_dir, model_path, data_module, tb)
             raise
-        best_val_loss, best_epoch = state.best_metric, state.best_epoch
+        # Deliberately the epochs that ran, not the configured total that
+        # `epoch_end` carries: on a stopped run the two differ, and the
+        # difference is how the overlay tells "stopped" from "finished"
+        # (lib/run-control.ts, ADR-111).
+        training_loop.close_training(tb, self._device, progress_callback, len(history))
+        return train_result
 
-        if not is_cancelled(cancel_token):
-            clear_resume_state(run_dir)
-
-        train_result = TrainResult(
-            stopped=stopped,
-            best_epoch=best_epoch,
-            best_val_loss=best_val_loss,
-            total_epochs=len(history),
-            device_used=self._device_label,
-            history=history,
-            model_path=model_path,
-        )
-        return self._finish_training(
-            train_result,
-            run_dir,
-            data_module,
-            tb,
-            writes.pool,
-            writes.future,
-            progress_callback,
-        )
-
-    def _record_non_finite(
+    def _record_failure(
         self,
-        error: training_loop.NonFiniteMetricError,
+        error: Exception,
         state: training_loop.EpochState[EpochResult],
         run_dir: Path,
         model_path: Path,
         data_module: Any,
         tb: TensorBoardLogger,
     ) -> None:
-        """Leave a failed run.json that names the epoch and the metric (ADR-182)."""
+        """Leave a failed run.json with the error and the epochs that ran (ADR-182)."""
+        failed = TrainResult(
+            stopped=False,
+            best_epoch=state.best_epoch,
+            best_val_loss=state.best_metric,
+            total_epochs=len(state.history),
+            device_used=self._device_label,
+            history=state.history,
+            model_path=model_path,
+        )
         try:
-            failed = TrainResult(
-                stopped=False,
-                best_epoch=state.best_epoch,
-                best_val_loss=state.best_metric,
-                total_epochs=len(state.history),
-                device_used=self._device_label,
-                history=state.history,
-                model_path=model_path,
-                warnings=[error.health_warning().to_dict()],
+            training_loop.record_failed_fit(
+                run_dir,
+                error,
+                lambda: self._write_run_json(
+                    run_dir, failed, getattr(data_module, "class_names", None)
+                ),
+                trained=state.trained,
             )
-            self._write_run_json(
-                run_dir, failed, getattr(data_module, "class_names", None)
-            )
-            training_loop.record_non_finite_failure(run_dir, error)
         finally:
             tb.close()
 
@@ -546,11 +548,9 @@ class Trainer:
         train_result: TrainResult,
         run_dir: Path,
         data_module: Any,
-        tb: TensorBoardLogger,
         save_pool: ThreadPoolExecutor,
         save_future: Future[None] | None,
-        progress_callback: Callable[[dict[str, Any]], None] | None,
-    ) -> TrainResult:
+    ) -> None:
         """Summarize health, finish checkpoint writes and publish the run."""
         health = self._health_warnings(train_result.history)
         train_result.warnings = health
@@ -565,23 +565,6 @@ class Trainer:
         self._write_run_json(
             run_dir, train_result, getattr(data_module, "class_names", None)
         )
-        tb.close()
-
-        # Release VRAM held by activations / optimizer state so back-to-back
-        # runs (grid search, model comparison) don't accumulate fragmentation.
-        if self._device.type == "cuda":
-            torch.cuda.empty_cache()
-
-        if progress_callback is not None:
-            # Deliberately the epochs that ran, not the configured total that
-            # `epoch_end` carries: on a stopped run the two differ, and the
-            # difference is how the overlay tells "stopped" from "finished"
-            # (lib/run-control.ts, ADR-111).
-            progress_callback(
-                {"event": "end", "total_epochs": len(train_result.history)}
-            )
-
-        return train_result
 
     def _compute_epoch_result(
         self,
@@ -771,7 +754,7 @@ class Trainer:
             ],
             **training_loop.run_json_tail(result),
         }
-        write_run_record(run_dir / "run.json", run_json)
+        write_fit_record(run_dir / "run.json", run_json)
 
 
 __all__ = ["Trainer", "TrainResult", "EpochResult", "resolve_device"]

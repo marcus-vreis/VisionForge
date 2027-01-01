@@ -38,7 +38,7 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
-from visionforge.core.run_record_file import write_run_record
+from visionforge.core.run_record_file import write_fit_record
 from visionforge.core.run_record_version import load_run_record
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything
@@ -537,24 +537,37 @@ class DetectionTrainer:
             cfg.epochs,
             self._device_label,
         )
-        model.train(
-            data=str(data_yaml),
-            imgsz=self._config.data.image_size,
-            device=self._device_arg(),
-            # Absolute, deliberately (ADR-079): Ultralytics resolves a *relative*
-            # project under its own settings `runs_dir`, so passing
-            # "outputs/models/<name>" wrote everything to
-            # "runs/detect/outputs/models/<name>" instead. The run directory then
-            # held only data.yaml and run.json — no plots, and no checkpoint,
-            # which is why every post-training action on a detection run reported
-            # a missing best.pt.
-            project=str(run_dir.parent.resolve()),
-            name=run_dir.name,
-            exist_ok=True,
-            verbose=False,
-            resume=resuming,
-            **self._ultralytics_train_kwargs(),
-        )
+        recorded = len(history)
+        try:
+            model.train(
+                data=str(data_yaml),
+                imgsz=self._config.data.image_size,
+                device=self._device_arg(),
+                # Absolute, deliberately (ADR-079): Ultralytics resolves a *relative*
+                # project under its own settings `runs_dir`, so passing
+                # "outputs/models/<name>" wrote everything to
+                # "runs/detect/outputs/models/<name>" instead. The run directory then
+                # held only data.yaml and run.json — no plots, and no checkpoint,
+                # which is why every post-training action on a detection run reported
+                # a missing best.pt.
+                project=str(run_dir.parent.resolve()),
+                name=run_dir.name,
+                exist_ok=True,
+                verbose=False,
+                resume=resuming,
+                **self._ultralytics_train_kwargs(),
+            )
+        except Exception as error:
+            with training_loop.recording_failure(run_dir):
+                training_loop.record_failed_fit(
+                    run_dir,
+                    error,
+                    lambda: self._write_run_json(
+                        run_dir, self._build_result(run_dir, history)
+                    ),
+                    trained=len(history) > recorded,
+                )
+            raise
         if resumable is not None:
             _put_back(checkpoint, resumable)
 
@@ -798,40 +811,49 @@ class DetectionTrainer:
                     ),
                 )
 
-        except training_loop.NonFiniteMetricError as error:
-            self._record_torchvision_non_finite(
-                error, run_dir, model_path, history, best_epoch
+            if not is_cancelled(cancel_token):
+                clear_resume_state(run_dir)
+
+            result = DetectionTrainResult(
+                stopped=stopped,
+                best_epoch=best_epoch,
+                best_map50_95=None,
+                total_epochs=len(history),
+                device_used=self._device_label,
+                history=history,
+                model_path=model_path,
+                run_dir=run_dir,
             )
+            self._finish_torchvision_training(model, result, train_losses, best_map)
+        except Exception as error:
+            with training_loop.recording_failure(run_dir):
+                self._record_torchvision_failure(
+                    error,
+                    run_dir,
+                    model_path,
+                    history,
+                    best_epoch,
+                    trained=len(history) >= start_epoch,
+                )
             raise
         finally:
             tb.close()
 
-        if not is_cancelled(cancel_token):
-            clear_resume_state(run_dir)
+        if progress_callback is not None:
+            progress_callback({"event": "end", "total_epochs": len(history)})
+        return result
 
-        result = DetectionTrainResult(
-            stopped=stopped,
-            best_epoch=best_epoch,
-            best_map50_95=None,
-            total_epochs=len(history),
-            device_used=self._device_label,
-            history=history,
-            model_path=model_path,
-            run_dir=run_dir,
-        )
-        return self._finish_torchvision_training(
-            model, result, train_losses, best_map, progress_callback
-        )
-
-    def _record_torchvision_non_finite(
+    def _record_torchvision_failure(
         self,
-        error: training_loop.NonFiniteMetricError,
+        error: Exception,
         run_dir: Path,
         model_path: Path,
         history: list[DetectionEpochResult],
         best_epoch: int,
+        *,
+        trained: bool,
     ) -> None:
-        """Leave a failed run.json that names the epoch and the metric (ADR-182)."""
+        """Leave a failed run.json with the error and the epochs that ran (ADR-182)."""
         failed = DetectionTrainResult(
             stopped=False,
             best_epoch=best_epoch,
@@ -841,10 +863,13 @@ class DetectionTrainer:
             history=history,
             model_path=model_path,
             run_dir=run_dir,
-            warnings=[error.health_warning().to_dict()],
         )
-        self._write_run_json(run_dir, failed)
-        training_loop.record_non_finite_failure(run_dir, error)
+        training_loop.record_failed_fit(
+            run_dir,
+            error,
+            lambda: self._write_run_json(run_dir, failed),
+            trained=trained,
+        )
 
     def _restore_torchvision_training(
         self,
@@ -890,8 +915,7 @@ class DetectionTrainer:
         result: DetectionTrainResult,
         train_losses: list[float | None],
         best_map: float,
-        progress_callback: Callable[[dict[str, Any]], None] | None,
-    ) -> DetectionTrainResult:
+    ) -> None:
         """Keep trained weights, render history and publish detection results."""
         run_dir = result.run_dir
         model_path = result.model_path
@@ -916,9 +940,6 @@ class DetectionTrainer:
             logger.warning("{}", warning["message"])
         result.warnings = tv_health
         self._write_run_json(run_dir, result)
-        if progress_callback is not None:
-            progress_callback({"event": "end", "total_epochs": len(history)})
-        return result
 
     def _run_torchvision_epoch(
         self,
@@ -1275,7 +1296,7 @@ class DetectionTrainer:
             ],
             **training_loop.run_json_tail(result, graphics),
         }
-        write_run_record(run_dir / "run.json", run_json)
+        write_fit_record(run_dir / "run.json", run_json)
 
 
 __all__ = [

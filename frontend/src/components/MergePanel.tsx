@@ -255,16 +255,18 @@ export function MergePanel({
   const [destName, setDestName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [starting, setStarting] = useState(false);
 
   const preview = previewJob?.state === "done" ? previewJob.result : null;
   const previewRunning = previewJob !== null && !isJobFinished(previewJob.state);
   const applyRunning = applyJob !== null && !isJobFinished(applyJob.state);
+  const busy = starting || previewRunning || applyRunning;
   const result = applyJob?.state === "done" ? applyJob.result : null;
   const previewId = previewJob?.job_id ?? null;
 
-  const fail = useCallback((m: string) => {
+  const fail = useCallback((m: string | null) => {
     setError(m);
-    setCancelling(false);
+    if (m !== null) setCancelling(false);
   }, []);
   const onPreview = useCallback((j: IncorporateJob<MergePreview>) => {
     setPreviewJob(j);
@@ -309,17 +311,31 @@ export function MergePanel({
     };
   }, [previewId, preview, valid, mappingKey]);
 
-  const startPreview = async () => {
+  /** An analysis is of one source: another one starts over, so nothing is ever
+   *  written from what the form no longer says. */
+  const discard = () => {
     setError(null);
     setPreviewJob(null);
     setApplyJob(null);
     setPlan(null);
     setRows([]);
     setDestName("");
+  };
+
+  const changeOtherDir = (value: string) => {
+    setOtherDir(value);
+    discard();
+  };
+
+  const startPreview = async () => {
+    discard();
+    setStarting(true);
     try {
       setPreviewJob(await mergePreview(form, otherDir));
     } catch (e) {
       setError(errorMessage(e));
+    } finally {
+      setStarting(false);
     }
   };
 
@@ -360,12 +376,13 @@ export function MergePanel({
               <button
                 type="button"
                 hidden={!canPick}
+                disabled={busy}
                 style={ghostButton}
                 onClick={() =>
                   void runPicker(
                     pickDatasetFolder,
                     (path) => {
-                      setOtherDir(path);
+                      changeOtherDir(path);
                       setPickNote(null);
                     },
                     { canceled: t.pickCancelled, failed: t.pickFailed },
@@ -376,7 +393,7 @@ export function MergePanel({
               </button>
               <AnalyzeButton
                 label={t.analyze}
-                disabled={otherDir.trim() === "" || previewRunning || applyRunning}
+                disabled={otherDir.trim() === "" || busy}
                 onClick={() => void startPreview()}
               />
             </>
@@ -385,7 +402,8 @@ export function MergePanel({
           <TextField
             label={t.sourceDir}
             value={otherDir}
-            onChange={setOtherDir}
+            onChange={changeOtherDir}
+            disabled={busy}
             placeholder={t.sourcePlaceholder}
             mono
           />

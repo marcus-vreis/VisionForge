@@ -4,7 +4,7 @@ import {
   ApiError,
   deleteCustomSource,
   fetchCustomSources,
-  fetchSession,
+  refreshSession,
   putCustomSource,
   unhideCustomTask,
   type CustomSources,
@@ -84,7 +84,7 @@ export function OwnTaskFiles({ onChanged }: OwnTaskFilesProps) {
     onChanged();
     try {
       // The file counts in the profile menu's disk figure.
-      setSession(await fetchSession());
+      setSession(await refreshSession());
     } catch {
       // The list is right; the figure catches up on the next load.
     }

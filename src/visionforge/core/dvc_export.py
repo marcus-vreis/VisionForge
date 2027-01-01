@@ -9,7 +9,8 @@ on this computer. A run becomes the folder ``runs/<experiment>/<run>/``:
   ``dvc metrics show``, ``dvc params diff`` and ``dvc plots show`` work across
   runs and commits;
 - in DVC: the weights, ``model.<ext>``, added with ``dvc add``; git gets the
-  small ``model.<ext>.dvc`` pointer.
+  small ``model.<ext>.dvc`` pointer. A ``.pt`` or ``.pth`` goes without the local
+  paths and address credentials pickled in it, as in the Hub export (ADR-288).
 
 The page previews the files and the export must match that preview. The export
 commits only that folder and runs ``dvc push`` when the repository has a default
@@ -30,6 +31,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,6 +40,10 @@ from typing import Any, Literal
 import yaml
 from loguru import logger
 
+from visionforge.core.checkpoint_paths import (
+    PICKLED_SUFFIXES,
+    reduce_checkpoint_paths,
+)
 from visionforge.core.experiment_bundle import contained_run_file, read_run_record
 from visionforge.core.hub_export import PreviewMismatchError
 from visionforge.core.run_report import (
@@ -52,7 +58,8 @@ DVC_FILE = "dvc.yaml"
 PARAMS_FILE = "params.yaml"
 METRICS_FILE = "metrics.json"
 HISTORY_FILE = "history.csv"
-_WEIGHTS = {".pt", ".pth", ".onnx", ".safetensors"}
+_WEIGHTS = {*PICKLED_SUFFIXES, ".onnx", ".safetensors"}
+_STAGING = "visionforge-dvc-"
 _MAX_PATH = 1000
 _CHUNK = 1024 * 1024
 _GIT_TIMEOUT_S = 120
@@ -202,29 +209,30 @@ def describe_repository(repo: str, tools: Tools | None = None) -> dict[str, Any]
 
 
 def preview_run(run_dir: Path, repo: str, tools: Tools | None = None) -> dict[str, Any]:
-    """The folder, its files (git or DVC) and the README; nothing is written."""
+    """The folder, its files (git or DVC) and the README; the repository is not written."""
     tools = tools or find_tools()
     repository = describe_repository(repo, tools)
-    package = _package(run_dir)
-    files = [
-        {"path": path, "size": len(data), "storage": "git"}
-        for path, data in package.files.items()
-    ]
-    if package.weights is not None:
-        files.append(
-            {
-                "path": package.weights_name,
-                "size": package.weights.stat().st_size,
-                "storage": "dvc",
-            }
-        )
-    return {
-        "folder": package.folder,
-        "files": files,
-        "readme": package.files[README].decode("utf-8"),
-        "digest": _digest(Path(repository["path"]), package),
-        "repository": repository,
-    }
+    with tempfile.TemporaryDirectory(prefix=_STAGING) as temporary:
+        package = _package(run_dir, Path(temporary))
+        files = [
+            {"path": path, "size": len(data), "storage": "git"}
+            for path, data in package.files.items()
+        ]
+        if package.weights is not None:
+            files.append(
+                {
+                    "path": package.weights_name,
+                    "size": package.weights.stat().st_size,
+                    "storage": "dvc",
+                }
+            )
+        return {
+            "folder": package.folder,
+            "files": files,
+            "readme": package.files[README].decode("utf-8"),
+            "digest": _digest(Path(repository["path"]), package),
+            "repository": repository,
+        }
 
 
 def prepare_repository(repo: str, tools: Tools | None = None) -> dict[str, Any]:
@@ -297,14 +305,18 @@ def export_run(
     git, dvc = _require(tools)
     if repository_state(path) != "ready":
         raise RepositoryNotReadyError("The folder is not a git repository with DVC")
-    package = _package(run_dir)
-    if digest != _digest(path, package):
-        raise PreviewMismatchError("Export changed; review and confirm a new preview")
-    target = _write(path, package)
+    with tempfile.TemporaryDirectory(prefix=_STAGING) as temporary:
+        package = _package(run_dir, Path(temporary))
+        if digest != _digest(path, package):
+            raise PreviewMismatchError(
+                "Export changed; review and confirm a new preview"
+            )
+        target = _write(path, package)
+        if package.weights is not None:
+            _place_weights(package.weights, target / str(package.weights_name))
     folder = package.folder
     if package.weights is not None:
         weights = f"{folder}/{package.weights_name}"
-        _place_weights(package.weights, target / str(package.weights_name))
         _run(tools, "dvc", [*dvc, "add", "-q", weights], path, "add", _ADD_TIMEOUT_S)
     _run(tools, "git", [*git, "add", "--", folder], path, "add")
     commit = _commit(tools, git, path, folder)
@@ -329,12 +341,16 @@ def export_run(
 class _Package:
     folder: str
     files: dict[str, bytes]
+    # The file that goes to the repository: a reduced copy, or the run's own.
     weights: Path | None
     weights_name: str | None
 
 
-def _package(run_dir: Path) -> _Package:
-    """The run's folder, the files git keeps and the weights DVC keeps."""
+def _package(run_dir: Path, staging: Path) -> _Package:
+    """The run's folder, the files git keeps and the weights DVC keeps.
+
+    Pickled weights are copied to ``staging`` and reduced there.
+    """
     root, data = read_run_record(run_dir)
     weights = _checkpoint(root, data)
     name = f"model{weights.suffix.lower()}" if weights is not None else None
@@ -346,6 +362,9 @@ def _package(run_dir: Path) -> _Package:
     )
     files = report_files(root, data, model=name, weights=line)
     files.update(_dvc_files(data))
+    if weights is not None and weights.suffix.lower() in PICKLED_SUFFIXES:
+        weights = Path(shutil.copyfile(weights, staging / str(name)))
+        reduce_checkpoint_paths(weights)
     return _Package(run_folder(root, data), files, weights, name)
 
 

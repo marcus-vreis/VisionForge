@@ -11,14 +11,16 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from visionforge.core.checkpoint_paths import reduce_checkpoint_paths
+from visionforge.core.checkpoint_paths import (
+    PICKLED_SUFFIXES,
+    reduce_checkpoint_paths,
+)
 from visionforge.core.run_record_version import checked_record
 from visionforge.core.tracking_privacy import public_metrics
 
 _ENDPOINT = "https://huggingface.co"
 _MAX_RECORD = 16 * 1024 * 1024
-_PICKLED_EXTENSIONS = {".pt", ".pth"}
-_EXTENSIONS = {*_PICKLED_EXTENSIONS, ".onnx", ".safetensors"}
+_EXTENSIONS = {*PICKLED_SUFFIXES, ".onnx", ".safetensors"}
 _RECORD = "run.json"
 _MANIFEST = "manifest.json"
 # Two patterns, one condition: a private word anywhere, or a short one as a
@@ -173,7 +175,7 @@ def _prepare(run_dir: Path, staging: Path) -> dict[str, Any]:
     target = staging / checkpoint_name
     target.parent.mkdir()
     _copy_checkpoint(root, model, checkpoint, target)
-    if target.suffix in _PICKLED_EXTENSIONS:
+    if target.suffix in PICKLED_SUFFIXES:
         reduce_checkpoint_paths(target)
     config = data.get("config")
     task = _public_task(data, config)

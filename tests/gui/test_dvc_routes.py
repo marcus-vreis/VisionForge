@@ -180,6 +180,46 @@ def test_a_failed_dvc_add_is_a_server_error_without_its_output(
     )
 
 
+def test_a_repository_that_cannot_be_written_says_so(
+    client: TestClient, tmp_path: Path
+) -> None:
+    repo = _repo(tmp_path)
+    client.post("/api/dvc/prepare", json={"repo": repo})
+    digest = _preview(client, repo).json()["digest"]
+    # A folder where the weights go: neither replaced nor written.
+    (tmp_path / "experimentos" / "runs/gatos/gatos_001/model.pt").mkdir(parents=True)
+
+    response = client.post(
+        "/api/dvc/export", json={"run_id": "gatos_001", "repo": repo, "digest": digest}
+    )
+
+    assert response.status_code == 500
+    detail = response.json()["detail"]
+    assert detail.startswith("Não foi possível ler a execução ou gravar no repositório")
+    assert str(tmp_path) not in detail
+
+
+@pytest.mark.parametrize("step", ["preview_run", "prepare_repository"])
+def test_a_disk_failure_before_the_export_says_so_too(
+    client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    def fail(*args: object) -> None:
+        raise PermissionError(13, "Permission denied", str(tmp_path / "x"))
+
+    monkeypatch.setattr(dvc_routes, step, fail)
+    repo = _repo(tmp_path)
+    if step == "preview_run":
+        response = _preview(client, repo)
+    else:
+        response = client.post("/api/dvc/prepare", json={"repo": repo})
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == (
+        "Não foi possível ler a execução ou gravar no repositório: Permission denied. "
+        "O log do servidor tem o caminho."
+    )
+
+
 def test_a_client_on_another_machine_is_refused(
     client: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

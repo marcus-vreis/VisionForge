@@ -30,6 +30,7 @@ import {
   type SplitName,
 } from "../lib/dataset-explorer";
 import { classStacks, totalBoxes } from "../lib/dataset-lab";
+import { watchJob } from "../lib/watch-job";
 import { useT } from "../i18n/useT";
 import { SelectField, TextField, Toggle } from "./controls";
 import { ActionButton } from "./ui/ActionButton";
@@ -498,19 +499,22 @@ function ScanPanel({ form }: { form: ExplorerForm }) {
   const running = job !== null && !isScanFinished(job.state);
 
   useEffect(() => {
-    if (!jobId || !running) return;
-    const timer = setInterval(() => {
-      explorerScanStatus(jobId)
-        .then((next) => {
-          setJob(next);
-          if (isScanFinished(next.state)) setCancelling(false);
-        })
-        .catch((e: unknown) => {
-          setError(e instanceof Error ? e.message : String(e));
-          setCancelling(false);
-        });
-    }, 600);
-    return () => clearInterval(timer);
+    if (!job || !running) return;
+    return watchJob(
+      job,
+      explorerScanStatus,
+      600,
+      (next) => {
+        setJob(next);
+        if (isScanFinished(next.state)) setCancelling(false);
+      },
+      (why) => {
+        setError(why);
+        if (why !== null) setCancelling(false);
+      },
+    );
+    // One watch per job, not per answer: `job` changes at every poll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobId, running]);
 
   const start = useCallback(async () => {

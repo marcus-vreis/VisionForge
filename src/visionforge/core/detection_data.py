@@ -14,6 +14,7 @@ import yaml
 from loguru import logger
 
 from visionforge.utils.detection_config import DetectionConfig
+from visionforge.utils.messages import tr
 
 # Image folder location per split for the two common YOLO layouts, in priority
 # order. The first existing candidate wins; its value is the path written into
@@ -114,18 +115,24 @@ class DetectionDataModule:
         return found
 
     def _resolve_names(self, base: Path) -> list[str]:
-        """Class names from config, else a classes.txt, else generated."""
+        """Class names from config, else a classes.txt, else generated.
+
+        Raises:
+            ValueError: the file is not UTF-8 (saved as ANSI, for instance).
+        """
         if self._config.data.class_names:
             return list(self._config.data.class_names)
 
         for candidate in ("classes.txt", "names.txt"):
             path = base / candidate
             if path.is_file():
-                names = [
-                    line.strip()
-                    for line in path.read_text(encoding="utf-8").splitlines()
-                    if line.strip()
-                ]
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except UnicodeDecodeError as exc:
+                    raise ValueError(
+                        tr("scan.class_names_not_utf8", name=candidate)
+                    ) from exc
+                names = [line.strip() for line in text.splitlines() if line.strip()]
                 if names:
                     return names
 

@@ -77,6 +77,7 @@ from visionforge.gui.api.submission import (
     ProfileResolver,
     profile_dependency,
 )
+from visionforge.gui.api.training_routes import check_search_axes
 from visionforge.utils.config import ExperimentConfig
 from visionforge.utils.messages import tr
 
@@ -136,6 +137,7 @@ def build_colab_run_router(resolve_profile: ProfileResolver) -> APIRouter:
         if not _COLAB_CLI.logged_in(profile.slug):
             raise HTTPException(409, tr("colab.not_logged_in"))
         config = _validate_colab_config(req.config)
+        check_search_axes(config)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         run_id = f"{config.name}_colab_{timestamp}"
         payload = {

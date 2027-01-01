@@ -33,6 +33,7 @@ from visionforge.core.comparison import (
     ComparisonTrial,
     run_model_comparison,
     validate_model_names,
+    validate_name_axis,
 )
 from visionforge.core.replicated_comparison import (
     run_replicated_comparison,
@@ -47,6 +48,7 @@ from visionforge.core.run_groups import (
     finish_replicates,
     finish_sweep,
     refuse_output_paths,
+    refuse_unrun_block,
     resolve_seeds,
     sweep_report,
     write_group_summary,
@@ -245,8 +247,9 @@ def _start_sweep(
     """Validate the base config + search space and queue a sweep.
 
     Raises:
-        HTTPException: 422 if a sweep path points under ``output``, or the task
-            has no validation split to rank trials on (ADR-131).
+        HTTPException: 422 if a sweep path points under ``output``, a
+            ``model.name`` axis would not be read (ADR-265), or the task has no
+            validation split to rank trials on (ADR-131).
         RequestValidationError: 422 if the base config or a sweep path is invalid.
     """
     _refuse_output_paths(req.search_space, "profile.where_sweep")
@@ -257,6 +260,7 @@ def _start_sweep(
         require_validation_selection(runner)
         complete = _complete_config(config_type, req.config, profile)
         validate_sweep_space(complete, list(req.search_space))
+        validate_name_axis(complete, req.search_space)
     except ValidationError as exc:
         raise RequestValidationError(exc.errors()) from exc
     except ValueError as exc:
@@ -332,7 +336,8 @@ def _start_replicated_comparison(
 
     Raises:
         HTTPException: 422 for an invalid variant set (unknown override path,
-            an override under ``output``, duplicate seeds).
+            an override under ``output``, duplicate seeds), or a block no seed
+            would run (ADR-056).
         RequestValidationError: 422 if the base task config is invalid.
     """
     for overrides in req.variants.values():
@@ -347,6 +352,7 @@ def _start_replicated_comparison(
     # trainings on it.
     try:
         validate_variants(complete, req.variants)
+        refuse_unrun_block(config_type, complete, req.variants)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -377,12 +383,17 @@ def _start_replicates(
     consecutive seeds are derived from the validated config's ``training.seed``.
 
     Raises:
-        HTTPException: 422 for duplicate seeds.
+        HTTPException: 422 for duplicate seeds, or a block no seed would run
+            (ADR-056).
         RequestValidationError: 422 if the base task config is invalid.
     """
     # Validate the base config (fills defaults) so the seed derivation below can
     # trust `training.seed` to exist.
     complete = _complete_config(config_type, req.config, profile)
+    try:
+        refuse_unrun_block(config_type, complete)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
     _confine(config_type, complete, profile)
     seeds = _seeds_or_422(
         complete, req.seeds, req.n_replicates, "replicates.seeds_unique"

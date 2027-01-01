@@ -1,19 +1,23 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  artifactUrl,
   createProfile,
   updateProfile,
   retryMLflowExport,
   fetchHubToken, saveHubToken, deleteHubToken, fetchHubPreview, exportRunToHub,
   deleteRun,
+  detectDatasetSplits,
   downloadRunMarkdown,
   fetchProfiles,
+  fetchResult,
   fetchRunDetail,
   fetchRuns,
   fetchStatus,
   withLang,
   withProfile,
 } from "./client";
+import { pt } from "../i18n/pt";
 
 /** A fetch that records its calls and answers with `body`. */
 function stubFetch(body: unknown = [], status = 200) {
@@ -43,6 +47,55 @@ function sentHeader(fetchMock: ReturnType<typeof stubFetch>, name: string, n = 0
 }
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("an experiment name with URL characters", () => {
+  /** The path a browser asks for; a "#" in the address never reaches the server. */
+  const asked = (url: string) => decodeURIComponent(new URL(url, "http://localhost").pathname);
+
+  it("asks for the whole run id when it fetches a result", async () => {
+    const fetchMock = stubFetch({});
+    await fetchResult("teste #3_20270101_120000");
+    const [url] = fetchMock.mock.calls[0] as unknown as [string];
+    expect(asked(url)).toBe("/api/experiment/result/teste #3_20270101_120000");
+  });
+
+  it.each([
+    ["a folder", "outputs/models/teste #3/loss.png", "outputs/models/teste #3/loss.png"],
+    ["a query mark and a percent", "outputs/50% ok?/loss.png", "outputs/50% ok?/loss.png"],
+    ["a Windows path", "C:\\runs\\teste #3\\loss.png", "C:/runs/teste #3/loss.png"],
+    ["a POSIX path", "/srv/runs/teste #3/loss.png", "/srv/runs/teste #3/loss.png"],
+  ])("points at the artifact: %s", (_, path, file) => {
+    expect(asked(artifactUrl(path))).toBe(`/api/artifacts/${file}`);
+  });
+});
+
+describe("a request the server refuses as invalid", () => {
+  const refuse = (...msgs: string[]) =>
+    stubFetch(
+      { detail: msgs.map((msg) => ({ type: "value_error", loc: ["body", "base_dir"], msg })) }, 422);
+
+  it("fails with the server's reason", async () => {
+    refuse("Value error, O dataset precisa estar na sua pasta de datasets.");
+    await expect(detectDatasetSplits("/outra")).rejects.toMatchObject({
+      status: 422,
+      message: "O dataset precisa estar na sua pasta de datasets.",
+    });
+  });
+
+  it("gives each reason once and keeps the list as it came", async () => {
+    refuse("Value error, Falta a pasta.", "Value error, Falta a pasta.", "Campo obrigatório");
+    const error = await detectDatasetSplits("/outra").catch((e: unknown) => e);
+    expect(error).toMatchObject({ message: "Falta a pasta; Campo obrigatório" });
+    expect((error as { validationErrors: unknown[] }).validationErrors).toHaveLength(3);
+  });
+
+  it("falls back to the general sentence when there is no reason", async () => {
+    for (const msgs of [[], [""]]) {
+      refuse(...msgs);
+      await expect(detectDatasetSplits("/outra")).rejects.toThrow(pt.errors.validation);
+    }
+  });
+});
 
 describe("withProfile", () => {
   it("adds the profile header to an init that had none", () => {

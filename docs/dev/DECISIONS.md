@@ -1034,6 +1034,8 @@ Replicates is picked.
 
 **Amended 2026-11-25: repeated seeds are refused in the core.** The GUI and the CLI already refused `[42, 42, 7]`, but `run_replicates` and `run_replicated_comparison` did not: the aggregate counted one sample twice (n=3, a narrower interval by pseudo-replication) while `VariantResult.per_seed` kept one value per seed, so the same variant showed mean 0.84 in its aggregate and 0.86 in its paired test. Both now raise `ValueError` (`replicates.seeds_unique`, `compare.seeds_unique`, pt/en) before any training.
 
+**Update (2026-12-31):** the replicate runner honours `block: transfer_learning`. `ClassificationRunner` always trained the plain `ClassificationBlock`, so a `replicates` or `replicated_comparison` job (a `strategy` envelope or the route) whose config named `transfer_learning` trained every weight in every seed, under run.jsons that said `block: transfer_learning`. The two blocks share `setup`/`run`/`report`, and `visionforge run` already picks between them by `config.block`, so the runner now does the same and each seed freezes what the config says; nothing of the freezing is repeated. Any other block (`grid_search`, `cross_validation`...) is not one training, so `core.run_groups.refuse_unrun_block` refuses the job before it trains, instead of running the plain block under that name: 422 in the routes, exit code 2 in the CLI. A variant may change `block`; a variant that changes the section of a block it does not train (`transfer_learning.mode` with `block: classification`) is refused, because it would be the base config under another label. A seed trained before this has `config.block: transfer_learning` and no top-level `transfer_learning` key: nothing was frozen in it, and it is not rewritten. The GUI still sends `block: "classification"` and locks transfer learning while Replicates is picked.
+
 ## ADR-057 — CUDA/cuDNN/GPU recorded in run.json environment
 
 **Date:** 2026-07
@@ -3019,6 +3021,10 @@ resume file.
 above works from Python, but nothing in the interface offers a resumable run a
 button yet. The standalone trainers gained the same ability in ADR-093.
 
+**Update (2026-12-31):** the file is also there when the run fell with an exception, and that run now has a `run.json` (`status: "failed"`, ADR-182), so the History can offer to continue it from the last epoch whose state was saved.
+
+**Update (2026-12-31): continuing a run keeps its `tests[]`.** The fit writes the whole `run.json` when it ends, with `tests: []`, so a test or a robustness suite recorded while the run was stopped (or while it was being continued) was erased. The record of a fit now goes through `core/run_record_file.write_fit_record`, which reads the entries on disk under the lock that appends use and keeps them. The continuation may have replaced the best checkpoint, and an entry holds no hash of the one it scored, only its time, so each kept entry gains `before_resume: true`; the model card says it in words. It is an added optional field, which the stability rule allows without a new `record_version` (ADR-275), and it is not in the config, so `schema_version` (ADR-039) does not move. A continuation that falls before it trains an epoch leaves the entries unmarked, since the checkpoint is the same (ADR-182). The metrics of the run itself are still replaced by those of the continued training.
+
 ---
 
 ## ADR-093 — Every task can be resumed, each with the state its loop actually owns
@@ -3172,6 +3178,8 @@ was stopped after epoch 2 of 4, appeared in History with a `⏸ 2/4` badge, show
 `Resuming 20260817_191703_145266 at epoch 3 of 4`, ran epochs 3 and 4 in that
 same directory, and left the run reporting `total_epochs: 4`, a `1,2,3,4`
 history and `resumable: false`.
+
+**Update (2026-12-31):** the config comes from the run's `run.json`, so a run that fell with an exception, which had none, could not be continued through the route although its state was on disk. Every fit now leaves that record (ADR-182), and the answer to "can this be continued" is still read from disk: a failed run with a usable `resume.pt` is offered like a stopped one.
 
 ---
 
@@ -7538,6 +7546,8 @@ UNC or home-like path) keeps it; the preview is where it shows.
 
 **Amended 2026-12-31 (text taken for a short address):** `AP@IoU:0.5/0.95` lost its `AP`. `AP` or `mAP`, in exactly that letter case, before the word `IoU` and a decimal threshold is no longer read as a user; any other user of a host that is really called `iou` is still taken out, `ap` included, because an account is usually written in lower case. Two other texts stay as they were. `user@example.com:8080/path` keeps losing its user: whether 8080 is a port or a folder, what comes before the `@` is an account of that host. A path that starts with a decimal number is not left alone in general, because `deploy@host:0.24/x.git` is a remote in a folder named after a release. `ana@lab.org:yes/no` has the form of `deploy@host:data/cats`, so it still loses its user: a mangled text is a smaller harm than a published account.
 
+**Amended 2026-12-31 (a path that ends at the account):** the final name of `C:\Users\Ana Silva` or `/home/ana` is the account's, so a record that named the home folder itself published the name the rule exists to remove. A path whose last folder is directly under `Users` or `home`, and `~ana/`, now becomes `~`. Inside a text, a name with spaces is recognised whole when the path is between quotes, as Python writes it in an `OSError`; without quotes only its first word is told from the text that follows, so `C:\Users\Ana Silva empty` becomes `~ Silva empty`. A dataset folder directly under a folder called `home` (`D:\datasets\home\kitchen`) loses its name in the public copy too: losing a name beats leaking one, and the fingerprint still identifies its contents. The Hub checkpoint (ADR-288) follows the same rule. What was already published does not change.
+
 ## ADR-175 — A run's record, without weights, committed to a private GitHub repository
 
 **Date:** 2026-11-08
@@ -7656,6 +7666,8 @@ repository until someone deletes them, as in ADR-175.
 **Amended 2026-12-31 (a preparation whose commit failed):** "Prepare folder" ran `dvc init`, then the commit could fail (git without an identity, a hook that refused), and a second click found `.dvc/` and answered "ready" with nothing committed: a clone of that repository would have no DVC configuration. On a ready folder the preparation now commits those of the three `dvc init` files that are staged and new to the history, and reports the failure again if git still refuses. A ready folder with nothing pending is left as it is, and so is a staged change to a file already in the history. The export still commits only the run's folder: it does not finish a preparation.
 
 **Amended 2026-12-31 (a linked cache):** with DVC's `cache.type` set to hardlink or symlink, the weights in the run's folder are a read-only link to the cache, and exporting again, the way to retry a push, failed with a permission error when it opened them for writing. Weights already in the folder with the same content are now left there; others are removed before the copy, so nothing is written through the link into the cache. Checked against a simulated `dvc add`, not against DVC itself.
+
+**Amended 2026-12-31 (what is pickled in the weights):** the weights were copied byte for byte, so `dvc push` sent an Ultralytics `.pt` with the local paths of `train_args` and the `git.origin` address, token included when the remote had one. A `.pt` or `.pth` is now copied to a temporary folder and goes through the reduction of the Hub export (ADR-288); that copy is the one the preview measures, the digest covers and `dvc add` receives. The run's own file is untouched. The rule and its limits are ADR-288's: `.onnx`, `.safetensors` and the pre-1.6 PyTorch format go as they were saved, and a ZIP whose pickle cannot be read is refused. A run exported again after this gets a new commit when its checkpoint had something to reduce; the version already in the git history, the cache and the remote does not change.
 
 ---
 
@@ -7809,6 +7821,8 @@ differently now. Each fix has a test that failed before it
 - *Keep training and warn at the end.* Wastes the remaining epochs and still leaves no checkpoint.
 - *Treat NaN as the worst possible score.* Keeps the run alive but would pick whatever finite epoch came before, hiding that the later epochs diverged.
 
+**Update (2026-12-31): any exception of the fit leaves a failed record, not only a non-finite metric.** A run that fell in the middle (out of memory, a corrupt image, a custom task's own error) had `resume.pt` and the best checkpoint on disk and no `run.json`, so the History neither listed it nor could continue it (ADR-095). From the start of the epoch loop until the run's own `run.json` is written, an `Exception` now goes through the path this ADR built: the task's writer records the epochs that ran, `record_fit_failure` (formerly `record_non_finite_failure`) sets `status: "failed"`, `stopped: false` and `error` (`<type>: <message>`; a non-finite metric keeps its own text and its warning), and the exception goes on to the caller. An error while recording is logged and never replaces it. Classification, regression, segmentation, the autoencoder, torchvision detection, Ultralytics detection (its `train()` call) and the Level 1 loop of a custom task are covered. A continued run that falls before it trains an epoch keeps the record it had, test metrics included, and only its status, `stopped` and `error` change. The error is stored as raised, like the other local paths of the record; what is published goes through `without_local_paths` as before (ADR-174). Not covered: an exception before the epoch loop (nothing was trained), `KeyboardInterrupt`, a killed process, PatchCore, and a custom task that owns its loop. A seed, fold or trial that falls inside a job is listed as a failed run of its own, as one with a non-finite metric already was.
+
 ## ADR-183 — Figures in PDF/SVG and PNG at 300 dpi
 
 **Date:** 2026-11-10
@@ -7843,6 +7857,8 @@ differently now. Each fix has a test that failed before it
 
 - *A `strategy` key inside the task config.* Every task config loader would have to ignore it, and the options would mix with the task's fields.
 - *New subcommands (`visionforge replicates ...`).* Options on the command line instead of in the versioned YAML, and four parsers to keep in sync with the request models.
+
+**Update (2026-12-31):** the classification runner of `replicates` and `replicated_comparison` trains the block the `config` names when it is `classification` or `transfer_learning`, and the envelope is refused with status 2 for any other (amendment of 2026-12-31 in ADR-056).
 
 ## ADR-185 — The run queue and the started jobs' state have one owner: `gui/api/execution.py`
 
@@ -10108,6 +10124,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *Vary the source in the comparison (`model_names` as `timm_model` or `custom_model` entries).* A new feature with its own validation and report shape; proposed in the backlog, not part of this fix.
 - *Put the check in each task config.* Four validators to keep in step, and only the comparison needs it: the same fields are valid in a single run.
 
+**Amended 2026-12-31 (every axis over `model.name`):** the same false ranking was still reachable by the ways this ADR recommends. A sweep axis, a classification `grid_search` or `random_search` axis, or a replicated-comparison variant that changes `model.name` over a config with `model.custom_model` or `model.timm_model` set trained one model under several names, and the paired tests compared it with itself. They are now refused with the same rule (`comparison.fixed_model_source`) and the same surfaces: 422 before the job is queued (local and Colab runs), exit status 2 for an envelope, and a `ValueError` before the first trial from `run_sweep`, `validate_variants` and the two search blocks, so a plain YAML with a search block stops before training too. The fields are read as each trial or variant has them, after its overrides: a variant that empties the field (`model.timm_model: null`) may set `model.name`, and an axis or a variant over the field itself is accepted, as before. A sweep that fills the field in some trials and varies `model.name` too is refused whole. The check is not in the config validator, unlike the `model_comparison` one: a trial's run.json keeps `block: grid_search`, and testing a checkpoint recorded before this must still load its config. Messages: `sweep.model_source_fixed` and `compare.variant_source_fixed`.
+
 ## ADR-266 — run.json records a hash of the researcher's own code, and `visionforge reproduce` reports whether the local code matches it
 
 **Date:** 2026-12-04
@@ -10720,6 +10738,8 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 
 **Update (2026-12-31):** `/test` had no such re-read: it wrote back the record it had read before the evaluation, so a test, a suite or the end of a continued training recorded meanwhile was erased. Every append to `tests[]` (`/test` for the five tasks and this suite) now goes through `core/run_record_file.append_run_tests`, which reads, adds and replaces the file under one lock. That closes the race between requests of the same server. A training in a child process still writes outside the lock, a window of milliseconds.
 
+**Update (2026-12-31, later):** the other two late writers of a record use the same read-change-replace step, `update_run_record`: the ONNX export of a detection run, which wrote back the record read before the export, and the server mode's note of a deleted upload (`dataset_cleanup`), which wrote outside the lock.
+
 ## ADR-287 — A K-fold records the size of each fold, and `visionforge reproduce` takes `n_te/n_tr` from them
 
 **Date:** 2026-12-22
@@ -10780,3 +10800,5 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 **Amended 2026-12-31 (the notice follows the format):** the notice of the Hub panel said that recognized paths and addresses are reduced whatever the format, but `.onnx` and `.safetensors` go as they were saved, and both hold free text: an ONNX written by Ultralytics 8.4.60 has `trained on <data>` in its `description`. For these two the panel now says that the checkpoint goes as it was saved, the sentence the Zenodo panel already uses. The notice does not tell a `.pt` of the pre-1.6 format, which also goes as it was saved, because the preview lists only the file names.
 
 **Amended 2026-12-24 (class names):** not every text goes through `without_local_paths` any more. An Open Images class id, `/m/01g317`, has the form of a POSIX path and left as `01g317`, so the exported model named its classes differently from the one on disk. Ultralytics holds the class names under the key `names` of the model and of its data, as `{0: name}` or a list; a VisionForge checkpoint is a `state_dict` and holds none. `core/checkpoint_paths.py` now follows the pickle's stack and memo, still without unpickling, and leaves the texts directly inside a container stored under `names` as they were saved. A text stored under `names` itself is reduced like any other. A pickle whose stack does not add up is refused as one that cannot be read. Known limit: a class whose name is a real local path goes with it.
+
+**Amended 2026-12-31 (DVC too):** the DVC export (ADR-176) sent the same checkpoint to a shared remote with none of this. It now applies `reduce_checkpoint_paths` to the copy it versions, with the same suffixes (`PICKLED_SUFFIXES`) and the same limits.

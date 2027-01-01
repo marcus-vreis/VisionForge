@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 
-import { ApiError, deleteOwnDataset, fetchOwnDatasets, fetchSession, type OwnDataset } from "../api/client";
+import { ApiError, deleteOwnDataset, fetchOwnDatasets, refreshSession, type OwnDataset } from "../api/client";
 import { useI18n } from "../i18n/useT";
 import {
   ROUTE,
@@ -70,6 +70,15 @@ export function OwnDatasets() {
     };
   }, []);
 
+  /** The profile menu's disk figure comes from the session: read it again. */
+  const refreshDiskFigure = async () => {
+    try {
+      setSession(await refreshSession());
+    } catch {
+      // The list is right; the figure catches up on the next load.
+    }
+  };
+
   const remove = async (name: string) => {
     setDeleting(name);
     setError(null);
@@ -78,8 +87,7 @@ export function OwnDatasets() {
       await deleteOwnDataset(name);
       setNotice(t.ownDatasets.deleted(name));
       await refresh();
-      // The profile menu's disk figure comes from the session: read it again.
-      setSession(await fetchSession());
+      await refreshDiskFigure();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : t.ownDatasets.failed);
     } finally {
@@ -90,12 +98,7 @@ export function OwnDatasets() {
 
   const afterUpload = async () => {
     await refresh();
-    try {
-      // The new dataset counts in the profile menu's disk figure.
-      setSession(await fetchSession());
-    } catch {
-      // The list is right; the figure catches up on the next load.
-    }
+    await refreshDiskFigure();
   };
 
   return (

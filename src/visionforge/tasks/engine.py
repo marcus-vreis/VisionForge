@@ -32,9 +32,9 @@ from visionforge.core.run_record_version import version_header
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.trainer import _seed_everything, resolve_device
 from visionforge.core.training_loop import (
-    NonFiniteMetricError,
     current_lr,
-    record_non_finite_failure,
+    record_failed_fit,
+    recording_failure,
     require_finite,
     set_progress_epoch,
     with_batch_progress,
@@ -282,35 +282,36 @@ class GenericTaskEngine:
                         break
 
                 self._step_scheduler(scheduler, value)
-        except NonFiniteMetricError as error:
-            self._record_non_finite(error, run_dir, model_path, history, best_epoch)
+            result = self._finish_level1(
+                spec,
+                cfg,
+                run_dir,
+                model,
+                val_loader,
+                test_loader,
+                model_path,
+                history,
+                best_epoch,
+                stopped,
+            )
+        except Exception as error:
+            with recording_failure(run_dir):
+                self._record_failure(error, run_dir, model_path, history, best_epoch)
             raise
         finally:
             tb.close()
+        emit({"event": "end", "total_epochs": len(history)})
+        return result
 
-        return self._finish_level1(
-            spec,
-            cfg,
-            run_dir,
-            emit,
-            model,
-            val_loader,
-            test_loader,
-            model_path,
-            history,
-            best_epoch,
-            stopped,
-        )
-
-    def _record_non_finite(
+    def _record_failure(
         self,
-        error: NonFiniteMetricError,
+        error: Exception,
         run_dir: Path,
         model_path: Path,
         history: list[TaskEpochResult],
         best_epoch: int,
     ) -> None:
-        """Leave a failed run.json that names the epoch and the metric (ADR-182)."""
+        """Leave a failed run.json with the error and the epochs that ran (ADR-182)."""
         failed = TaskRunResult(
             metrics={},
             best_epoch=best_epoch,
@@ -319,10 +320,10 @@ class GenericTaskEngine:
             run_dir=run_dir,
             model_path=model_path if model_path.is_file() else None,
             history=history,
-            warnings=[error.health_warning().to_dict()],
         )
-        self._write_run_json(failed)
-        record_non_finite_failure(run_dir, error)
+        record_failed_fit(
+            run_dir, error, lambda: self._write_run_json(failed), trained=True
+        )
 
     @staticmethod
     def _epoch_event(
@@ -410,7 +411,6 @@ class GenericTaskEngine:
         spec: Any,
         cfg: BaseTaskConfig,
         run_dir: Path,
-        emit: ProgressCallback,
         model: nn.Module,
         val_loader: Any,
         test_loader: Any,
@@ -433,7 +433,6 @@ class GenericTaskEngine:
                 model_path=None,
             )
             self._write_run_json(empty)
-            emit({"event": "end", "total_epochs": 0})
             return empty
 
         if not model_path.is_file():  # no epoch improved (NaN); keep a checkpoint
@@ -468,7 +467,6 @@ class GenericTaskEngine:
         self._write_run_json(result)
         if self._device.type == "cuda":
             torch.cuda.empty_cache()
-        emit({"event": "end", "total_epochs": len(history)})
         return result
 
     # ── helpers ──────────────────────────────────────────────────────────────

@@ -88,6 +88,15 @@ export function withGridAxis(
   return { ...grid, hyperparameters: axes, lr_mode: "absolute" };
 }
 
+/** Put `value` as the first of an axis there is, as the field's own control
+ *  does. Factors are not rates, so a multiplier axis is left as it is. */
+export function withAxisStart(grid: GridSection, dotPath: string, value: unknown): GridSection {
+  const axis = axesOf(grid)[dotPath];
+  const factors = dotPath === RATE_AXIS && grid["lr_mode"] === "suggested_multiplier";
+  if (factors || !Array.isArray(axis) || axis.length === 0) return grid;
+  return withGridAxis(grid, dotPath, [value, ...axis.slice(1)]);
+}
+
 /** Switch how the rate axis is read. Its values mean different things in each
  *  mode, so they are never carried across. */
 export function withLrMultiplier(grid: GridSection, on: boolean): GridSection {
