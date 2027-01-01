@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import numpy as np
 import pytest
 import torch
+import yaml
 from PIL import Image
 
 from visionforge.gui.api import detection_testing
@@ -325,3 +326,100 @@ class TestUltralyticsDetectionTest:
         with patch("visionforge.core.detection_trainer.YOLO", None):
             with pytest.raises(RuntimeError, match="force-reinstall"):
                 evaluate_detection_run(run_dir, request, data)
+
+
+class TestTrainingFilters:
+    """The checkpoint is scored on images filtered as in its training (ADR-084)."""
+
+    @staticmethod
+    def _run(tmp_path: Path, backend: str, model_name: str) -> tuple[Path, Path, dict]:
+        ds = tmp_path / "ds"
+        for split in ("train", "val"):
+            path = ds / "images" / split / "a.jpg"
+            path.parent.mkdir(parents=True)
+            Image.new("RGB", (32, 32), (200, 30, 30)).save(path)
+            label = ds / "labels" / split / "a.txt"
+            label.parent.mkdir(parents=True)
+            label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        ckpt = tmp_path / "best.pt"
+        torch.save({}, ckpt)
+        run_dir = tmp_path / "models" / "det" / "20260603_120000_000007"
+        data = _make_run_json(
+            run_dir,
+            backend=backend,
+            model_name=model_name,
+            num_classes=1,
+            checkpoint=str(ckpt),
+        )
+        data["config"]["data"]["preprocessing"] = {"steps": [{"kind": "grayscale"}]}
+        return ds, run_dir, data
+
+    def test_ultralytics_reads_the_filtered_copy(self, tmp_path: Path) -> None:
+        ds, run_dir, data = self._run(tmp_path, "ultralytics", "yolo11n")
+        seen: list[Any] = []
+
+        def fake_val(**kwargs: Any) -> SimpleNamespace:
+            spec = yaml.safe_load(Path(kwargs["data"]).read_text(encoding="utf-8"))
+            (image,) = (Path(spec["path"]) / spec["val"]).iterdir()
+            with Image.open(image) as opened:
+                seen.append(opened.convert("RGB").getpixel((0, 0)))
+            return SimpleNamespace(box=SimpleNamespace(map50=0.6, map=0.42))
+
+        fake_model = MagicMock()
+        fake_model.val.side_effect = fake_val
+        with patch(
+            "visionforge.core.detection_trainer.YOLO",
+            MagicMock(return_value=fake_model),
+        ):
+            evaluate_detection_run(run_dir, RunTestRequest(data_dir=str(ds)), data)
+
+        ((red, green, blue),) = seen
+        assert red == green == blue
+        assert list((tmp_path / "models" / "_filtered").iterdir()) == []
+
+    def test_torchvision_reads_the_filtered_copy(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ds, run_dir, data = self._run(tmp_path, "torchvision", "ssd300_vgg16")
+        seen: list[torch.Tensor] = []
+
+        class Recorder(torch.nn.Module):
+            def forward(self, images: list[torch.Tensor]) -> list[dict]:
+                seen.extend(image.clone() for image in images)
+                return [
+                    {
+                        "boxes": torch.zeros((0, 4)),
+                        "labels": torch.zeros(0, dtype=torch.int64),
+                        "scores": torch.zeros(0),
+                    }
+                    for _ in images
+                ]
+
+        monkeypatch.setattr(
+            "visionforge.models.detection_factory.build_torchvision_detector",
+            lambda *_a, **_k: Recorder(),
+        )
+
+        response = evaluate_detection_run(
+            run_dir, RunTestRequest(data_dir=str(ds)), data
+        )
+
+        (image,) = seen
+        assert torch.equal(image[0], image[1])
+        # The label came along with the copy: one box, missed by this detector.
+        assert response.metrics["map50"] == 0.0
+        assert list((tmp_path / "models" / "_filtered").iterdir()) == []
+
+    def test_a_folder_without_a_split_is_named_in_the_error(
+        self, tmp_path: Path
+    ) -> None:
+        """Not the temporary copy, which is gone when the message is read."""
+        _, run_dir, data = self._run(tmp_path, "torchvision", "ssd300_vgg16")
+        empty = tmp_path / "empty"
+        empty.mkdir()
+        request = RunTestRequest(data_dir=str(empty))
+
+        with pytest.raises(ValueError, match="split") as raised:
+            evaluate_detection_run(run_dir, request, data)
+
+        assert str(empty) in str(raised.value)

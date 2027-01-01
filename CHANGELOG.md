@@ -163,6 +163,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Curva ROC com três classes ou mais: o AUC da linha **macro** na legenda era a área de uma curva aproximada, e num teste pequeno podia diferir do `test_auc_roc` na terceira casa. Agora a legenda mostra a média dos AUC por classe, que é esse número; a curva desenhada não muda ([ADR-098](docs/dev/DECISIONS.md)).
 - Classificação `multiclass` com duas classes: o intervalo do AUC era calculado sobre as duas colunas de probabilidade, e o `test_auc_roc` só sobre a segunda. Num modelo muito confiante os dois saíam diferentes, e o intervalo era de outro número. Agora os dois usam a segunda coluna ([ADR-074](docs/dev/DECISIONS.md)).
 - Detecção com o backend torchvision (Faster R-CNN, SSD, RetinaNet): os filtros de pré-processamento ficavam gravados na config, mas o treino e a validação liam as imagens originais. Agora usam as filtradas, como no Ultralytics. Uma execução desse backend com filtros gravada antes foi treinada sem eles: treine de novo antes de compará-la ou continuá-la ([ADR-084](docs/dev/DECISIONS.md)).
+- Testar uma execução de detecção em outro dataset (`POST /api/runs/{id}/test`): um modelo treinado com filtros de pré-processamento era avaliado nas imagens sem filtro, e o mAP saía de uma entrada diferente da do treino. Agora as imagens do teste passam pelos mesmos filtros, nos dois backends. Testes já gravados não mudam; repita os de execuções com filtros ([ADR-084](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
