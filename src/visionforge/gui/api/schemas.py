@@ -522,6 +522,9 @@ class RunDetail(BaseModel):
     # What the run warned about (ADR-099): a collapsed model, a loss that did not
     # move, the metric that stopped it. Empty when the record has none.
     warnings: list[RunWarning] = []
+    # Why a failed run failed (ADR-182), without traceback or local folders. None
+    # when the record does not say.
+    error: str | None = None
     # The task family, by the rule `_run_task` applies to run.json: a built-in
     # name or `custom:<key>`. Not `config.task`, which for classification holds
     # the problem type and which a researcher-defined task does not carry at

@@ -65,6 +65,7 @@ import { DatasetCleanupNote } from "./DatasetCleanupNote";
 import { Lightbox } from "./Lightbox";
 import { RunGroupDetail } from "./RunGroupDetail";
 import { RunCurves } from "./RunCurves";
+import { RunFailure } from "./RunFailure";
 import { RunWarnings } from "./RunWarnings";
 import { runTaskKey } from "../lib/compare-metrics";
 import { runCurveGroups } from "../lib/run-curves";
@@ -1301,6 +1302,7 @@ export function RunDetailPanel({
             <time dateTime={detail.started_at}>{fmtWhen(detail.started_at, locale)}</time>
           </div>
         )}
+        {detail?.error && <RunFailure cause={detail.error} />}
         {/* The folder name History lists the run by; selectable to copy. */}
         <div
           style={{
