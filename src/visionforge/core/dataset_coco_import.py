@@ -80,12 +80,20 @@ BAD_POLYGON = "bad_polygon"
 # Not left out, only changed: the image stays and the box stays.
 SIZE_MISMATCH = "size_mismatch"
 CLIPPED_BOX = "clipped_box"
+# The photo is stored on its side (EXIF orientation 5 to 8) and the JSON's size
+# does not say whether the boxes were drawn on it as stored or as shown.
+AMBIGUOUS_ORIENTATION = "ambiguous_orientation"
+# The boxes follow one of the two and Ultralytics opens the photo in the other.
+ORIENTATION_MISMATCH = "orientation_mismatch"
 
 _BAD_DEST = "coco.bad_dest_name"
 _DEST_EXISTS = "coco.dest_exists"
 _UTF8 = "utf-8"
 _SAMPLE = 20
 _LABEL_DECIMALS = 6
+_EXIF_ORIENTATION = 0x0112
+# Formats whose EXIF orientation OpenCV applies, and so the Ultralytics training.
+_TURNED_IN_TRAINING = frozenset({"JPEG", "MPO", "PNG"})
 _SPLIT_TOKEN = re.compile(r"^(train|validation|valid|val|test)\d*$")
 _CANONICAL_SPLIT = {
     "train": "train",
@@ -449,15 +457,67 @@ def _group_annotations(
     return by_image
 
 
-def _open_size(path: Path) -> tuple[int, int] | None:
+@dataclass(frozen=True)
+class _Photo:
+    """What the header of an image file says about its size."""
+
+    size: tuple[int, int]
+    # Shown with the sides of ``size`` swapped, by its EXIF orientation.
+    sideways: bool
+    # The Ultralytics training opens it as it is shown, not as it is stored.
+    turned: bool
+
+
+def _is_sideways(source: Image.Image) -> bool:
+    """Whether the EXIF orientation (5 to 8) shows the image with its sides swapped.
+
+    Reads the block of the header only: ``getexif`` would decode a whole PNG, and
+    would take an XMP orientation that OpenCV ignores. PIL already opens a TIFF
+    with the sides it is shown with.
+    """
+    block = source.info.get("exif")
+    if source.format == "TIFF" or not isinstance(block, bytes):
+        return False
+    exif = Image.Exif()
+    try:
+        exif.load(block)
+        return exif.get(_EXIF_ORIENTATION) in (5, 6, 7, 8)
+    except Exception:  # a broken block says nothing; the image still opens
+        return False
+
+
+def _open_photo(path: Path) -> _Photo | None:
     try:
         # The folder is the user's own pick in the local GUI; it is only read.
         with Image.open(path) as source:  # NOSONAR pythonsecurity:S6549
             width, height = source.size
-            return int(width), int(height)
+            return _Photo(
+                (int(width), int(height)),
+                _is_sideways(source),
+                source.format in _TURNED_IN_TRAINING,
+            )
     except (OSError, ValueError, Image.DecompressionBombError):
         logger.warning("Could not open {}", path.name)
         return None
+
+
+def _box_frame(photo: _Photo, entry: _Entry, report: _Report) -> tuple[int, int]:
+    """The size the boxes of ``entry`` are measured on, by what the JSON declares.
+
+    The size of the file, unless the photo is shown on its side and the JSON gives
+    the size it is shown with: the boxes were then drawn on the upright photo.
+    """
+    stored, shown = photo.size, photo.size[::-1]
+    upright = photo.sideways and entry.declared == shown and shown != stored
+    frame = shown if upright else stored
+    if entry.declared not in ((None, None), frame):
+        report.adjust(SIZE_MISMATCH, entry.file_name)
+    if photo.sideways:
+        if stored == shown or entry.declared != frame:
+            report.adjust(AMBIGUOUS_ORIENTATION, entry.file_name)
+        elif upright != photo.turned:
+            report.adjust(ORIENTATION_MISMATCH, entry.file_name)
+    return frame
 
 
 def _convert_image(
@@ -480,23 +540,24 @@ def _convert_image(
     if not (root / rel).is_file():  # NOSONAR pythonsecurity:S6549
         report.skip(MISSING_IMAGE, entry.file_name)
         return None
-    size = _open_size(root / rel)
-    if size is None:
+    photo = _open_photo(root / rel)
+    if photo is None:
         report.skip(UNREADABLE_IMAGE, entry.file_name)
         return None
-    if entry.declared != (None, None) and entry.declared != size:
-        report.adjust(SIZE_MISMATCH, entry.file_name)
     if masks:
+        if entry.declared not in ((None, None), photo.size):
+            report.adjust(SIZE_MISMATCH, entry.file_name)
         regions = _regions(annotations, categories, report, entry.file_name)
         if regions is None:
             return None
-        return ImportImage(rel, entry.file_name, (), size, regions)
+        return ImportImage(rel, entry.file_name, (), photo.size, regions)
+    width, height = _box_frame(photo, entry, report)
     boxes = [
         box
         for ann in annotations
-        if (box := _one_box(ann, size[0], size[1], categories, report)) is not None
+        if (box := _one_box(ann, width, height, categories, report)) is not None
     ]
-    return ImportImage(rel, entry.file_name, tuple(boxes), size)
+    return ImportImage(rel, entry.file_name, tuple(boxes), photo.size)
 
 
 @dataclass
@@ -1011,6 +1072,7 @@ def suggest_import_name(root: Path) -> str:
 
 
 __all__ = [
+    "AMBIGUOUS_ORIENTATION",
     "BAD_BBOX",
     "BAD_CATEGORY",
     "BAD_IMAGE_ENTRY",
@@ -1021,6 +1083,7 @@ __all__ = [
     "DUPLICATE_IMAGE",
     "MISSING_IMAGE",
     "NO_POLYGON",
+    "ORIENTATION_MISMATCH",
     "RLE_SEGMENTATION",
     "SIZE_MISMATCH",
     "SKIP",

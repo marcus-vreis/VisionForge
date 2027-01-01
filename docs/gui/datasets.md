@@ -158,6 +158,13 @@ YOLO ao lado da pasta. A divisão de cada arquivo é detectada pelo nome; quando
 o nome não diz, você escolhe uma ou ignora o arquivo. Só as caixas são
 importadas: polígonos de segmentação são ignorados.
 
+Uma foto de celular pode estar guardada deitada, com uma marca EXIF que manda
+mostrá-la em pé. A largura e a altura do JSON dizem em qual das duas as caixas
+foram desenhadas. A prévia conta à parte duas situações para conferir:
+`ambiguous_orientation`, quando o JSON não permite saber, e
+`orientation_mismatch`, quando as caixas seguem uma orientação e o treino do
+YOLO abre a foto na outra.
+
 ## Auditar antes de treinar
 
 Na etapa **Dados** de cada tarefa, **Auditar imagens** procura problemas nas
