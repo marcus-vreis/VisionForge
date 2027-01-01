@@ -1223,6 +1223,8 @@ export const en: Dict = {
     reasons: {
       discarded_class: "discarded class",
       all_boxes_discarded: "lost all its boxes",
+      bad_label: "label unreadable, or with a line that is neither a box nor a polygon",
+      in_subfolder: "in a subfolder of the split, which the merge does not read",
     } as Record<string, string>,
     reasonCount: (reason: string, n: number) => `${reason}: ${n}`,
     droppedItem: (side: string, path: string, reason: string) =>
@@ -1365,6 +1367,7 @@ export const en: Dict = {
     exportReasons: {
       unreadable_image: "the image does not open",
       malformed_label: "malformed line in the label file",
+      in_subfolder: "in a subfolder of the split, which the export does not read",
     } as Record<string, string>,
     reasonCount: (reason: string, n: number) => `${reason}: ${n}`,
     moreNotShown: (n: number) => `${n} more not shown`,

@@ -1255,6 +1255,8 @@ export const pt = {
     reasons: {
       discarded_class: "classe descartada",
       all_boxes_discarded: "perdeu todas as caixas",
+      bad_label: "rótulo ilegível ou com linha que não é caixa nem polígono",
+      in_subfolder: "em subpasta da divisão, que a união não lê",
     } as Record<string, string>,
     reasonCount: (reason: string, n: number) => `${reason}: ${n}`,
     droppedItem: (side: string, path: string, reason: string) =>
@@ -1400,6 +1402,7 @@ export const pt = {
     exportReasons: {
       unreadable_image: "a imagem não abre",
       malformed_label: "linha malformada no arquivo de rótulos",
+      in_subfolder: "em subpasta da divisão, que a exportação não lê",
     } as Record<string, string>,
     reasonCount: (reason: string, n: number) => `${reason}: ${n}`,
     moreNotShown: (n: number) => `mais ${n} não mostrados`,
