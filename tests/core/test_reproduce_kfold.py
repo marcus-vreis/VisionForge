@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterator
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import pytest
+from loguru import logger
 from scipy import stats
 
 from visionforge.blocks._cv_common import (
@@ -48,6 +50,15 @@ STD = math.sqrt(2.5e-4)  # 0.0158113883
 FACTOR_K5 = 2.7764451 * math.sqrt(0.9)
 HALF = FACTOR_K5 * STD  # 0.0416467
 R2_INTERVAL = (0.80 - HALF, 0.80 + HALF)  # (0.7583533, 0.8416467)
+
+
+@pytest.fixture
+def warnings_logged() -> Iterator[list[str]]:
+    """What the code under test logs at WARNING or above."""
+    lines: list[str] = []
+    sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
+    yield lines
+    logger.remove(sink)
 
 
 def _config(tmp_path: Path) -> dict[str, Any]:
@@ -520,6 +531,72 @@ def test_one_folds_own_classification_run_is_still_refused(tmp_path: Path) -> No
         _plan(tmp_path, record)
 
 
+def _fold_record(tmp_path: Path, task: str) -> dict[str, Any]:
+    """Fold 1's own run.json, tagged by the group ``finish_kfold`` writes."""
+    config = {**_config(tmp_path), "task": task}
+    if task == "detection":
+        config["model"] = {"name": "yolov8n", "backend": "ultralytics"}
+    models = tmp_path / "old" / "models"
+    cv = _cv()
+    for fold in cv.folds:
+        run_dir = models / f"kf_fold{fold.fold}" / "20260101_000000"
+        run_dir.mkdir(parents=True)
+        own = {
+            "experiment": f"kf_fold{fold.fold}",
+            "config": {**config, "name": f"kf_fold{fold.fold}"},
+            "metrics": {"total_epochs": 1},
+        }
+        (run_dir / "run.json").write_text(json.dumps(own), encoding="utf-8")
+        fold.run_dir = str(run_dir)
+    finish_kfold(
+        cv,
+        n_folds=5,
+        config=config,
+        validated_config=config,
+        run_id="kf_cv_1",
+        token=None,
+        models_dir=models,
+    )
+    path = models / "kf_fold1" / "20260101_000000" / "run.json"
+    return dict(json.loads(path.read_text(encoding="utf-8")))
+
+
+@pytest.mark.parametrize("task", ["regression", "segmentation", "detection"])
+def test_one_folds_own_run_is_refused_naming_its_k_fold(
+    tmp_path: Path, task: str
+) -> None:
+    # A plain training reads the whole train split, not this fold's part of it.
+    record = _fold_record(tmp_path, task)
+    with pytest.raises(ReproduceError, match="fold 1 of the K-fold 'kf_cv_1'"):
+        _plan(tmp_path, record)
+
+
+def test_a_fold_recorded_before_the_marker_is_reproduced_with_a_warning(
+    tmp_path: Path, warnings_logged: list[str]
+) -> None:
+    # Only the group's id and the folder's name say it: a name refuses nothing.
+    record = _fold_record(tmp_path, "regression")
+    del record["fold"], record["group_kind"]
+    plan = _plan(tmp_path, record)
+    assert "kf_fold1" in (plan.possible_fold or "")
+    assert any("kf_fold1" in line and "K-fold" in line for line in warnings_logged)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"experiment": "kf_fold1"},  # a name somebody chose
+        {"experiment": "kf_s1", "group_id": "g"},  # a replicate's own run
+    ],
+)
+def test_a_run_that_is_not_a_fold_gets_no_warning(
+    tmp_path: Path, fields: dict[str, str], warnings_logged: list[str]
+) -> None:
+    plan = _plan(tmp_path, {**fields, "config": _config(tmp_path), "metrics": {}})
+    assert plan.possible_fold is None
+    assert warnings_logged == []
+
+
 # ---------------------------------------------------------------- the plan
 
 
@@ -592,6 +669,7 @@ def test_a_new_mean_inside_the_interval_is_inside_and_provisional(
         "report_dir",
         "environment_diff",
         "user_code",
+        "dataset",
         "metrics",
         "folds",
         "question",

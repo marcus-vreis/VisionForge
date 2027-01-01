@@ -199,6 +199,17 @@ async def _end_job(job: QueuedJob) -> None:
             state.settling = False
 
 
+def waiting_job(run_id: str) -> QueuedJob | None:
+    """The job ``run_id`` while it waits to start, or None."""
+    jobs = (job for job in _LANES.jobs() if job.run_id == run_id)
+    return next((job for job in jobs if job.started_at is None), None)
+
+
+async def drop_job(job: QueuedJob) -> None:
+    """Let go the datasets that were kept only for ``job``, now cancelled (ADR-249)."""
+    await upload_cleanup.clean_cancelled(job, _LANES.jobs)
+
+
 def _is_settling(run_id: str | None) -> bool:
     """True while the job ended but its datasets are still being deleted."""
     state = _JOB_STATES.get(run_id) if run_id is not None else None

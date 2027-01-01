@@ -130,6 +130,7 @@ def test_a_single_run_prints_one_json_and_exits_0(
         "run_dir",
         "environment_diff",
         "user_code",
+        "dataset",
         "metrics",
         "verdict",
     }

@@ -56,6 +56,26 @@ def test_summary_counts(client: TestClient, dataset: Path) -> None:
     assert body["splits"]["val"]["images"] == 1
 
 
+def test_summary_says_the_training_reads_more_than_it_counts(
+    client: TestClient, tmp_path: Path
+) -> None:
+    _png(tmp_path / "images/train/x.png", (1, 0, 0))
+    _png(tmp_path / "images/train/cam1/y.png", (2, 0, 0))
+    body = client.post(
+        "/api/explorer/summary",
+        json={"base_dir": str(tmp_path), "task": "detection"},
+    ).json()
+    assert body["total_images"] == 1
+    assert body["left_out"]["listed"] == [
+        {
+            "path": "images/train/cam1/y.png",
+            "split": "train",
+            "reason": "in_subfolder",
+        }
+    ]
+    assert [w["code"] for w in body["warnings"]] == ["images_in_subfolders"]
+
+
 def test_summary_of_missing_folder_is_400(client: TestClient, tmp_path: Path) -> None:
     res = client.post("/api/explorer/summary", json={"base_dir": str(tmp_path / "no")})
     assert res.status_code == 400

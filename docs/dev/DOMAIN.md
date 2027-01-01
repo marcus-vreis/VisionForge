@@ -287,7 +287,7 @@ on every field being plain JSON.
 |---|---|---|---|---|---|
 | `record_version` | integer | every run; group records | `core/run_record_version.version_header`, through `core/training_loop.run_json_header`, `tasks/engine` and `core/run_groups` | github, hub, zenodo, trackers, bundle and reproduce; also checked where the file is opened (history list and detail, model card route, resume, evaluation routes, label suspects, tracker retry, exporter plugins, dataset cleanup, group children) | unreleased (after v0.23.0) |
 | `id` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | run lookup | v0.1.0 |
-| `experiment` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, report, github, zenodo, run download | v0.1.0 |
+| `experiment` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, report, github, zenodo, bundle and reproduce, run download | v0.1.0 |
 | `task` | string | runs of: custom | `tasks/engine` (`custom:<key>`) | history list, history detail, trackers, W&B, Comet, bundle and reproduce | v0.1.0 |
 | `task_label` | string | runs of: custom | `tasks/engine` | history list, model card | v0.1.0 |
 | `timestamp` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history list, history detail, model card, report, github | v0.1.0 |
@@ -296,7 +296,7 @@ on every field being plain JSON.
 | `device_used` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, reproduce (environment diff) | v0.1.0 |
 | `environment` | object | every run; group records | `utils/environment.capture_environment` | history detail, reproduce (environment diff) | v0.1.0 |
 | `runtime` | object | runs of: classification, regression, segmentation, anomaly, detection, custom_model | `core/training_loop.run_json_header` | none found | v0.18.0 |
-| `dataset_fingerprint` | object | every run; group records | `core/dataset_fingerprint` | history list, history detail, resume, dataset badge | v0.1.0 |
+| `dataset_fingerprint` | object | every run; group records | `core/dataset_fingerprint` | history list, history detail, resume, dataset badge, reproduce (dataset report) | v0.1.0 |
 | `user_code` | object | optional | `core/user_code` (ADR-266): only a run that used a `user_tasks/` or `user_models/` file | reproduce (user-code report) | unreleased (after v0.23.0) |
 | `run_dir` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, bundle and reproduce, job tracking | v0.1.0 |
 | `class_names` | array | runs of: classification, custom_model | `core/trainer` | evaluation routes | v0.8.0 |
@@ -309,7 +309,9 @@ on every field being plain JSON.
 | `warnings` | array | every run | `run_json_tail`; `tasks/engine` | none found | v0.9.0 |
 | `block` | string | group records | `core/run_groups` (group record only) | history list, bundle and reproduce | v0.13.0 |
 | `group` | object | group records | `core/run_groups` (group record only) | history list, history detail, bundle and reproduce, evaluation routes | v0.13.0 |
-| `group_id` | string | optional | `core/run_groups`, on each child run of a group | history list, history detail | v0.13.0 |
+| `group_id` | string | optional | `core/run_groups`, on each child run of a group | history list, history detail, bundle and reproduce | v0.13.0 |
+| `group_kind` | string | optional | `core/run_groups`, on each fold's run of a K-fold (`kfold`) | bundle and reproduce (refuses a fold alone) | unreleased (after v0.23.0) |
+| `fold` | integer | optional | `core/run_groups`, on each fold's run of a K-fold | reproduce (the refusal of a fold) | unreleased (after v0.23.0) |
 | `origin` | object | optional | `core/experiment_bundle.import_experiment_bundle` | history list | v0.21.0 |
 | `error` | string | optional | `record_fit_failure`, next to `status: failed` | none found | v0.22.0 |
 | `transfer_learning` | object | optional | `blocks/transfer_learning` (that block only) | none found | v0.1.0 |
@@ -345,6 +347,10 @@ Inside the records, a reader depends on these names (the tests fail when one goe
 - `user_code` is `{"hash": "sha256-lf", "files": [{"kind", "name", "file", "sha256"}]}`
   (ADR-266). `kind` is `task` or `model`, and `file` is relative to the working folder or
   a bare file name.
+- `group_kind` and `fold` are on the own run.json of a K-fold's fold and of nothing else:
+  `visionforge reproduce` exits 2 for such a record, because a plain training would read
+  the whole train split. A fold recorded before them has only `group_id` and the
+  `_fold<i>` of its name: it is reproduced with a warning and `possible_fold` in the report.
 
 To list a record in the History, `status`, `timestamp`, `experiment`, `config` and
 `metrics.total_epochs` are required: a record without one is skipped, not listed with a

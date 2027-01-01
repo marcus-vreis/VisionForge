@@ -10,7 +10,9 @@ The request that queues a job notes which of the person's own datasets its
 config reads (``config_scope.take_reads``). When the job ends, completed,
 failed or stopped, :func:`clean_after` deletes each marked one that no other
 running or waiting job still names. A strategy (K-fold, search, comparison) is
-one job, so its dataset goes when the whole strategy ends. The deletion is
+one job, so its dataset goes when the whole strategy ends. One kept for a
+waiting job goes when that job ends or, if it is cancelled before it starts,
+right then (:func:`clean_cancelled`). The deletion is
 logged and returned as entries the caller writes into the run's ``run.json``
 (``dataset_cleanup``); a deletion that fails is an entry that says so, never an
 error of the job.
@@ -40,6 +42,11 @@ from visionforge.gui.server_mode import USAGE
 MARKS = "delete_after_run"
 # The key of run.json that lists what was deleted after the run.
 RUN_KEY = "dataset_cleanup"
+# The datasets a job's end left in place only because another job named them,
+# with the run.json that job left (None: it left none). Only these may go when a
+# waiting job is cancelled: any other was not trained on yet. In memory, like
+# the queue it describes.
+_KEPT: dict[Path, Path | None] = {}
 
 
 def _mark(own: Path, name: str) -> Path:
@@ -48,6 +55,8 @@ def _mark(own: Path, name: str) -> Path:
 
 def set_mark(own: Path, name: str, delete_after_run: bool) -> None:
     """Mark ``own/name`` to be deleted after its next run, or clear the mark."""
+    # The choice is about the dataset there now, which no run has used yet.
+    _KEPT.pop(own / name, None)
     mark = _mark(own, name)
     if delete_after_run:
         mark.parent.mkdir(parents=True, exist_ok=True)
@@ -167,6 +176,16 @@ def _record(path: Path, entries: list[dict[str, Any]]) -> None:
         logger.warning("GUI: could not record a deletion in {}: {}", path, exc)
 
 
+async def _remove(folder: Path) -> dict[str, Any]:
+    """Delete ``folder``, renamed before the first ``await``; the entry of it."""
+    _KEPT.pop(folder, None)
+    try:
+        gone = _hide(folder)
+    except OSError as exc:
+        return await asyncio.to_thread(_not_deleted, folder, exc)
+    return await asyncio.to_thread(_delete, folder, gone)
+
+
 async def clean_after(
     job: QueuedJob, others: Callable[[], Iterable[QueuedJob]], run_dir: str | None
 ) -> list[dict[str, Any]]:
@@ -181,6 +200,7 @@ async def clean_after(
     one. Nothing here raises: a failure is an entry with its reason.
     """
     entries: list[dict[str, Any]] = []
+    kept: list[Path] = []
     for folder in job.datasets:
         if not is_marked(folder.parent, folder.name) or not folder.is_dir():
             continue
@@ -190,17 +210,43 @@ async def clean_after(
                 folder,
                 job.run_id,
             )
+            _KEPT[folder] = None
+            kept.append(folder)
             continue
-        try:
-            gone = _hide(folder)
-        except OSError as exc:
-            entries.append(await asyncio.to_thread(_not_deleted, folder, exc))
-            continue
-        entries.append(await asyncio.to_thread(_delete, folder, gone))
-    if entries:
+        entries.append(await _remove(folder))
+    if entries or kept:
         target = await asyncio.to_thread(_run_json, job, run_dir)
-        if target is not None:
+        if entries and target is not None:
             await asyncio.to_thread(_record, target, entries)
+        for folder in kept:
+            if folder in _KEPT:  # not gone or sent again meanwhile
+                _KEPT[folder] = target
+    return entries
+
+
+async def clean_cancelled(
+    job: QueuedJob, others: Callable[[], Iterable[QueuedJob]]
+) -> list[dict[str, Any]]:
+    """Delete the datasets kept for ``job``, which was cancelled while it waited.
+
+    Only what an earlier job trained on and left because ``job`` named it, and
+    that no job of ``others()`` names: a dataset no run has used stays, marked,
+    for the next one. The entry goes to the ``run.json`` of the job that left it.
+    Nothing here raises.
+    """
+    entries: list[dict[str, Any]] = []
+    for folder in job.datasets:
+        if folder not in _KEPT or not folder.is_dir():
+            continue
+        if not is_marked(folder.parent, folder.name):
+            continue
+        if any(folder in other.datasets for other in others()):
+            continue
+        target = _KEPT[folder]
+        entry = await _remove(folder)
+        entries.append(entry)
+        if target is not None:
+            await asyncio.to_thread(_record, target, [entry])
     return entries
 
 
@@ -208,6 +254,7 @@ __all__ = [
     "MARKS",
     "RUN_KEY",
     "clean_after",
+    "clean_cancelled",
     "is_marked",
     "own_folders_read",
     "set_mark",
