@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, cast
@@ -50,7 +50,7 @@ from visionforge.core.training_health import (
 )
 from visionforge.models.detection_factory import build_torchvision_detector
 from visionforge.utils.cuda import mps_available
-from visionforge.utils.detection_config import DetectionConfig
+from visionforge.utils.detection_config import DetectionConfig, check_detection_filters
 from visionforge.utils.doctor import ultralytics_missing_message
 from visionforge.utils.messages import tr
 from visionforge.utils.third_party_privacy import apply_opt_outs
@@ -394,20 +394,13 @@ class DetectionTrainer:
                     "checkpoint missing",
                 )
             validate_resume_dataset(resume_dir, self._config)
-        data = self._config.data
-        steps = [step.model_dump() for step in data.preprocessing.steps]
         try:
             # Filters are applied once into a copy the backend reads from, and
             # the copy is removed when this `with` exits -- including when the
             # run raises, which is the case that used to strand things on disk
-            # (ADR-081/084). An empty pipeline yields the original untouched.
-            with materialize_dataset(
-                data.base_dir if data.base_dir is not None else Path(),
-                steps,
-                cache_root=self._config.output.models_dir / "_filtered",
-                image_format=data.preprocessed_format,
-            ) as prepared:
-                self._images_root = prepared.path if prepared.filtered else None
+            # (ADR-081/084).
+            with self._filtered_images() as images_root:
+                self._images_root = images_root
                 if self._config.model.backend == "torchvision":
                     return self._fit_torchvision(
                         progress_callback, cancel_token, resume_dir, resumed
@@ -421,6 +414,33 @@ class DetectionTrainer:
                     tr("winerror.workers_died", workers=self._config.training.workers)
                 ) from exc
             raise
+
+    @contextlib.contextmanager
+    def _filtered_images(self) -> Iterator[Path | None]:
+        """Yield the filtered copy of ``data.base_dir``, or None without filters.
+
+        Raises:
+            ValueError: if the filters have no dataset folder to run on, before
+                anything is read or copied.
+        """
+        # Asked again here: `model_copy` builds a config without validating it.
+        check_detection_filters(self._config)
+        data = self._config.data
+        steps = [step.model_dump() for step in data.preprocessing.steps]
+        if not steps or data.base_dir is None:
+            yield None
+            return
+        # An empty `base_dir` is the current folder: a folder that is not a
+        # dataset is refused before it is copied, not after.
+        for split in ("train", "val"):
+            self._resolve_split_dirs(data.base_dir, split)
+        with materialize_dataset(
+            data.base_dir,
+            steps,
+            cache_root=self._config.output.models_dir / "_filtered",
+            image_format=data.preprocessed_format,
+        ) as prepared:
+            yield prepared.path
 
     def _fit_ultralytics(
         self,

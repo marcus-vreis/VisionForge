@@ -4051,6 +4051,22 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "DetectionDataConfig precisa de data_yaml ou de base_dir.",
         "en": "DetectionDataConfig requires either data_yaml or base_dir.",
     },
+    "config.detection_filters_need_base_dir": {
+        "pt": (
+            "Na detecção, os filtros de pré-processamento (data.preprocessing) são "
+            "aplicados a uma cópia da pasta do dataset (data.base_dir, layout YOLO) "
+            "e não alcançam as imagens de um data.yaml. Tire 'data.data_yaml' da "
+            "config e aponte 'data.base_dir' para a pasta do dataset, ou remova os "
+            "filtros."
+        ),
+        "en": (
+            "In detection, the preprocessing filters (data.preprocessing) are "
+            "applied to a copy of the dataset folder (data.base_dir, YOLO layout) "
+            "and do not reach the images of a data.yaml. Remove 'data.data_yaml' "
+            "from the config and point 'data.base_dir' at the dataset folder, or "
+            "remove the filters."
+        ),
+    },
     "config.target_columns_empty": {
         "pt": "target_columns precisa listar pelo menos uma coluna.",
         "en": "target_columns must list at least one column.",

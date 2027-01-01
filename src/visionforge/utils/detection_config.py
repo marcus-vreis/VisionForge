@@ -138,7 +138,8 @@ class DetectionDataConfig(BaseModel):
     class_names: list[str] | None = None
     # Ultralytics owns its data pipeline, so filters cannot be injected into its
     # loader. They are applied once into a temporary copy that the synthesized
-    # data.yaml points at (ADR-084). Empty list = no copy is made at all.
+    # data.yaml points at (ADR-084). Empty list = no copy is made at all. They
+    # need `base_dir`: see `check_detection_filters`.
     preprocessing: PreprocessingConfig = Field(default_factory=PreprocessingConfig)
     # PNG by default: re-encoding a JPEG dataset as JPEG would stack compression
     # loss on top of the filter, and the copy is transient anyway.
@@ -290,6 +291,29 @@ class DetectionConfig(BaseModel):
         check_schema_version(self.schema_version)
         return self
 
+    @model_validator(mode="after")
+    def filters_must_reach_the_images(self) -> "DetectionConfig":
+        check_detection_filters(self)
+        return self
+
+
+def check_detection_filters(config: DetectionConfig) -> None:
+    """Refuse preprocessing filters that would not reach the images (ADR-084).
+
+    The filters run on a copy of ``data.base_dir``. A ``data.yaml`` may name
+    splits anywhere, and Ultralytics reads it as it is even beside a
+    ``base_dir``; the torchvision loop only ever reads ``base_dir``.
+
+    Raises:
+        ValueError: naming what to change in the config.
+    """
+    data = config.data
+    if not data.preprocessing.steps:
+        return
+    reads_yaml = config.model.backend == "ultralytics" and data.data_yaml is not None
+    if data.base_dir is None or reads_yaml:
+        raise ValueError(tr("config.detection_filters_need_base_dir"))
+
 
 def load_detection_config(path: Path | str) -> DetectionConfig:
     """Load and validate a detection experiment config from a YAML file.
@@ -339,6 +363,7 @@ def check_detection_kfold(config: DetectionConfig, select_on: str) -> None:
 
 
 __all__ = [
+    "check_detection_filters",
     "check_detection_kfold",
     "DetectionConfig",
     "DetectionModelConfig",

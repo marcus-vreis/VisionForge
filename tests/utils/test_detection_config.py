@@ -293,6 +293,53 @@ class TestDataSource:
             DetectionDataConfig(base_dir=None, data_yaml=None, image_size=16)
 
 
+# ── filters and the dataset source ────────────────────────────────────────────
+
+
+class TestFiltersNeedBaseDir:
+    """Filters run on a copy of base_dir; a data.yaml is read as it is (ADR-084)."""
+
+    @staticmethod
+    def _raw(tmp_path: Path, data: dict, backend: str) -> dict:
+        name = "yolo11n" if backend == "ultralytics" else "ssd300_vgg16"
+        raw = _base_config(tmp_path, {"model": {"backend": backend, "name": name}})
+        raw["data"] = {**data, "preprocessing": {"steps": [{"kind": "grayscale"}]}}
+        return raw
+
+    @pytest.mark.parametrize(
+        ("backend", "with_base_dir"),
+        [("ultralytics", False), ("ultralytics", True), ("torchvision", False)],
+    )
+    def test_refused_when_the_filters_would_not_reach_the_images(
+        self, tmp_path: Path, backend: str, with_base_dir: bool
+    ) -> None:
+        data = {"data_yaml": str(_data_yaml(tmp_path))}
+        if with_base_dir:
+            data["base_dir"] = str(tmp_path)
+        with pytest.raises(ValidationError) as raised:
+            DetectionConfig.model_validate(self._raw(tmp_path, data, backend))
+        assert "data.preprocessing" in str(raised.value)
+        assert "data.base_dir" in str(raised.value)
+
+    def test_torchvision_reads_base_dir_even_beside_a_data_yaml(
+        self, tmp_path: Path
+    ) -> None:
+        data = {"data_yaml": str(_data_yaml(tmp_path)), "base_dir": str(tmp_path)}
+        cfg = DetectionConfig.model_validate(self._raw(tmp_path, data, "torchvision"))
+        assert len(cfg.data.preprocessing.steps) == 1
+
+    def test_a_base_dir_with_filters_is_accepted(self, tmp_path: Path) -> None:
+        raw = self._raw(tmp_path, {"base_dir": str(tmp_path)}, "ultralytics")
+        assert len(DetectionConfig.model_validate(raw).data.preprocessing.steps) == 1
+
+    def test_a_data_yaml_with_an_empty_filter_list_is_accepted(
+        self, tmp_path: Path
+    ) -> None:
+        raw = _base_config(tmp_path)
+        raw["data"]["preprocessing"] = {"steps": []}
+        assert DetectionConfig.model_validate(raw).data.data_yaml is not None
+
+
 # ── weights_path ──────────────────────────────────────────────────────────────
 
 

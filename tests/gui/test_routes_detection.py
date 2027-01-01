@@ -122,6 +122,25 @@ class TestDetectionRun:
         resp = client.post("/api/detection/run", json=payload)
         assert resp.status_code == 422
 
+    def test_run_refuses_filters_over_a_data_yaml(
+        self, app_and_routes: tuple, tmp_path: Path
+    ) -> None:
+        """The form sends both; the filters would not reach the images (ADR-084)."""
+        app, routes_mod = app_and_routes
+        execution_mod._JOB_STATES.clear()
+        spec = tmp_path / "data.yaml"
+        spec.write_text("train: t\nval: v\nnames: [a]\n", encoding="utf-8")
+        payload = _payload(tmp_path)
+        payload["data"] = {
+            "data_yaml": str(spec),
+            "preprocessing": {"steps": [{"kind": "grayscale"}]},
+        }
+        client = TestClient(app, raise_server_exceptions=True)
+        resp = client.post("/api/detection/run", json=payload)
+        assert resp.status_code == 422
+        assert "data.base_dir" in resp.text
+        assert execution_mod._JOB_STATES == {}
+
 
 class TestDetectionCompareSweep:
     def test_compare_dispatches_and_reports(
