@@ -15,7 +15,6 @@ import {
   ApiError,
   artifactUrl,
   batchPredictRun,
-  downloadRunMarkdown,
   exportRunToOnnx,
   fetchRunDetail,
   resumeRun,
@@ -31,8 +30,16 @@ import {
   type TestRecord,
 } from "../api/client";
 import type { Dict } from "../i18n/pt";
+import { useMarkdownDownload } from "../hooks/useMarkdownDownload";
 import { useI18n, useT } from "../i18n/useT";
-import { ROUTE, routeOpen, strategyRoute, useRouteOpen, useSession } from "../lib/session";
+import {
+  customStrategyOpen,
+  ROUTE,
+  routeOpen,
+  strategyRoute,
+  useRouteOpen,
+  useSession,
+} from "../lib/session";
 import { ServerFoldersNote } from "./ServerFoldersNote";
 import { formatBytes, shortDigest } from "../lib/dataset-identity";
 import { metricCi } from "../lib/metric-ci";
@@ -217,6 +224,7 @@ export function RunDetailPanel({
   const canReveal = routeOpen(session, ROUTE.runReveal);
   const canTestRun = routeOpen(session, ROUTE.runTest);
   const canMarkdown = routeOpen(session, ROUTE.runMarkdown);
+  const markdown = useMarkdownDownload(runId);
   const canDownload = canMarkdown || routeOpen(session, ROUTE.runBundle);
   const canPublish = {
     hub: routeOpen(session, ROUTE.hubExport),
@@ -224,11 +232,13 @@ export function RunDetailPanel({
     github: routeOpen(session, ROUTE.githubExport),
     dvc: routeOpen(session, ROUTE.dvcExport),
   };
-  const canReplicate = routeOpen(session, strategyRoute(task, "replicates"));
   const isDetection = task === "detection";
   // A custom task owns its own training loop, so the built-in post-training
   // actions have no checkpoint contract to load; the API rejects them with 400.
   const isCustom = task.startsWith("custom:");
+  const canReplicate = isCustom
+    ? customStrategyOpen(session, "replicates")
+    : routeOpen(session, strategyRoute(task, "replicates"));
   const detectionBackend = (
     detail?.config?.["model"] as Record<string, unknown> | undefined
   )?.["backend"] as string | undefined;
@@ -721,13 +731,23 @@ export function RunDetailPanel({
                 />
                 {/* A model card describes a trained model; a group has none. */}
                 {!detail.group && canMarkdown && (
-                  <ActionButton
-                    icon={<FileText />}
-                    onClick={() => void downloadRunMarkdown(runId)}
-                    title={t.modelCard.title}
-                  >
-                    {t.runDetail.actions.markdown}
-                  </ActionButton>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <ActionButton
+                      icon={<FileText />}
+                      onClick={() => void markdown.download()}
+                      title={t.modelCard.title}
+                    >
+                      {t.runDetail.actions.markdown}
+                    </ActionButton>
+                    {markdown.error && (
+                      <div
+                        role="alert"
+                        style={{ fontSize: 13, color: "oklch(calc(0.80 - var(--lt-flip, 0) * 0.3) 0.17 22)" }}
+                      >
+                        {markdown.error}
+                      </div>
+                    )}
+                  </div>
                 )}
               </dd>
               {!detail.group && Object.values(canPublish).some(Boolean) && (
@@ -815,9 +835,10 @@ export function RunDetailPanel({
           </div>
         );
 
-      // Testing needs a checkpoint, which a group does not have.
+      // Testing needs a checkpoint the built-in loader reads: a group has none,
+      // and a custom task's is its own.
       case "tests":
-        return detail.group || !canTestRun ? null : (
+        return detail.group || isCustom || !canTestRun ? null : (
           <Section
             id={testsSectionId}
             title={t.runDetail.tests.title}
@@ -1947,6 +1968,8 @@ function KeyRow({ label, value }: { label: string; value: string }) {
 
 /** The task a run belongs to, from its run.json (mirrors the backend's rule). */
 function runTask(detail: RunDetail | null): string {
+  // A researcher's task is named at the top of the record, never in its config.
+  if (detail?.task?.startsWith("custom:")) return detail.task;
   const config = (detail?.config ?? {}) as { task?: string };
   const task = config.task;
   if (task && ["regression", "segmentation", "anomaly", "detection"].includes(task)) {

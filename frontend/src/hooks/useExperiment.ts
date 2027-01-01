@@ -15,7 +15,8 @@ import { announceCheckpointsChanged } from "../lib/own-checkpoints";
 import { findQueuedJob } from "../lib/queue-lanes";
 import type { Dict } from "../i18n/pt";
 import { PREPROCESS_KIND_LABELS } from "../lib/preprocess-kinds";
-import { startStatusPoll } from "../lib/status-poll";
+import { isNetworkError, startStatusPoll } from "../lib/status-poll";
+import { validationMessage } from "../lib/validation-message";
 import type {
   RunResponse,
   RunResult,
@@ -113,13 +114,6 @@ export function humanizeFieldPath(t: Dict, loc: (string | number)[]): string {
     .join(" › ");
 }
 
-/**
- * Pydantic words a model-level check as "Value error, <message>"; the prefix is
- * the library's, not the server's message, and means nothing to the user.
- */
-export function validationMessage(msg: string): string {
-  return msg.replace(/^Value error, /, "");
-}
 
 /**
  * One validation error as a line. A check on the whole config (``loc`` is just
@@ -207,17 +201,21 @@ export function useExperiment(): ExperimentState {
 
   const collectResult = useCallback(
     async (runId: string) => {
-      stopPolling();
       try {
-        setResult(await fetchResult(runId));
+        const found = await fetchResult(runId);
+        // The page may follow another run, or none, by the time it arrives.
+        if (myRunRef.current !== runId) return;
+        stopPolling();
+        setResult(found);
         setStatus({ status: "completed", run_id: runId, error: null });
         // The run may have saved a checkpoint the weights field should offer.
         announceCheckpointsChanged();
       } catch (e) {
-        const msg =
-          e instanceof ApiError
-            ? e.message
-            : tRef.current.experiment.resultFetchFailed;
+        // Not an answer about the run: the poll goes on and asks again.
+        if (isNetworkError(e)) throw e;
+        if (myRunRef.current !== runId) return;
+        stopPolling();
+        const msg = (e as ApiError).message;
         setError(msg);
         setStatus({ status: "failed", run_id: runId, error: msg });
       }
@@ -231,6 +229,9 @@ export function useExperiment(): ExperimentState {
       const tick = async () => {
         const mine = myRunRef.current;
         const s = await fetchStatus(mine);
+        // A poll in flight when the page moved to another run (attach, submit)
+        // or let this one go (reset) has nothing more to say.
+        if (myRunRef.current !== mine) return;
 
         if (mine !== null && s.run_id !== mine) {
           if (startedRef.current) {
@@ -243,6 +244,7 @@ export function useExperiment(): ExperimentState {
           // queue: a Colab job waits for its account, not for the local GPU.
           try {
             const found = findQueuedJob(await fetchQueue(), mine);
+            if (myRunRef.current !== mine) return;
             setStatus({
               status: "queued",
               run_id: mine,
@@ -264,11 +266,14 @@ export function useExperiment(): ExperimentState {
             openEventSource();
           }
         }
+        if (s.status === "completed" && s.run_id) {
+          // Shown as completed together with its result, not before it.
+          await collectResult(s.run_id);
+          return;
+        }
         setStatus(s);
 
-        if (s.status === "completed" && s.run_id) {
-          await collectResult(s.run_id);
-        } else if (s.status === "failed") {
+        if (s.status === "failed") {
           stopPolling();
           setError(
             s.error ?? tRef.current.experiment.failedNoDetail,
@@ -322,9 +327,7 @@ export function useExperiment(): ExperimentState {
         );
         return;
       }
-      // Kept for older servers: since ADR-075 a busy server queues the
-      // submission instead of refusing it.
-      setError(e.status === 409 ? tRef.current.experiment.alreadyRunning : e.message);
+      setError(e.message);
       return;
     }
     setError(

@@ -3052,14 +3052,12 @@ export const pt = {
   // error, "Treinamento › Learning Rate" (hooks/useExperiment.ts). Filter names in
   // the breadcrumb are technical and stay in the code.
   experiment: {
-    resultFetchFailed: "Falha ao buscar resultados do experimento.",
     failedNoDetail: "O experimento falhou sem mensagem detalhada.",
     connectionLost: "Conexão com o servidor perdida durante o polling.",
     validationFailed: (n: number) =>
       n === 1
         ? "1 campo com erro de validação. Confira o destaque no formulário."
         : `${n} campos com erro de validação. Confira os destaques no formulário.`,
-    alreadyRunning: "Já existe um experimento em execução. Aguarde terminar.",
     unexpected: (message: string) => `Erro inesperado: ${message}`,
     unknown: "Erro desconhecido ao iniciar o experimento.",
     // Only the path segments the form has no label for: the form's own names

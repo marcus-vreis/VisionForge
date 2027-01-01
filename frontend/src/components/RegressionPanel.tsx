@@ -63,7 +63,9 @@ interface RegressionPanelProps extends PendingImportProps {
   onReplicates?: (payload: ReplicatesPayload) => void;
   /** Launches the paired comparison (ADR-193); without it, no card. */
   onReplicatedComparison?: (payload: ReplicatedComparisonPayload) => void;
-  /** Lets App label and route the main Treinar button by the active strategy. */
+  /** The active strategy. App holds it: this panel unmounts with its tab, and
+   *  the main Treinar button is labelled and routed by it. */
+  strategy?: PanelStrategy;
   onStrategyChange?: (strategy: PanelStrategy) => void;
   /** Incremented by Treinar so the selected strategy's card runs. */
   runSignal?: number;
@@ -100,6 +102,7 @@ export function RegressionPanel({
   busy,
   onSweep,
   onReplicates,
+  strategy = "simple",
   onStrategyChange,
   onReplicatedComparison,
   runSignal,
@@ -110,11 +113,7 @@ export function RegressionPanel({
   const t = useT();
   const [picking, setPicking] = useState(false);
   const [pickNote, setPickNote] = useState<string | null>(null);
-  const [strategy, setStrategy] = useState<PanelStrategy>("simple");
-  const chooseStrategy = (s: PanelStrategy) => {
-    setStrategy(s);
-    onStrategyChange?.(s);
-  };
+  const chooseStrategy = (s: PanelStrategy) => onStrategyChange?.(s);
   // The YAML button's import; a run sent from History goes through it too (#200).
   const importConfig = async (data: Record<string, unknown>): Promise<string | null> => {
     // Schema unavailable → import tolerantly; the submit's 422 covers it.
