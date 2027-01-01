@@ -276,6 +276,17 @@ class TestRegressionSubmit:
         resp = client.post("/api/regression/run", json=_regression(tmp_path, base))
         assert resp.status_code == 200, resp.text
 
+    def test_a_manifest_saved_by_excel_is_accepted(
+        self, client_and_routes: tuple, tmp_path: Path
+    ) -> None:
+        """The byte order mark of "CSV UTF-8" is not part of the first column."""
+        client, _ = client_and_routes
+        base = build_regression_dataset(tmp_path / "ds")
+        train = base / "train.csv"
+        train.write_text(train.read_text(encoding="utf-8"), encoding="utf-8-sig")
+        resp = client.post("/api/regression/run", json=_regression(tmp_path, base))
+        assert resp.status_code == 200, resp.text
+
     def test_missing_target_column_names_the_column(
         self, client_and_routes: tuple, tmp_path: Path
     ) -> None:

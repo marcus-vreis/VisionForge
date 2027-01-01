@@ -99,6 +99,20 @@ class TestRegressionCsvDataset:
         _, target = ds[0]
         assert target.tolist() == [1.5, 2.5]
 
+    def test_a_manifest_saved_by_excel_is_read(self, regression_root: Path) -> None:
+        """Excel's "CSV UTF-8" opens with a byte order mark."""
+        manifest = regression_root / "val.csv"
+        text = manifest.read_text(encoding="utf-8")
+        manifest.write_text(text, encoding="utf-8-sig")
+        data = RegressionCsvDataset(
+            manifest,
+            regression_root / "images",
+            "image",
+            ["target"],
+            _transform(),  # type: ignore[arg-type]
+        )
+        assert [data[i][1].tolist() for i in range(len(data))] == [[0.0], [1.0]]
+
     def test_missing_csv_raises(self, tmp_path: Path) -> None:
         transform = _transform()
         with pytest.raises(

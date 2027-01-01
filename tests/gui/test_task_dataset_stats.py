@@ -148,6 +148,20 @@ class TestRegressionDatasetStats:
         assert stats.max == 3.0
         assert resp.splits["val"].missing is True
 
+    def test_a_byte_order_mark_is_not_part_of_the_first_column(
+        self, tmp_path: Path
+    ) -> None:
+        _write_image(tmp_path / "images" / "x0.png")
+        (tmp_path / "train.csv").write_text(
+            "image,target\nx0.png,1.0\n", encoding="utf-8-sig"
+        )
+        resp = _collect_regression_dataset_stats(
+            RegressionDatasetStatsRequest(base_dir=str(tmp_path))
+        )
+        train = resp.splits["train"]
+        assert train.missing_columns == []
+        assert (train.checked_images, train.missing_images) == (1, 0)
+
     def test_missing_target_column_is_reported(self, tmp_path: Path) -> None:
         self._write_manifest(
             tmp_path / "train.csv",

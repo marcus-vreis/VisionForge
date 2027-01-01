@@ -701,7 +701,9 @@ def _confine_manifest_images(
     scope = current_scope()
     if scope is None:
         return
-    with manifest.open(encoding="utf-8", newline="") as stream:
+    # Same encoding as the loader: with a byte order mark left in the header the
+    # image column would not be found and no row would be checked.
+    with manifest.open(encoding="utf-8-sig", newline="") as stream:
         for line, row in enumerate(csv.DictReader(stream), start=2):
             image = (row.get(image_column) or "").strip()
             if not image:
