@@ -586,6 +586,7 @@ export const pt = {
     saveFailed: "Falha ao salvar configuração MLflow.",
     warning: "Exportação MLflow não concluída",
     notInstalled: "O MLflow não está instalado neste computador. Instale o extra mlflow do VisionForge e repita a exportação.",
+    schemaMismatch: "O banco do MLflow foi gravado por outra versão do MLflow, e a instalada não o abre. Se a instalada for mais nova, faça uma cópia de outputs/mlflow/mlflow.db, rode na pasta do VisionForge o comando mlflow db upgrade sqlite:///outputs/mlflow/mlflow.db e repita a exportação. Se for mais antiga, atualize o MLflow.",
     retry: "Repetir exportação",
     retrying: "Exportando…",
     retryFailed: "Falha ao repetir exportação.",
@@ -780,6 +781,7 @@ export const pt = {
     close: "Fechar",
   },
   hub: {
+    checkpointAsSaved: "O checkpoint vai como foi gravado e pode conter metadados internos, caminhos e labels. Revise a origem do arquivo antes de enviar.",
     checkpointWarning: "Os caminhos locais reconhecidos no checkpoint ficam só com o nome final, e os endereços reconhecidos vão sem usuário nem senha; ele ainda pode conter metadados internos e labels. Revise a origem do arquivo antes de enviar.",
     title: "Enviar ao Hugging Face Hub",
     open: "Revisar envio ao Hugging Face Hub",

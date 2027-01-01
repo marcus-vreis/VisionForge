@@ -6,6 +6,7 @@ import {
 import { useT } from "../i18n/useT";
 import { ActionButton } from "./ui/ActionButton";
 import { HuggingFaceIcon } from "./ui/BrandIcons";
+import { HubCheckpointNotice } from "./HubCheckpointNotice";
 import { TokenStorageNote } from "./TokenStorageNote";
 
 const FIELD: CSSProperties = {
@@ -94,7 +95,7 @@ export function HubExportPanel({ runId }: { runId: string }) {
       <details><summary>{t.hub.card}</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{preview.card}</pre></details>
       <label>{t.hub.repo} <input value={repo} onChange={(e) => { setRepo(e.target.value); setUrl(null); }} disabled={busy} style={FIELD} /></label>
       <p>{t.hub.confirm}</p>
-      <p role="note">{t.hub.checkpointWarning}</p>
+      <HubCheckpointNotice files={preview.files} />
       <button type="button" disabled={busy || !status?.configured || !repo.trim()}
         onClick={() => void upload()}>{busy ? t.hub.busy : t.hub.send}</button>
     </div>}
