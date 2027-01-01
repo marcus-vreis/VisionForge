@@ -9620,6 +9620,8 @@ ships with the next release.
 - *The tus protocol.* A standard for resumable uploads, with a client library; a dependency on each side for what five small routes do.
 - *A separate file per part, joined at the end.* Joining copies the whole archive once more and needs twice its size on disk at the end; writing at the offset needs neither.
 - *`ZipFile.extractall`.* It strips `..` and drive letters instead of refusing them and has no limit on size or ratio; checking every entry first keeps "nothing was unpacked" true.
+
+**Update (2027-01-01): a refused archive gives its room back at once.** The folder's size is remembered for a few seconds (ADR-225), and every deletion drops the figure except two: the archive refused with 422 and the expired upload. The corrected zip, sent right after, was refused with 507 for space already free. Both now drop it.
 ## ADR-245 — In server mode each person has at most `--max-queued` jobs in the queue, and the queue takes turns between people
 
 **Date:** 2026-11-25
