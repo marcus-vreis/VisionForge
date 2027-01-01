@@ -68,6 +68,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - `visionforge reproduce`: um bundle público guarda só o nome final da pasta do dataset, e o comando aceitava, sem avisar, uma pasta com esse nome na pasta atual. Agora um bundle público sempre pede `--data`, como a documentação já dizia ([ADR-210](docs/dev/DECISIONS.md)).
 - `visionforge reproduce`: um run único parado antes do fim servia de referência, e o `delta` comparava, por exemplo, 1 época registrada com as 3 do config. Agora `recorded` e `delta` saem `null`, com um aviso no log, como já acontecia com uma réplica parada ([ADR-210](docs/dev/DECISIONS.md)).
 - Treinar no Colab: um checkpoint local (`model.weights_path`) ou um modelo de `user_models/` (`model.custom_model`) era aceito, e o treino só falhava na VM, depois de alocada e com o dataset baixado, porque nenhum dos dois é enviado. Agora a resposta é 422 antes de alocar a VM, com o campo a corrigir ([ADR-163](docs/dev/DECISIONS.md)).
+- Histórico: um segundo clique em **Continuar** punha na fila outro treino sobre a mesma pasta, porque o estado de retomada fica no disco até o run terminar. Agora a resposta é 409 enquanto o run está em execução ou já espera para continuar ([ADR-092](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

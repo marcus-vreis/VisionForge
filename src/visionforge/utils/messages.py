@@ -2065,6 +2065,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não é possível excluir um run que está em execução.",
         "en": "Cannot delete a run that is currently executing.",
     },
+    "run.resume_busy": {
+        "pt": "Este run já está em execução ou na fila para continuar.",
+        "en": "This run is already executing or queued for continuation.",
+    },
     "run.delete_busy": {
         "pt": "Este run está em execução, na fila para retomar ou sendo exportado. Exclua após o término.",
         "en": "This run is executing, queued for continuation or being exported. Delete it after it finishes.",

@@ -21,6 +21,8 @@ from visionforge.core.resume import ResumeState, save_resume_state
 from visionforge.gui.api.routes import _resume_status
 from visionforge.utils.config import ExperimentConfig
 
+from .conftest import occupy_queue, release_queue
+
 
 def _run(
     tmp_path: Path,
@@ -230,6 +232,33 @@ class TestResumeEndpoint:
         assert seen["resume_dir"] == run_dir
         assert seen["job_id"] == submitted["job_id"] == resp.json()["run_id"]
         assert seen["config"] == ExperimentConfig.model_validate(stored)
+
+    def test_a_run_already_being_continued_is_a_409(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``resume.pt`` stays until the run ends, so a second click still finds it."""
+        client, routes_mod = self._client_and_routes()
+        run_dir, _ = _run(
+            tmp_path / "models" / "e", _classification_full(tmp_path), resume_file=True
+        )
+        monkeypatch.setattr(routes_mod, "_MODELS_DIR", tmp_path / "models")
+        monkeypatch.setattr(submission_mod, "cuda_context_broken", lambda: False)
+        occupy_queue(execution_mod)
+        try:
+            first = client.post(f"/api/runs/{run_dir.name}/resume")
+            second = client.post(f"/api/runs/{run_dir.name}/resume")
+            in_english = client.post(
+                f"/api/runs/{run_dir.name}/resume", headers={"X-VF-Lang": "en"}
+            )
+            waiting = execution_mod._LANES.pending_count()
+        finally:
+            release_queue(execution_mod)
+
+        assert first.status_code == 200, first.text
+        assert second.status_code == in_english.status_code == 409
+        assert "na fila" in second.json()["detail"]
+        assert "queued" in in_english.json()["detail"]
+        assert waiting == 1
 
     def test_a_stored_config_that_no_longer_validates_is_a_400(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
