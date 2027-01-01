@@ -173,7 +173,7 @@ def _segment(
 
         handle = model.register_forward_pre_hook(count)
         try:
-            return original(model, loader, *args, **kwargs)
+            return cast(float, original(model, loader, *args, **kwargs))
         finally:
             handle.remove()
 
@@ -192,6 +192,24 @@ def test_deeplab_trains_with_one_image_over_and_the_run_says_so(tmp_path: Path) 
     )
     assert train["total_epochs"] == 2
     assert sizes == [8, 8]
+    assert "lone_batch_dropped" in [w["code"] for w in run["warnings"]]
+
+
+def test_a_run_that_fails_after_the_batch_went_still_says_it_went(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = _write_segmentation(tmp_path / "ds", 9)
+
+    def fall(*_: Any, **__: Any) -> float:
+        raise RuntimeError("the disk went away")
+
+    monkeypatch.setattr(training_loop, "train_epoch", fall)
+    with pytest.raises(RuntimeError, match="the disk went away"):
+        _segment(root, tmp_path / "out", "deeplabv3_mobilenet_v3_large")
+
+    (record,) = (tmp_path / "out").rglob("run.json")
+    run = json.loads(record.read_text(encoding="utf-8"))
+    assert run["status"] == "failed"
     assert "lone_batch_dropped" in [w["code"] for w in run["warnings"]]
 
 
