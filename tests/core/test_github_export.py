@@ -405,3 +405,31 @@ def test_a_network_failure_names_only_its_kind(
     with pytest.raises(GitHubExportError, match="^URLError$") as caught:
         send("POST", f"{_BASE}/git/blobs", {"content": ""})
     assert caught.value.status is None
+
+
+def test_the_readme_shows_every_final_metric(tmp_path: Path) -> None:
+    """A regression run records 11 metrics; the last ones are the test split's."""
+    run_dir = _run(tmp_path)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    names = ["best_val_loss", "best_epoch", "total_epochs", "mse", "rmse", "mae", "r2"]
+    names += ["test_mse", "test_rmse", "test_mae", "test_r2"]
+    record["metrics"] = {name: index + 0.5 for index, name in enumerate(names)}
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+
+    readme = preview_run(run_dir)["readme"]
+
+    final = readme.split("## Final metrics")[1].split("##")[0].strip().splitlines()
+    assert [cell.strip() for cell in final[0].strip("|").split("|")] == names
+    assert final[2].endswith("| 7.5 | 8.5 | 9.5 | 10.5 |")
+
+
+def test_a_wide_epoch_table_is_cut_and_said_so(tmp_path: Path) -> None:
+    run_dir = _run(tmp_path)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    record["history"] = [{f"m{i}": i for i in range(11)}]
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+
+    readme = preview_run(run_dir)["readme"]
+
+    assert "| m7 |\n" in readme
+    assert "First 8 of 11 columns; run.json has them all." in readme

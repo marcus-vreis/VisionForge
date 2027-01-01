@@ -7614,6 +7614,8 @@ the README table. Only github.com: GitHub Enterprise hosts are not supported.
 - *Weights through Git LFS.* Small free quota, and the weights already have two
   better homes.
 
+**Update (2027-01-01):** the README's tables stopped at the eighth column without a word, and the final metrics lost the last ones of a regression run, those of the test split. The final metrics now carry every column. The table per epoch keeps the limit of 8 and says how many columns there were, as it does for the epochs beyond the 200th; run.json has them all. The DVC package (ADR-176) uses the same README.
+
 
 ## ADR-176 — A run versioned with DVC in a local repository of experiments
 

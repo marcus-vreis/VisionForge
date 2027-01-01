@@ -157,6 +157,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Busca em grade e aleatória (classificação): uma tentativa com perda de validação exatamente 0 era tratada como se não tivesse perda e ficava em último lugar. A melhor tentativa e o `best_config.yaml` apontavam outra; agora apontam a de perda 0 (no exemplo do teste, contra uma de 0,67).
 - Classificação em várias GPUs: continuar uma run parada falhava com "Missing key(s) in state_dict", porque o estado é gravado sem o prefixo do `DataParallel` e era lido com ele. Agora a run continua da época em que parou. Conferido na CPU com o modelo embrulhado, não em duas GPUs.
 - Comparação de arquiteturas (classificação): a arquitetura que o Parar cortou no meio aparecia no Histórico com "continuar", o que terminaria aquele treino sozinho, fora da comparação. Agora ela não é retomável, como já era nas outras tarefas; o melhor checkpoint dela continua na pasta ([ADR-111](docs/dev/DECISIONS.md)).
+- README dos pacotes do GitHub e do DVC: a tabela de métricas finais parava na oitava coluna sem avisar, e numa execução de regressão ficavam de fora `test_rmse`, `test_mae` e `test_r2`. Agora ela traz todas. A tabela por época continua com as 8 primeiras colunas e passa a dizer quantas havia ([ADR-175](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
