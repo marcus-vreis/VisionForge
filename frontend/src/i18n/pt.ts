@@ -2162,6 +2162,9 @@ export const pt = {
       // Why the K-fold card is disabled with a data.yaml source (ADR-270).
       kfoldNeedsFolder:
         "K-Fold indisponível com data.yaml: os folds saem das imagens de treino de uma pasta YOLO, e um data.yaml pode apontar os splits para outro lugar. Na etapa Dados, escolha Pasta YOLO.",
+      // Why the filters are disabled with a data.yaml source (ADR-084).
+      filtersNeedFolder:
+        "Filtros indisponíveis com data.yaml: eles são aplicados a uma cópia da pasta do dataset, e um data.yaml pode apontar os splits para outro lugar. Para usá-los, na etapa Dados, escolha Pasta YOLO e aponte a pasta do dataset.",
       preprocessingNote:
         "Os filtros são aplicados uma vez e gravados numa cópia temporária do dataset, usada só durante o treino e apagada ao fim. Os rótulos vão junto, inalterados.",
     },
@@ -2906,6 +2909,11 @@ export const pt = {
     needBaseDir: "Defina uma pasta base antes de gerar preview.",
     kicker: "// pré-processamento (filtros)",
     active: (n: number) => `${n} filtro${n === 1 ? "" : "s"} ativo${n === 1 ? "" : "s"} no treino`,
+    // Shown with the reason the section is disabled.
+    kept: (n: number) =>
+      n === 1
+        ? "O filtro escolhido não se aplica a este treino; ele fica guardado e volta quando a seção estiver disponível."
+        : `Os ${n} filtros escolhidos não se aplicam a este treino; eles ficam guardados e voltam quando a seção estiver disponível.`,
     activeTitle:
       "Estes filtros serão aplicados durante o treino, antes de augmentation e normalização",
     clearTitle: "Remover todos os filtros do pipeline",

@@ -21,6 +21,9 @@ interface PreprocessingPanelProps {
   onChange: (steps: PreprocessingStep[]) => void;
   /** Inside a card of its own (the task panels): no second frame, no top gap. */
   bare?: boolean;
+  /** Why the filters cannot apply to the current form (detection with a
+   *  data.yaml source, ADR-084): the section is disabled and says so. */
+  blockedReason?: string | null;
 }
 
 const KNOWN_KINDS = [
@@ -55,8 +58,10 @@ export function PreprocessingPanel({
   steps,
   onChange,
   bare = false,
+  blockedReason,
 }: PreprocessingPanelProps) {
   const t = useT();
+  const blocked = !!blockedReason;
   const [preview, setPreview] = useState<PreprocessPreviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -146,138 +151,171 @@ export function PreprocessingPanel({
         gap: 14,
       }}
     >
-      <div
+      {/* A disabled fieldset disables every control inside it. */}
+      <fieldset
+        disabled={blocked}
         style={{
+          border: 0,
+          padding: 0,
+          margin: 0,
+          minWidth: 0,
           display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
+          flexDirection: "column",
+          gap: 14,
+          opacity: blocked ? 0.55 : 1,
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-          <div
-            style={{
-              fontFamily: "var(--font-mono)",
-              fontSize: 10,
-              letterSpacing: "0.20em",
-              textTransform: "uppercase",
-              color: "var(--vf-text-muted)",
-            }}
-          >
-            {t.preprocessing.kicker}
-          </div>
-          {steps.length > 0 && (
-            <span
-              title={t.preprocessing.activeTitle}
-              style={{
-                padding: "3px 9px",
-                fontFamily: "var(--font-mono)",
-                fontSize: 9,
-                letterSpacing: "0.14em",
-                textTransform: "uppercase",
-                color: "oklch(calc(0.88 - var(--lt-flip, 0) * 0.46) 0.15 150)",
-                background: "oklch(0.72 0.16 150 / 0.14)",
-                border: "1px solid oklch(0.72 0.16 150 / 0.45)",
-                borderRadius: 999,
-              }}
-            >
-              {t.preprocessing.active(steps.length)}
-            </span>
-          )}
-        </div>
-        <div style={{ display: "flex", gap: 8 }}>
-          {steps.length > 0 && (
-            <button
-              type="button"
-              onClick={clearSteps}
-              title={t.preprocessing.clearTitle}
-              style={{
-                padding: "8px 12px",
-                background: "transparent",
-                border: "1px solid var(--vf-panel-stroke)",
-                borderRadius: 8,
-                color: "var(--vf-text-dim)",
-                fontFamily: "var(--font-mono)",
-                fontSize: 11,
-                letterSpacing: "0.10em",
-                textTransform: "uppercase",
-                cursor: "pointer",
-              }}
-            >
-              {t.preprocessing.clear}
-            </button>
-          )}
-          <MenuSelect
-            value=""
-            placeholder={t.preprocessing.addFilter}
-            onChange={(v) => addStep(v)}
-            options={KNOWN_KINDS.map((k) => ({
-              value: k,
-              label: PREPROCESS_KIND_LABELS[k] ?? k,
-            }))}
-          />
-          {canPreview && (
-            <button
-              type="button"
-              onClick={() => void runPreview()}
-              disabled={loading || steps.length === 0}
-              style={{
-                padding: "8px 16px",
-                background: "var(--accent-soft)",
-                border: "1px solid var(--accent-vf)",
-                borderRadius: 8,
-                color: "var(--vf-text)",
-                fontFamily: "var(--font-mono)",
-                fontSize: 11,
-                letterSpacing: "0.10em",
-                textTransform: "uppercase",
-                cursor: loading || steps.length === 0 ? "not-allowed" : "pointer",
-                opacity: loading || steps.length === 0 ? 0.5 : 1,
-              }}
-            >
-              {loading ? t.preprocessing.generating : t.preprocessing.preview}
-            </button>
-          )}
-        </div>
-      </div>
-
-      {steps.length === 0 ? (
         <div
           style={{
-            padding: "12px 14px",
-            fontFamily: "var(--font-mono)",
-            fontSize: 11,
-            color: "var(--vf-text-muted)",
-            border: "1px dashed var(--vf-panel-stroke)",
-            borderRadius: 10,
-            textAlign: "center",
-            lineHeight: 1.6,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
           }}
         >
-          {t.preprocessing.empty}
-          <div style={{ fontSize: 10, marginTop: 4, opacity: 0.7 }}>
-            <Rich text={t.preprocessing.emptyNote} />
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <div
+              style={{
+                fontFamily: "var(--font-mono)",
+                fontSize: 10,
+                letterSpacing: "0.20em",
+                textTransform: "uppercase",
+                color: "var(--vf-text-muted)",
+              }}
+            >
+              {t.preprocessing.kicker}
+            </div>
+            {!blocked && steps.length > 0 && (
+              <span
+                title={t.preprocessing.activeTitle}
+                style={{
+                  padding: "3px 9px",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 9,
+                  letterSpacing: "0.14em",
+                  textTransform: "uppercase",
+                  color: "oklch(calc(0.88 - var(--lt-flip, 0) * 0.46) 0.15 150)",
+                  background: "oklch(0.72 0.16 150 / 0.14)",
+                  border: "1px solid oklch(0.72 0.16 150 / 0.45)",
+                  borderRadius: 999,
+                }}
+              >
+                {t.preprocessing.active(steps.length)}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 8 }}>
+            {steps.length > 0 && (
+              <button
+                type="button"
+                onClick={clearSteps}
+                title={t.preprocessing.clearTitle}
+                style={{
+                  padding: "8px 12px",
+                  background: "transparent",
+                  border: "1px solid var(--vf-panel-stroke)",
+                  borderRadius: 8,
+                  color: "var(--vf-text-dim)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 11,
+                  letterSpacing: "0.10em",
+                  textTransform: "uppercase",
+                  cursor: "pointer",
+                }}
+              >
+                {t.preprocessing.clear}
+              </button>
+            )}
+            <MenuSelect
+              value=""
+              placeholder={t.preprocessing.addFilter}
+              onChange={(v) => addStep(v)}
+              options={KNOWN_KINDS.map((k) => ({
+                value: k,
+                label: PREPROCESS_KIND_LABELS[k] ?? k,
+              }))}
+            />
+            {canPreview && (
+              <button
+                type="button"
+                onClick={() => void runPreview()}
+                disabled={loading || steps.length === 0}
+                style={{
+                  padding: "8px 16px",
+                  background: "var(--accent-soft)",
+                  border: "1px solid var(--accent-vf)",
+                  borderRadius: 8,
+                  color: "var(--vf-text)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: 11,
+                  letterSpacing: "0.10em",
+                  textTransform: "uppercase",
+                  cursor: loading || steps.length === 0 ? "not-allowed" : "pointer",
+                  opacity: loading || steps.length === 0 ? 0.5 : 1,
+                }}
+              >
+                {loading ? t.preprocessing.generating : t.preprocessing.preview}
+              </button>
+            )}
           </div>
         </div>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {steps.map((step, i) => (
-            <StepRow
-              key={`${step.kind}-${i}`}
-              step={step}
-              index={i}
-              total={steps.length}
-              onRemove={() => removeStep(i)}
-              onMoveUp={() => moveStep(i, -1)}
-              onMoveDown={() => moveStep(i, 1)}
-              onParamChange={(k, v) => updateParam(i, k, v)}
-            />
-          ))}
-        </div>
+
+        {steps.length === 0 ? (
+          !blocked && (
+            <div
+              style={{
+                padding: "12px 14px",
+                fontFamily: "var(--font-mono)",
+                fontSize: 11,
+                color: "var(--vf-text-muted)",
+                border: "1px dashed var(--vf-panel-stroke)",
+                borderRadius: 10,
+                textAlign: "center",
+                lineHeight: 1.6,
+              }}
+            >
+              {t.preprocessing.empty}
+              <div style={{ fontSize: 10, marginTop: 4, opacity: 0.7 }}>
+                <Rich text={t.preprocessing.emptyNote} />
+              </div>
+            </div>
+          )
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+            {steps.map((step, i) => (
+              <StepRow
+                key={`${step.kind}-${i}`}
+                step={step}
+                index={i}
+                total={steps.length}
+                onRemove={() => removeStep(i)}
+                onMoveUp={() => moveStep(i, -1)}
+                onMoveDown={() => moveStep(i, 1)}
+                onParamChange={(k, v) => updateParam(i, k, v)}
+              />
+            ))}
+          </div>
+        )}
+      </fieldset>
+
+      {blocked && (
+        <p
+          role="note"
+          data-filters-blocked=""
+          style={{
+            margin: 0,
+            fontFamily: "var(--font-mono)",
+            fontSize: 11,
+            lineHeight: 1.6,
+            color: "var(--vf-text-muted)",
+          }}
+        >
+          {steps.length > 0 ? `${blockedReason} ${t.preprocessing.kept(steps.length)}` : blockedReason}
+        </p>
       )}
 
-      {error && (
+      {!blocked && error && (
         <div
           style={{
             padding: "10px 14px",
@@ -293,7 +331,7 @@ export function PreprocessingPanel({
         </div>
       )}
 
-      {preview && (
+      {!blocked && preview && (
         <div
           style={{
             display: "grid",

@@ -221,23 +221,54 @@ export function buildDetectionTrainingPayload(
   };
 }
 
-/** Project the form's dataset section into the wire payload, sending only the
- *  active source. An empty `base_dir` resolves to "." on the server (a valid
- *  dir) and produces a confusing "missing splits" error, so we omit the
+/** The dataset fields of the config; an absent one is the server's `None`. */
+interface DetectionSources {
+  data_yaml?: string;
+  base_dir?: string;
+}
+
+/** Whether the server refuses preprocessing filters over these sources: they
+ *  run on a copy of `base_dir`, and Ultralytics reads a `data.yaml` as it is
+ *  even beside one. Mirrors `check_detection_filters` in
+ *  visionforge/utils/detection_config.py (ADR-084); keep in sync. */
+export function detectionFiltersNeedFolder(
+  backend: DetectionBackend,
+  sources: DetectionSources,
+): boolean {
+  const readsYaml = backend === "ultralytics" && sources.data_yaml !== undefined;
+  return sources.base_dir === undefined || readsYaml;
+}
+
+/** Only the active source. An empty `base_dir` resolves to "." on the server (a
+ *  valid dir) and produces a confusing "missing splits" error, so we omit the
  *  inactive field entirely and let DetectionDataConfig validate one source. */
+function activeSource(data: DetectionForm["data"]): DetectionSources {
+  return data.source === "yaml"
+    ? { data_yaml: data.data_yaml }
+    : { base_dir: data.base_dir };
+}
+
+/** Whether the filters cannot apply to what this form sends. */
+export function detectionFiltersBlocked(form: DetectionForm): boolean {
+  return detectionFiltersNeedFolder(form.model.backend, activeSource(form.data));
+}
+
+/** Project the form's dataset section into the wire payload. Filters the server
+ *  would refuse are left out; the form keeps them for when the source changes. */
 export function buildDetectionDataPayload(
   data: DetectionForm["data"],
+  backend: DetectionBackend,
 ): Record<string, unknown> {
-  const common = {
+  const source = activeSource(data);
+  const steps = detectionFiltersNeedFolder(backend, source) ? [] : data.preprocessing;
+  return {
     image_size: data.image_size,
     // Schema-flat, like every other task's preprocessing payload.
     preprocessing: {
-      steps: data.preprocessing.map((s) => ({ kind: s.kind, ...s.params })),
+      steps: steps.map((s) => ({ kind: s.kind, ...s.params })),
     },
+    ...source,
   };
-  return data.source === "yaml"
-    ? { ...common, data_yaml: data.data_yaml }
-    : { ...common, base_dir: data.base_dir };
 }
 
 /** Whether the detection K-fold refuses this form: it builds its folds from
@@ -253,7 +284,7 @@ export function buildDetectionPayload(form: DetectionForm): Record<string, unkno
   return overlayImported(form.imported, {
     name: form.name,
     model: { ...form.model },
-    data: buildDetectionDataPayload(form.data),
+    data: buildDetectionDataPayload(form.data, form.model.backend),
     training: buildDetectionTrainingPayload(form.training),
   });
 }
