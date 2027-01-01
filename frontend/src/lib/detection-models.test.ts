@@ -3,6 +3,8 @@ import {
   DETECTION_MODELS,
   buildDetectionDataPayload,
   buildDetectionPayload,
+  detectionFiltersBlocked,
+  detectionFiltersNeedFolder,
   detectionFormFromPayload,
   detectionKfoldNeedsFolder,
   buildDetectionTrainingPayload,
@@ -91,7 +93,7 @@ describe("detection-models", () => {
       data_yaml: "/ignored.yaml",
       image_size: 640,
       preprocessing: [],
-    });
+    }, "ultralytics");
     expect(payload).toEqual({
       base_dir: "/data/yolo",
       image_size: 640,
@@ -107,7 +109,7 @@ describe("detection-models", () => {
       data_yaml: "/data/data.yaml",
       image_size: 512,
       preprocessing: [],
-    });
+    }, "ultralytics");
     expect(payload).toEqual({
       data_yaml: "/data/data.yaml",
       image_size: 512,
@@ -138,7 +140,7 @@ describe("detection-models · YAML round-trip (ADR-059 header)", () => {
     const payload = {
       name: form.name,
       model: { ...form.model },
-      data: buildDetectionDataPayload(form.data),
+      data: buildDetectionDataPayload(form.data, form.model.backend),
       training: buildDetectionTrainingPayload(form.training),
     };
     const roundTripped = detectionFormFromPayload(payload);
@@ -166,7 +168,7 @@ describe("preprocessing na payload de detecção", () => {
       { kind: "gaussian_blur", params: { radius: 2 } },
     ];
 
-    const payload = buildDetectionDataPayload(form.data) as {
+    const payload = buildDetectionDataPayload(form.data, form.model.backend) as {
       preprocessing: { steps: Record<string, unknown>[] };
     };
 
@@ -180,11 +182,67 @@ describe("preprocessing na payload de detecção", () => {
     const form = makeDefaultDetectionForm();
     form.data.base_dir = "datasets/coffee";
 
-    const payload = buildDetectionDataPayload(form.data) as {
+    const payload = buildDetectionDataPayload(form.data, form.model.backend) as {
       preprocessing: { steps: unknown[] };
     };
 
     expect(payload.preprocessing.steps).toEqual([]);
+  });
+});
+
+/** The combinations of TestFiltersNeedBaseDir (tests/utils/test_detection_config.py). */
+describe("filters need the dataset folder (ADR-084)", () => {
+  const data_yaml = "C:/ds/data.yaml";
+  const base_dir = "C:/ds";
+  const steps = [{ kind: "gaussian_blur", radius: 2 }];
+  const sentSteps = (form: ReturnType<typeof makeDefaultDetectionForm>) =>
+    (buildDetectionPayload(form).data as { preprocessing: { steps: unknown[] } }).preprocessing.steps;
+
+  it.each([
+    ["ultralytics", { data_yaml }, true],
+    ["ultralytics", { data_yaml, base_dir }, true],
+    ["ultralytics", { base_dir }, false],
+    ["torchvision", { data_yaml }, true],
+    ["torchvision", { data_yaml, base_dir }, false],
+    ["torchvision", { base_dir }, false],
+  ] as const)("refuses what the server refuses: %s over %o is %s", (backend, sources, refused) => {
+    expect(detectionFiltersNeedFolder(backend, sources)).toBe(refused);
+  });
+
+  it.each(["ultralytics", "torchvision"] as const)(
+    "%s: a data.yaml leaves the filters out of the payload and in the form",
+    (backend) => {
+      const form = makeDefaultDetectionForm();
+      form.model = { ...form.model, backend, name: defaultModelForBackend(backend) };
+      form.data = {
+        ...form.data, base_dir, data_yaml,
+        preprocessing: [{ kind: "gaussian_blur", params: { radius: 2 } }],
+      };
+      expect(detectionFiltersBlocked(form)).toBe(false);
+      expect(sentSteps(form)).toEqual(steps);
+
+      form.data.source = "yaml";
+      expect(detectionFiltersBlocked(form)).toBe(true);
+      expect(sentSteps(form)).toEqual([]);
+      expect(form.data.preprocessing).toHaveLength(1);
+
+      form.data.source = "folder";
+      expect(sentSteps(form)).toEqual(steps);
+    },
+  );
+
+  it("an imported config with both sources and filters is sent without them, and keeps them", () => {
+    const form = detectionFormFromPayload({
+      model: { backend: "ultralytics", name: "yolo11n" },
+      data: { data_yaml, base_dir, preprocessing: { steps } },
+    });
+    expect(buildDetectionPayload(form).data).toEqual({
+      image_size: 640, data_yaml, preprocessing: { steps: [] },
+    });
+    form.data.source = "folder";
+    expect(buildDetectionPayload(form).data).toEqual({
+      image_size: 640, base_dir, preprocessing: { steps },
+    });
   });
 });
 

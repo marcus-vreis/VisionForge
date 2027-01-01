@@ -23,6 +23,7 @@ import {
   DETECTION_OPTIMIZERS,
   buildDetectionPayload,
   defaultModelForBackend,
+  detectionFiltersBlocked,
   detectionFormFromPayload,
   detectionKfoldNeedsFolder,
   isValidModelForBackend,
@@ -158,6 +159,7 @@ export function DetectionPanel({
     }));
 
   const isUltralytics = formData.model.backend === "ultralytics";
+  const filtersBlocked = detectionFiltersBlocked(formData);
 
   const onBackendChange = (raw: string) => {
     const backend = raw as DetectionBackend;
@@ -241,7 +243,7 @@ export function DetectionPanel({
     strategy: [],
     model: ["model.backend", "model.name", "model.pretrained", ...(isUltralytics ? ["training.freeze"] : [])],
     training: Object.keys(formData.training).filter((key) => !(["augmentation", "freeze"] as string[]).includes(key) && (isUltralytics || ["epochs", "batch_size", "learning_rate", "seed", "optimizer", "momentum", "weight_decay", "patience", "workers", "deterministic"].includes(key))).map((key) => `training.${key}`),
-    image: ["data.image_size", "data.preprocessing", "training.augmentation"]
+    image: ["data.image_size", ...(filtersBlocked ? [] : ["data.preprocessing"]), "training.augmentation"]
   };
   const sections: ReviewSection[] = [
     {
@@ -798,8 +800,9 @@ export function DetectionPanel({
               steps={formData.data.preprocessing}
               onChange={(steps) => setData({ preprocessing: steps })}
               bare
+              blockedReason={filtersBlocked ? t.detectionPanel.dataset.filtersNeedFolder : null}
             />
-            {formData.data.preprocessing.length > 0 && (
+            {!filtersBlocked && formData.data.preprocessing.length > 0 && (
               <p
                 style={{
                   marginTop: 12,

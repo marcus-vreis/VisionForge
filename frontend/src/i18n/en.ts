@@ -2090,6 +2090,8 @@ export const en: Dict = {
         "The data.yaml defines the splits and class names. Check that `nc` matches the number of classes above.",
       kfoldNeedsFolder:
         "K-Fold is unavailable with a data.yaml: the folds are drawn from the training images of a YOLO folder, and a data.yaml may point its splits elsewhere. In the Data step, choose YOLO folder.",
+      filtersNeedFolder:
+        "Filters are unavailable with a data.yaml: they are applied to a copy of the dataset folder, and a data.yaml may point its splits elsewhere. To use them, in the Data step, choose YOLO folder and point it at the dataset folder.",
       preprocessingNote:
         "Filters are applied once and saved to a temporary copy of the dataset, used only during training and deleted afterwards. Labels are carried over unchanged.",
     },
@@ -2750,6 +2752,10 @@ export const en: Dict = {
     needBaseDir: "Set the dataset base folder before generating a preview.",
     kicker: "// preprocessing (filters)",
     active: (n: number) => `${n} ${n === 1 ? "filter" : "filters"} active in training`,
+    kept: (n: number) =>
+      n === 1
+        ? "The filter you chose does not apply to this training; it is kept and comes back when the section is available."
+        : `The ${n} filters you chose do not apply to this training; they are kept and come back when the section is available.`,
     activeTitle:
       "These filters are applied during training, before augmentation and normalization",
     clearTitle: "Remove all filters from the pipeline",

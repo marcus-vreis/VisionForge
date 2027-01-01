@@ -40,7 +40,11 @@ Histórico.
 
 Na detecção, os filtros precisam da pasta do dataset (`data.base_dir`): eles são
 aplicados a uma cópia temporária dela. Com um `data.yaml` como fonte, o treino
-com filtros é recusado; aponte a pasta do dataset ou remova os filtros.
+com filtros é recusado; aponte a pasta do dataset ou remova os filtros. Por isso,
+com a fonte **data.yaml** na etapa Dados, a seção de filtros aparece desabilitada
+e diz o motivo. Os filtros já escolhidos não são enviados com o treino nem
+com o YAML exportado; eles ficam guardados e voltam quando a fonte for
+**Pasta YOLO**.
 
 ## Imagem
 
