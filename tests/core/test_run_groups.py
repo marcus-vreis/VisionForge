@@ -615,6 +615,28 @@ class TestKFoldGroup:
                 (Path(child["run_dir"]) / "run.json").read_text(encoding="utf-8")
             )
             assert child_json["group_id"] == "reg_cv_1"
+            # What `visionforge reproduce` refuses the fold by.
+            assert child_json["group_kind"] == "kfold"
+            assert child_json["fold"] == child["fold"]
+
+    def test_only_a_fold_is_marked_as_one(self, tmp_path: Path) -> None:
+        # A replicate's or a trial's own run is a whole training: nothing to mark.
+        report = _sweep_report(tmp_path, "reg")
+        write_run_group(
+            kind="sweep",
+            group_id="g",
+            name="reg",
+            config={"name": "reg"},
+            report=report,
+            report_json=None,
+            models_dir=tmp_path,
+        )
+        for trial in report["trials"]:
+            child_json = json.loads(
+                (Path(trial["run_dir"]) / "run.json").read_text(encoding="utf-8")
+            )
+            assert child_json["group_id"] == "g"
+            assert not {"group_kind", "fold"} & set(child_json)
 
     def test_the_mean_is_listed_as_a_validation_score(self, tmp_path: Path) -> None:
         # A fold scores on its held-out fold, not on the test split: writing the

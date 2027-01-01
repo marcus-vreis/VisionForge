@@ -10224,6 +10224,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 
 **Amended 2026-12-22 (ADR-287):** each K-fold child records its fold's `train_size` and `val_size`, and `n_te/n_tr` is the mean of the folds' own ratios; `1/(K−1)` stays only for a record without them. The t quantile, the factor 2 and the verdict rule are unchanged.
 
+**Update (2027-01-01):** the own run.json of one fold is refused for every task, as ADR-271 already did for classification. A regression, segmentation or detection fold recorded only `group_id`, so its bundle was read as a single run: the whole train split was trained on and exit 0 returned, in detection with a `recorded` and a `delta` of two different experiments. `run_groups` now writes `group_kind: "kfold"` and `fold` in each fold's run.json when it tags the group's children (additive, no version bump; a replicate's or a trial's own run is a whole training and gets neither), and `bundle_kind` exits 2 naming the K-fold to reproduce. A fold recorded before the marker has only its group's id and the `_fold<i>` of its name: it is still reproduced, with a warning on the log and `possible_fold` in the report, because a name is no proof. *Known limit:* a fold whose K-fold died before its group was written has neither the marker nor `group_id`, and is read as a single run without a warning. *Open for the owner:* refuse the old folds by name too.
+
 ## ADR-269 — Anomaly detection has no K-fold: a fold of normal images measures nothing
 
 **Date:** 2026-12-04

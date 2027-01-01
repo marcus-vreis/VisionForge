@@ -993,6 +993,20 @@ def test_a_stopped_single_run_is_not_a_recorded_baseline(tmp_path: Path) -> None
     assert any("no finished run of seed 7" in m for m in _warnings_of(plan))
 
 
+def test_the_report_of_what_may_be_a_fold_says_so(tmp_path: Path) -> None:
+    run_dir = _single_run(tmp_path)
+    path = run_dir / "run.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record.update(experiment="reg_fold0", group_id="reg_cv_1")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    plan = plan_reproduction(_bundle(tmp_path, run_dir), output=tmp_path / "out")
+    report = run_reproduction(plan, lambda task: FakeRunner({R2: 0.75}))
+    assert "one fold of a K-fold" in report["possible_fold"]
+    # Said, not refused: the numbers are the ones of any single run.
+    assert report["metrics"][0]["recorded"] == pytest.approx(0.8)
+    assert report["verdict"] == "no_interval"
+
+
 def test_a_stopped_replicate_is_not_a_recorded_baseline() -> None:
     child = {"seed": 0, "status": "stopped", "metrics": {R2: 0.4}}
     plan = _plan("replicates", {"group": {}}, child=child)

@@ -79,6 +79,7 @@ import copy
 import itertools
 import json
 import math
+import re
 import statistics
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
@@ -203,6 +204,8 @@ Verdict = Literal["inside_interval", "outside_interval", "no_interval"]
 REPRO_SUFFIX = "_repro"
 # How a researcher-defined task's run.json names its task (``tasks.engine``).
 CUSTOM_PREFIX = "custom:"
+# How every K-fold names a fold's own run.
+_FOLD_NAME = re.compile(r"_fold\d+$")
 # The versions that can move a metric between two otherwise identical runs.
 ENVIRONMENT_KEYS = ("python", "torch", "torchvision", "visionforge")
 # Where a config names its dataset; ``data_yaml`` exists only for detection.
@@ -263,6 +266,8 @@ class ReproductionPlan:
     # A K-fold's recorded n_folds, shuffle, fold_seed and select_on: what the
     # new K-fold runs with (None otherwise).
     fold_split: dict[str, Any] | None = None
+    # Why a single run's record may be one fold of a K-fold (None otherwise).
+    possible_fold: str | None = None
 
 
 @dataclass(frozen=True)
@@ -359,11 +364,19 @@ def bundle_kind(record: Mapping[str, Any]) -> Kind:
     """``single``, ``replicates``, ``replicated_comparison``, ``sweep`` or ``kfold``.
 
     Raises:
-        ReproduceError: for any other group kind.
+        ReproduceError: for any other group kind, and for the own run.json of
+            one fold of a K-fold, which is no whole training.
     """
     block = record.get("block")
     group = record.get("group")
     if block is None and group is None:
+        if record.get("group_kind") == KFOLD:
+            raise ReproduceError(
+                f"this is the run.json of fold {record.get('fold')} of the K-fold "
+                f"'{record.get('group_id')}': trained alone it would read the whole "
+                "train split, not that fold's part of it; export and reproduce the "
+                "bundle of the K-fold itself"
+            )
         return "single"
     if block is not None:
         kind = block
@@ -380,6 +393,26 @@ def bundle_kind(record: Mapping[str, Any]) -> Kind:
     raise ReproduceError(
         f"reproducing a '{kind}' bundle is not supported yet; supported: a "
         "single run, a replicates group, a paired comparison, a sweep and a K-fold"
+    )
+
+
+def possible_fold(record: Mapping[str, Any]) -> str | None:
+    """Why a single run's record looks like one fold of a K-fold, or None.
+
+    A fold recorded before ``group_kind`` names its group but not the group's
+    kind; the ``_fold<i>`` a K-fold puts in the name is what is left. A name
+    proves nothing, so it is said and not refused.
+    """
+    name = record.get("experiment")
+    if record.get("group_id") is None or not isinstance(name, str):
+        return None
+    if _FOLD_NAME.search(name) is None:
+        return None
+    return (
+        f"'{name}' belongs to the group '{record['group_id']}' and is named as one "
+        "fold of a K-fold, but its record was written before folds were marked. If "
+        "it is a fold, this is not its reproduction: the whole train split is "
+        "trained on, not that fold's part of it. Reproduce the bundle of the K-fold."
     )
 
 
@@ -921,6 +954,9 @@ def plan_reproduction(
         variants = _variant_plans(
             bundle, task, base=base, seed=chosen, data=data, output=output
         )
+    fold_note = possible_fold(bundle.record) if kind == "single" else None
+    if fold_note is not None:
+        logger.warning("{}", fold_note)
     return ReproductionPlan(
         bundle=bundle.path,
         kind=kind,
@@ -934,6 +970,7 @@ def plan_reproduction(
         ),
         variants=variants,
         fold_split=fold_split,
+        possible_fold=fold_note,
     )
 
 
@@ -1642,6 +1679,7 @@ def run_reproduction(
         "run_dir": str(result.run_dir) if result.run_dir is not None else None,
         "environment_diff": environment_diff(plan.record, current),
         "user_code": user_code_report(plan.record, [current]),
+        **({} if plan.possible_fold is None else {"possible_fold": plan.possible_fold}),
         "metrics": rows,
         "verdict": overall_verdict(rows),
     }
@@ -1958,6 +1996,7 @@ __all__ = [
     "paired_prediction_interval",
     "pick_seed",
     "plan_reproduction",
+    "possible_fold",
     "prediction_intervals",
     "read_bundle_record",
     "recorded_intervals",

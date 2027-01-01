@@ -352,6 +352,12 @@ desta seção.
 - **Bundle antigo:** um K-fold gravado antes desses campos sai com código 2,
   antes de procurar o dataset, com uma mensagem que nomeia os campos que
   faltam. Rodar o K-fold de novo com esta versão gera um bundle reproduzível.
+- **Um fold sozinho:** o bundle da execução de um só fold sai com código 2, com o
+  id do K-fold a que ele pertence: um treino comum leria a divisão de treino
+  inteira, não a parte daquele fold. O `run.json` do fold guarda `group_kind` e
+  `fold` para isso. Um fold de regressão, segmentação ou detecção gravado antes
+  desses campos só tem o nome (`<nome>_fold0`); ele é treinado como um run único,
+  com um aviso no log e em `possible_fold` no JSON.
 - **Classificação:** o K-fold de classificação (bloco `cross_validation`) segue
   a mesma regra (ADR-271). Ele também sorteia os folds por `stratified`
   (`StratifiedKFold` ou `KFold`) e, quando há, pelo CSV de grupos
