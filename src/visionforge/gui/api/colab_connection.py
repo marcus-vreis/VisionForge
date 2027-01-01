@@ -238,7 +238,11 @@ class ColabCli:
         return token_path(slug).is_file()
 
     def account(self, slug: str) -> str | None:
-        """The logged-in e-mail, or None when logged out or not reported."""
+        """The logged-in e-mail, or None when logged out, not reported or unknown.
+
+        An answer is kept until the token changes. A failure is not an answer
+        (``whoami`` needs the network), so the next call asks again.
+        """
         token = token_path(slug)
         if not token.is_file() or not cli_path().is_file():
             return None
@@ -246,8 +250,15 @@ class ColabCli:
         cached = self._accounts.get(slug)
         if cached and cached[0] == mtime:
             return cached[1]
-        proc = self._cli(slug, "whoami")
-        email = parse_email(proc.stdout) if proc.returncode == 0 else None
+        try:
+            proc = self._cli(slug, "whoami")
+        except ColabError as exc:
+            logger.warning("Colab account of {} unknown: {}", slug, exc)
+            return None
+        if proc.returncode != 0:
+            logger.warning("Colab account of {} unknown: {}", slug, _last_line(proc))
+            return None
+        email = parse_email(proc.stdout)
         # whoami refreshes an expired access token, which rewrites token.json.
         if token.is_file():
             self._accounts[slug] = (token.stat().st_mtime, email)

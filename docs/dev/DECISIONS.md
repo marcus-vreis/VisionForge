@@ -7085,6 +7085,8 @@ The numbers and the code reading behind this ADR are in the design doc's
 
 **Update (2027-01-01): two more local paths.** The refusal covered `model.weights_path` and `model.custom_model`. `classification.checkpoint_path` in evaluate mode and `cross_validation.group_manifest` also name files of this computer, and both failed on the VM after it was allocated. The first is refused the same way. The manifest belongs to the dataset, so one inside its folder (the one picked in the Drive browser, or `data.base_dir`) is sent relative to it, with `/`; one outside is refused.
 
+**Update (2027-01-01): a failed `whoami` is not an answer.** A timeout raised through `GET /api/colab/status` as a 500, and a non-zero exit was cached as "no e-mail reported" until the token changed, so the profile stayed in a queue apart from the others of its account after the network returned. `account` now returns None for both and caches only what the CLI answered.
+
 ## ADR-164 — Colab datasets from the user's Google Drive, with the consent in the GUI
 
 **Date:** 2026-11-06
