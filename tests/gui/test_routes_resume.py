@@ -14,9 +14,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from fastapi.testclient import TestClient
+from PIL import Image
 
 import visionforge.gui.api.execution as execution_mod
 import visionforge.gui.api.submission as submission_mod
+from tests.helpers import wait_experiment_done
 from visionforge.core.resume import ResumeState, save_resume_state
 from visionforge.gui.api.routes import _resume_status
 from visionforge.utils.config import ExperimentConfig
@@ -291,3 +294,52 @@ class TestResumeEndpoint:
 
         assert resp.status_code == 500
         assert "run.json" in resp.json()["detail"]
+
+
+def test_a_run_that_fell_is_listed_and_continued_to_the_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, live_client: TestClient
+) -> None:
+    """A real 3-epoch training on CPU that raises in epoch 2, then the route."""
+    import visionforge.gui.api.routes as routes_mod
+    from visionforge.blocks.classification import ClassificationBlock
+
+    for split in ("train", "val", "test"):
+        for shade, name in enumerate(("a", "b")):
+            folder = tmp_path / "ds" / split / name
+            folder.mkdir(parents=True)
+            for i in range(4):
+                Image.new("RGB", (32, 32), (80 * shade + i, 90, 60)).save(
+                    folder / f"{i}.png"
+                )
+    raw = _classification_full(tmp_path / "ds", epochs=3)
+    raw["training"] |= {"batch_size": 4, "early_stopping_patience": 0}
+    raw["data"] |= {"num_workers": 0, "transforms": {"image_size": 32}}
+    raw["output"] = {
+        key: str(tmp_path / key.removesuffix("_dir"))
+        for key in ("models_dir", "graphics_dir", "logs_dir", "reports_dir")
+    }
+    monkeypatch.setattr(routes_mod, "_MODELS_DIR", tmp_path / "models")
+
+    def fall(event: dict[str, Any]) -> None:
+        if event["event"] == "epoch_end" and event["epoch"] == 2:
+            raise RuntimeError("the driver was reset")
+
+    block = ClassificationBlock()
+    block.setup(ExperimentConfig.model_validate(raw))
+    block._progress_callback = fall
+    with pytest.raises(RuntimeError, match="driver was reset"):
+        block.run()
+
+    execution_mod._JOB_STATES.clear()
+    [listed] = live_client.get("/api/runs").json()
+    assert (listed["status"], listed["resumable"]) == ("failed", True)
+
+    resp = live_client.post(f"/api/runs/{listed['run_id']}/resume")
+    assert resp.status_code == 200, resp.text
+    job = wait_experiment_done(live_client)
+
+    assert job["status"] == "completed", job["error"]
+    [listed] = live_client.get("/api/runs").json()
+    assert (listed["status"], listed["resumable"]) == ("completed", False)
+    detail = live_client.get(f"/api/runs/{listed['run_id']}").json()
+    assert [h["epoch"] for h in detail["history"]] == [1, 2, 3]

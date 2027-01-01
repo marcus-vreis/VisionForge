@@ -36,7 +36,7 @@ from collections.abc import Iterable
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 from loguru import logger
 
@@ -50,6 +50,7 @@ from visionforge.core.run_record_version import (
 )
 from visionforge.core.strict_json import dumps_strict, json_safe
 from visionforge.core.user_code import USER_CODE_KEY, merge_user_code
+from visionforge.utils.config import ExperimentConfig
 from visionforge.utils.messages import tr
 from visionforge.utils.paths import validate_path_component
 
@@ -76,6 +77,9 @@ _DIR_SUFFIX: dict[str, str] = {
     "kfold": "cv",
     "sweep": "sweep",
 }
+
+# The classification blocks that are one training, so a seed of a job can be one.
+_ONE_TRAINING_BLOCKS = frozenset({"classification", "transfer_learning"})
 
 
 def group_run_dir(models_dir: Path, name: str, kind: GroupKind, group_id: str) -> Path:
@@ -501,6 +505,43 @@ def refuse_output_paths(paths: Iterable[str], where: str) -> None:
     for path in paths:
         if str(path).split(".", 1)[0] == "output":
             raise ValueError(tr("profile.output_locked", where=tr(where), path=path))
+
+
+def refuse_unrun_block(
+    config_type: type[Any],
+    complete: dict[str, Any],
+    variants: dict[str, dict[str, Any]] | None = None,
+) -> None:
+    """Reject a classification config whose block a seed of the job would not run.
+
+    A replicate is one training, so only the ``classification`` and
+    ``transfer_learning`` blocks have one; with any other, each seed would train
+    the plain block under a run.json that names the other. A variant may change
+    the block, and may not change the section of a block it does not train: it
+    would be the base config under another label (ADR-056). Only classification
+    has blocks. The GUI routes and ``visionforge run`` share this check.
+
+    Raises:
+        ValueError: naming the block, or the variant and its path.
+    """
+    if config_type is not ExperimentConfig:
+        return
+    sections = set(get_args(ExperimentConfig.model_fields["block"].annotation))
+    for label, overrides in (variants or {"": {}}).items():
+        block = overrides.get("block", complete["block"])
+        if block not in _ONE_TRAINING_BLOCKS:
+            raise ValueError(tr("strategy.block_not_run", block=block))
+        for path in overrides:
+            section = path.split(".", 1)[0]
+            if section in sections - {"classification", block}:
+                raise ValueError(
+                    tr(
+                        "strategy.section_not_read",
+                        label=label,
+                        path=path,
+                        block=block,
+                    )
+                )
 
 
 def resolve_seeds(
@@ -1017,6 +1058,7 @@ __all__ = [
     "group_run_dir",
     "record_run_group",
     "record_sweep_group",
+    "refuse_unrun_block",
     "replicates_report",
     "require_reported_metric",
     "resolve_seeds",

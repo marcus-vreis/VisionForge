@@ -188,6 +188,20 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "number, above zero for log_uniform; got {value!r}."
         ),
     },
+    "sweep.model_source_fixed": {
+        "pt": (
+            "O espaço de busca varia model.name, mas {field} está preenchido e vale "
+            "no lugar dele: as tentativas treinariam o mesmo modelo sob nomes de "
+            "arquiteturas diferentes. Nada foi treinado. Deixe {field} vazio, ou "
+            "varie {field} em vez de model.name."
+        ),
+        "en": (
+            "The search space varies model.name, but {field} is set and replaces "
+            "it: the trials would train the same model under the names of "
+            "different architectures. Nothing was trained. Leave {field} empty, or "
+            "vary {field} instead of model.name."
+        ),
+    },
     "sweep.no_metrics": {"pt": "nenhuma", "en": "none"},
     "sweep.missing_validation_value": {
         "pt": (
@@ -1217,6 +1231,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "dvc.dvc_failed": {
         "pt": "O DVC falhou em {step}. O log do servidor tem a saída.",
         "en": "DVC failed at {step}. The server log has the output.",
+    },
+    "dvc.disk_failed": {
+        "pt": "Não foi possível ler a execução ou gravar no repositório: {reason}. O log do servidor tem o caminho.",
+        "en": "Could not read the run or write to the repository: {reason}. The server log has the path.",
     },
     "dvc.run_not_found": {
         "pt": _RUN_NOT_FOUND_PT,
@@ -2788,6 +2806,34 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "O nível alpha deve estar entre 0 e 1 (exclusive), recebi {alpha}.",
         "en": "The significance level alpha must be between 0 and 1 (exclusive), got {alpha}.",
     },
+    # ── What each seed of a classification job trains (core/run_groups.py) ───
+    "strategy.block_not_run": {
+        "pt": (
+            "Réplicas e comparação replicada treinam uma vez por seed, e '{block}' "
+            "não é um bloco de um treino só: cada seed treinaria o bloco "
+            "classification. Nada foi treinado. Use block: classification ou "
+            "transfer_learning, ou rode '{block}' numa config sem 'strategy'."
+        ),
+        "en": (
+            "Replicates and a replicated comparison train once per seed, and "
+            "'{block}' is not a block of one training: each seed would train the "
+            "classification block. Nothing was trained. Use block: classification "
+            "or transfer_learning, or run '{block}' in a config without 'strategy'."
+        ),
+    },
+    "strategy.section_not_read": {
+        "pt": (
+            "A variante '{label}' muda {path}, que o bloco '{block}' não lê: ela "
+            "treinaria o mesmo que a config base. Nada foi treinado. Tire {path} "
+            "da variante, ou dê a ela o bloco que o lê (block)."
+        ),
+        "en": (
+            "The variant '{label}' changes {path}, which the '{block}' block does "
+            "not read: it would train the same as the base config. Nothing was "
+            "trained. Remove {path} from the variant, or give it the block that "
+            "reads it (block)."
+        ),
+    },
     "compare.seeds_unique": {
         "pt": "As seeds da comparação precisam ser distintas.",
         "en": "Comparison seeds must be unique.",
@@ -2807,6 +2853,20 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "trained. Remove {field} from the base config, or compare with a "
             "replicated comparison (one variant per model) or a sweep that varies "
             "{field}."
+        ),
+    },
+    "compare.variant_source_fixed": {
+        "pt": (
+            "A variante '{label}' troca model.name, mas {field} está preenchido e "
+            "vale no lugar dele: ela treinaria outro modelo com esse nome. Nada foi "
+            "treinado. Deixe {field} vazio na variante ou na config base, ou troque "
+            "{field} em vez de model.name."
+        ),
+        "en": (
+            "The variant '{label}' changes model.name, but {field} is set and "
+            "replaces it: it would train another model under that name. Nothing was "
+            "trained. Leave {field} empty in the variant or in the base config, or "
+            "change {field} instead of model.name."
         ),
     },
     "compare.model_names_invalid": {
@@ -4409,6 +4469,15 @@ CATALOG: dict[str, dict[Lang, str]] = {
     },
     "card.test_base_dir": {"pt": "diretório-base", "en": "base_dir"},
     "card.test_timestamp": {"pt": "data e hora", "en": "timestamp"},
+    "card.test_before_resume": {
+        "pt": (
+            "Teste anterior à retomada do treino: o checkpoint pode ter mudado depois."
+        ),
+        "en": (
+            "Test recorded before the training was continued: the checkpoint may "
+            "have changed since."
+        ),
+    },
     "card.stopped_folds": {
         "pt": "{ok} de {n} folds concluídos",
         "en": "{ok} of {n} folds finished",

@@ -247,3 +247,38 @@ class TestUnknownMetricGuard:
             assert "r2" in status["error"]  # names what IS available
         finally:
             execution_mod._JOB_STATES.clear()
+
+
+class TestClassificationBlock:
+    """A seed is one training, so a multi-run block is refused (ADR-056)."""
+
+    @pytest.mark.parametrize("route", ["replicates", "replicated-comparison"])
+    def test_a_block_the_seeds_would_not_run_is_422(
+        self,
+        app_and_routes: tuple,
+        live_client: TestClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        route: str,
+    ) -> None:
+        monkeypatch.chdir(tmp_path)
+        execution_mod._JOB_STATES.clear()
+        config = {
+            "name": "exp",
+            "task": "multiclass",
+            "block": "cross_validation",
+            "cross_validation": {"n_folds": 2},
+            "model": {"name": "resnet18", "num_classes": 2, "pretrained": False},
+            "training": {"epochs": 1},
+            "data": {"base_dir": str(tmp_path)},
+            "device": {"kind": "cpu"},
+        }
+        body: dict = {"config": config, "seeds": [0, 1]}
+        if route == "replicated-comparison":
+            body["variants"] = {"a": {}, "b": {"training.learning_rate": 0.01}}
+
+        resp = live_client.post(f"/api/classification/{route}", json=body)
+
+        assert resp.status_code == 422
+        assert "cross_validation" in resp.json()["detail"]
+        assert not execution_mod._JOB_STATES

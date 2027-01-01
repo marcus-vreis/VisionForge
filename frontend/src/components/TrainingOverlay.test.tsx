@@ -135,6 +135,13 @@ describe("the training sheet's tabs", () => {
     expect(sheet("pt", "log")).not.toContain("min(1080px, 100%)");
   });
 
+  it.each(["queued", "running"] as const)("can be put away while the run is %s", (state) => {
+    const actions = sheet("pt", "log", true, { ...running, status: state })
+      .match(/<button[^>]*>[^<]*/g)!
+      .filter((tag) => !tag.includes('role="tab"'));
+    expect(actions.some((tag) => tag.endsWith(`>${pt.trainingOverlay.minimize}`))).toBe(true);
+  });
+
   it("lets a minimized sheet's drawing stand still", async () => {
     expect(await storySheet("pt", true)).toContain("animateMotion");
     expect(await storySheet("pt", false)).not.toContain("animateMotion");

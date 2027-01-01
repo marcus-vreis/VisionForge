@@ -486,7 +486,7 @@ class TestNonFiniteValidationMetric:
         trainer = Trainer(minimal_config)
         error = NonFiniteMetricError("val_loss", 1, float("nan"))
         with pytest.raises(OSError):
-            trainer._record_non_finite(
+            trainer._record_failure(
                 error,
                 state,
                 not_a_dir,

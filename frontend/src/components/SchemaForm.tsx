@@ -224,6 +224,7 @@ function SchemaField({
         }
         hint={hint ?? t.schemaForm.listHint}
         mono
+        commitOnBlur
       />,
     );
   }

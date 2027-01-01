@@ -26,6 +26,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import visionforge
+from visionforge.core.run_record_file import update_run_record
 from visionforge.gui.api import (
     execution,
     routes,
@@ -672,3 +673,29 @@ def test_a_run_folder_outside_the_models_folder_is_not_recorded_in(
     # A child process names its own run folder: one outside is not believed.
     assert upload_cleanup._run_json(job, str(outside)) is None
     assert upload_cleanup._run_json(job, str(models / ".." / "elsewhere")) is None
+
+
+def test_a_deletion_waits_for_another_write_of_the_same_record(tmp_path: Path) -> None:
+    """A test appended while the deletion is recorded is not written over."""
+    path = tmp_path / "run.json"
+    path.write_text(json.dumps({"tests": []}), encoding="utf-8")
+    writing, finish = threading.Event(), threading.Event()
+
+    def slow_append(record: dict[str, Any]) -> None:
+        record["tests"].append({"test_id": "test_1"})
+        writing.set()
+        finish.wait(10)
+
+    test = threading.Thread(target=update_run_record, args=(path, slow_append))
+    test.start()
+    assert writing.wait(10)
+    entry = {"dataset": "uploaded", "status": "deleted"}
+    deletion = threading.Thread(target=upload_cleanup._record, args=(path, [entry]))
+    deletion.start()
+    deletion.join(0.5)
+    finish.set()
+    test.join(10)
+    deletion.join(10)
+
+    record = json.loads(path.read_text(encoding="utf-8"))
+    assert record == {"tests": [{"test_id": "test_1"}], "dataset_cleanup": [entry]}

@@ -26,6 +26,7 @@ from typing import Any
 
 import yaml
 
+from visionforge.utils.config import warn_unknown_keys
 from visionforge.utils.messages import tr
 
 STRATEGY_KINDS = (
@@ -207,10 +208,13 @@ def _run_id(name: str, infix: str = "") -> str:
 
 
 def _complete(runner: Any, config: dict[str, Any]) -> dict[str, Any]:
-    """The task config validated by the runner's own class, defaults filled in."""
-    complete: dict[str, Any] = runner.config_type.model_validate(config).model_dump(
-        mode="json"
-    )
+    """The task config validated by the runner's own class, defaults filled in.
+
+    A key the class does not have is named in a warning, as in a plain config.
+    """
+    validated = runner.config_type.model_validate(config)
+    warn_unknown_keys(validated, config)
+    complete: dict[str, Any] = validated.model_dump(mode="json")
     return complete
 
 
@@ -218,12 +222,17 @@ def _run_replicates(
     options: dict[str, Any], config: dict[str, Any], models_dir: Path
 ) -> dict[str, Any]:
     from visionforge.core.replicates import run_replicates
-    from visionforge.core.run_groups import finish_replicates, resolve_seeds
+    from visionforge.core.run_groups import (
+        finish_replicates,
+        refuse_unrun_block,
+        resolve_seeds,
+    )
     from visionforge.gui.api.schemas import ReplicatesRequest
 
     req = ReplicatesRequest.model_validate({**options, "config": config})
     runner = runner_for(_task_of(config))
     complete = _complete(runner, req.config)
+    refuse_unrun_block(runner.config_type, complete)
     try:
         seeds = resolve_seeds(complete, req.seeds, req.n_replicates)
     except ValueError as exc:
@@ -251,6 +260,7 @@ def _run_replicated_comparison(
     from visionforge.core.run_groups import (
         finish_replicated_comparison,
         refuse_output_paths,
+        refuse_unrun_block,
         resolve_seeds,
     )
     from visionforge.gui.api.schemas import ReplicatedComparisonRequest
@@ -266,6 +276,7 @@ def _run_replicated_comparison(
         raise ValueError(tr("compare.seeds_unique")) from exc
     # A bad override path fails before len(variants) * len(seeds) trainings.
     validate_variants(complete, req.variants)
+    refuse_unrun_block(runner.config_type, complete, req.variants)
     metric = req.metric or runner.primary_metric()
     report = run_replicated_comparison(
         runner, complete, req.variants, seeds, metric, alpha=req.alpha
@@ -283,6 +294,7 @@ def _run_replicated_comparison(
 def _run_sweep(
     options: dict[str, Any], config: dict[str, Any], models_dir: Path
 ) -> dict[str, Any]:
+    from visionforge.core.comparison import validate_name_axis
     from visionforge.core.run_groups import finish_sweep, refuse_output_paths
     from visionforge.core.sweep import run_sweep, validate_sweep_space
     from visionforge.core.task_runner import require_validation_selection
@@ -299,6 +311,7 @@ def _run_sweep(
     require_validation_selection(runner)
     complete = _complete(runner, req.config)
     validate_sweep_space(complete, list(req.search_space))
+    validate_name_axis(complete, req.search_space)
     metric = req.metric or runner.primary_metric()
     trials = run_sweep(
         runner,
@@ -358,6 +371,7 @@ def _run_cv(
     config_type, cv_fn = _cv_function(task)
     req = TaskCvRequest.model_validate({**options, "config": config})
     validated = config_type.model_validate(req.config)
+    warn_unknown_keys(validated, req.config)
     if task == "detection":
         from visionforge.utils.detection_config import check_detection_kfold
 

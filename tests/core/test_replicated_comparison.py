@@ -19,7 +19,7 @@ from visionforge.core.replicated_comparison import (
 )
 from visionforge.core.replicates import ReplicateTrial
 from visionforge.core.task_runner import RunResult
-from visionforge.utils.messages import using_lang
+from visionforge.utils.messages import tr, using_lang
 
 
 class _FakeConfig:
@@ -109,6 +109,39 @@ class TestValidation:
         base = _base()
         with pytest.raises(ValueError, match="at least 2 seeds"):
             run_replicated_comparison(runner, base, {"a": {}, "b": {}}, [1], "accuracy")
+
+
+class TestVariantsReadTheNameTheySet:
+    """`model.timm_model` and `model.custom_model` win over `model.name` (ADR-265)."""
+
+    @pytest.mark.parametrize("field", ["custom_model", "timm_model"])
+    def test_a_name_under_a_fixed_source_is_refused(self, field: str) -> None:
+        base = {**_base(), "model": {"name": "resnet18", field: "mine"}}
+        variants = {"baseline": {}, "alexnet": {"model.name": "alexnet"}}
+        with pytest.raises(ValueError) as exc_info:
+            validate_variants(base, variants)
+        assert str(exc_info.value) == tr(
+            "compare.variant_source_fixed", label="alexnet", field=f"model.{field}"
+        )
+
+    def test_a_variant_that_empties_the_source_is_compared(self) -> None:
+        base = {**_base(), "model": {"name": "resnet18", "timm_model": "resnet10t"}}
+        alexnet = {"model.name": "alexnet", "model.timm_model": None}
+        validate_variants(base, {"resnet10t": {}, "alexnet": alexnet})
+
+    def test_variants_of_the_source_itself_are_compared(self) -> None:
+        base = {**_base(), "model": {"name": "resnet18", "timm_model": "resnet10t"}}
+        validate_variants(
+            base, {"resnet10t": {}, "resnet14t": {"model.timm_model": "resnet14t"}}
+        )
+
+    def test_nothing_trains_when_it_is_refused(self) -> None:
+        base = {**_base(), "model": {"name": "resnet18", "timm_model": "resnet10t"}}
+        runner = _FakeRunner()
+        variants = {"baseline": {}, "alexnet": {"model.name": "alexnet"}}
+        with pytest.raises(ValueError, match=r"model\.timm_model"):
+            run_replicated_comparison(runner, base, variants, [0, 1], "accuracy")
+        assert runner.seen == []
 
 
 class TestRunReplicatedComparison:
