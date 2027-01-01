@@ -52,6 +52,7 @@ from visionforge.core.dataset_derived import (
     link_or_copy,
     list_files,
     occupied_names,
+    path_key,
     prepare_destination,
     publish,
     write_class_files,
@@ -653,10 +654,13 @@ def _link_base_files(
 ) -> Counter[str] | None:
     """Link (or copy) the base files kept as they are. ``None`` if cancelled."""
     methods: Counter[str] = Counter()
+    # ``Classes.txt`` is found as ``classes.txt`` on a disk that ignores case.
+    key = path_key(base, files)
+    skip = {key(rel) for rel in (*rewritten, REGISTRY_NAME)}
     for rel in files:
         if is_cancelled(token):
             return None
-        if rel not in rewritten and rel != REGISTRY_NAME:
+        if key(rel) not in skip:
             target = tmp / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             methods[link_or_copy(base / rel, target, link=link)] += 1

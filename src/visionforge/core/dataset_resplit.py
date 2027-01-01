@@ -53,6 +53,7 @@ from visionforge.core.dataset_derived import (
     link_or_copy,
     list_files,
     occupied_names,
+    path_key,
     prepare_destination,
     publish,
     write_registry,
@@ -770,8 +771,8 @@ def _write(
     writer = _Writer(analysis, plan, tmp, link)
     removed = _removed_splits(analysis, plan)
     movers = [i for i in analysis.items if plan.final.get(i.rel, i.split) != i.split]
-    skip = _skipped_files(analysis, plan, movers, writer.layout, removed)
     files = list_files(analysis.root)
+    skip = _skipped_files(analysis, plan, movers, writer.layout, removed, files)
     progress = ProgressCounter(len(files) + len(movers), on_progress)
 
     tmp.mkdir()
@@ -807,9 +808,14 @@ def _skipped_files(
     movers: list[Item],
     layout: Mapping[str, tuple[Path, Path | None]],
     removed: list[str],
+    files: list[str],
 ) -> set[str]:
     """Files the plain mirror must not link: those that move, those dropped, the
-    registry, the YOLO yaml (rewritten) and anything inside a removed split."""
+    registry, the YOLO yaml (rewritten) and anything inside a removed split.
+
+    ``files`` has the names as stored; the others come from opening ``train`` or
+    ``data.yaml``, so they are matched the way the disk matches them."""
+    key = path_key(analysis.root, files)
     skip = {REGISTRY_NAME}
     skip.update(n for n in YAML_NAMES if (analysis.root / n).is_file())
     leaving = [*movers, *(i for i in analysis.items if i.rel not in plan.final)]
@@ -818,12 +824,9 @@ def _skipped_files(
         if item.label_rel:
             skip.add(item.label_rel)
     gone = [d for s in removed for d in layout[s] if d is not None]
-    prefixes = tuple(f"{d.as_posix()}/" for d in gone)
-    if prefixes:
-        skip.update(
-            rel for rel in list_files(analysis.root) if rel.startswith(prefixes)
-        )
-    return skip
+    prefixes = tuple(key(f"{d.as_posix()}/") for d in gone)
+    keys = {key(rel) for rel in skip}
+    return {rel for rel in files if key(rel) in keys or key(rel).startswith(prefixes)}
 
 
 def _write_yaml_files(
