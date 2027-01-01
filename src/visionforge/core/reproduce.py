@@ -899,6 +899,12 @@ def plan_reproduction(
     else:
         # A K-fold's folds are named ``<name>_repro_fold<i>`` by its runner.
         name = base if kind in ("single", KFOLD) else f"{base}_s{chosen}"
+    if data is None and _is_public(bundle.record):
+        # A folder here with the recorded final name is not the recorded dataset.
+        raise ReproduceError(
+            "a public bundle records only the dataset's final name, not where "
+            "it is; pass --data DATASET_DIR"
+        )
     data_section = dataset_section(trained, task, data)
     if fold_split is not None and trained.get("block") == CLASSIFICATION_KFOLD_BLOCK:
         check_classification_kfold(trained, fold_split, data_section)
@@ -962,8 +968,8 @@ def _check_one_dataset(
         raise ReproduceError(
             "the comparison's variants were trained on different datasets, and "
             "one --data would train them all on the same one; only a bundle "
-            "whose recorded dataset paths exist on this machine can be "
-            "reproduced, without --data"
+            "that is not public and whose recorded dataset paths exist on this "
+            "machine can be reproduced, without --data"
         )
 
 

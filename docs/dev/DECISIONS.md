@@ -8449,6 +8449,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Amended 2026-12-04 (ADR-271):** a classification K-fold (block `cross_validation`) is no longer refused: it is re-run and judged by ADR-268's rule. The other classification blocks (`grid_search`, `random_search`, `model_comparison`) still exit 2.
 
+**Update (2026-12-31):** a public bundle always needs `--data` (exit 2 without it). Its dataset path is only a final name, which was looked up in the current folder, so an unrelated folder of the same name there was trained on without a word.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18

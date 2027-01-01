@@ -521,6 +521,22 @@ def test_plan_of_a_single_run_keeps_its_name_with_the_suffix(tmp_path: Path) -> 
     assert plan.config["name"] == "reg_repro"
 
 
+def test_a_public_bundle_asks_for_data_beside_a_folder_of_the_same_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    public = export_experiment_bundle(
+        _single_run(tmp_path), tmp_path / "public.zip", public=True
+    )
+    # The bundle keeps only "data"; this one is somebody else's.
+    here = tmp_path / "elsewhere"
+    (here / "data").mkdir(parents=True)
+    monkeypatch.chdir(here)
+    with pytest.raises(ReproduceError, match="pass --data"):
+        plan_reproduction(public)
+    plan = plan_reproduction(public, data=tmp_path / "data")
+    assert plan.config["data"]["base_dir"] == str(tmp_path / "data")
+
+
 # ---------------------------------------------------------------- comparison
 
 
