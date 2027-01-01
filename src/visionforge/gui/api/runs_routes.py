@@ -238,7 +238,7 @@ def _run_error(data: dict[str, Any]) -> str | None:
 
     The record keeps the message as it was raised. What is a traceback in it (a
     loader worker's, the native stack of a torch error) is left out, and a local
-    path is reduced to its final name.
+    path that ``without_local_paths`` recognizes is reduced to its final name.
     """
     error = data.get("error")
     if not isinstance(error, str):
