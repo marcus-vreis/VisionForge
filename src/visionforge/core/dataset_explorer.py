@@ -15,6 +15,7 @@ Two costs are kept apart on purpose:
 
 from __future__ import annotations
 
+import glob
 import io
 import math
 import os
@@ -31,6 +32,7 @@ from visionforge.core.box_stats import BoxTally
 from visionforge.core.cancellation import CancellationToken, is_cancelled
 from visionforge.core.dataset_audit import _verified_image_digest
 from visionforge.core.detection_data import resolve_yolo_split
+from visionforge.core.detection_images import detection_image_formats
 from visionforge.core.image_quality import ImageQuality, QualityTally, measure_quality
 from visionforge.core.near_duplicates import (
     MAX_DISTANCE as NEAR_MAX_DISTANCE,
@@ -40,6 +42,7 @@ from visionforge.core.near_duplicates import (
     difference_hash,
     near_duplicate_groups,
 )
+from visionforge.utils.messages import tr
 
 ExplorerTask = Literal["classification", "detection"]
 
@@ -50,6 +53,8 @@ DEFAULT_SCAN_LIMIT = 20_000
 MAX_SCAN_LIMIT = 500_000
 MAX_REPORTED = 200
 MAX_PAGE = 200
+# Why an image of a split is not in the index; the code the page translates.
+IN_SUBFOLDER = "in_subfolder"
 THUMB_MIN, THUMB_MAX = 32, 512
 
 # Longest-side buckets and width/height buckets, as (lo, hi) half-open ranges.
@@ -69,6 +74,18 @@ class ExplorerImage:
     label_rel: str | None = None
 
 
+@dataclass(frozen=True)
+class LeftOut:
+    """An image of a split that the index does not read, and why."""
+
+    split: str
+    rel: str
+    reason: str = IN_SUBFOLDER
+
+    def to_dict(self) -> dict[str, str]:
+        return {"path": self.rel, "split": self.split, "reason": self.reason}
+
+
 @dataclass
 class DatasetIndex:
     """Everything the gallery and the counts need, with no image opened."""
@@ -80,6 +97,8 @@ class DatasetIndex:
     # split -> (is present on disk)
     present: dict[str, bool] = field(default_factory=dict)
     unlabeled: dict[str, int] = field(default_factory=dict)
+    # Detection: images in subfolders of a split. Ultralytics trains on them.
+    left_out: list[LeftOut] = field(default_factory=list)
 
 
 # ── class names ───────────────────────────────────────────────────────────────
@@ -170,6 +189,31 @@ def _image_files(directory: Path, recursive: bool) -> list[Path]:
     return [p for p in entries if p.is_file() and p.suffix.lower() in IMAGE_EXTS]
 
 
+def _images_in_subfolders(directory: Path) -> list[str]:
+    """Images below the first level of ``directory``, POSIX and relative to it.
+
+    The pattern and the formats are the ones Ultralytics lists a split with
+    (``BaseDataset.get_img_files``), which skip hidden files and folders. A flat
+    folder costs one listing and never loads Ultralytics for its formats.
+    """
+    try:
+        if not any(entry.is_dir() for entry in directory.iterdir()):
+            return []
+    except OSError:
+        return []
+    formats = detection_image_formats()
+    found = (
+        Path(rel) for rel in glob.glob("**/*.*", root_dir=directory, recursive=True)
+    )
+    return sorted(
+        path.as_posix()
+        for path in found
+        if len(path.parts) > 1
+        and path.suffix.lower().lstrip(".") in formats
+        and (directory / path).is_file()
+    )
+
+
 def _index_classification(root: Path, split_dirs: Mapping[str, str]) -> DatasetIndex:
     index = DatasetIndex(root=root, task="classification", class_names=[])
     names: set[str] = set()
@@ -232,6 +276,11 @@ def _index_detection(root: Path) -> DatasetIndex:
             else:
                 max_id = max(max_id, *ids)
             raw.append((split, path, label, ids))
+        folder = images_dir.relative_to(root).as_posix()
+        index.left_out += [
+            LeftOut(split, f"{folder}/{rel}")
+            for rel in _images_in_subfolders(images_dir)
+        ]
     count = max(len(declared), max_id + 1)
     index.class_names = [
         declared[i] if i < len(declared) else f"class_{i}" for i in range(count)
@@ -257,7 +306,12 @@ def _index_detection(root: Path) -> DatasetIndex:
 
 
 def summarize(index: DatasetIndex) -> dict[str, Any]:
-    """Images per class and split; for detection, boxes per class as well."""
+    """Images per class and split; for detection, boxes per class as well.
+
+    ``left_out`` and ``warnings`` say which images the training reads and these
+    counts do not hold.
+    """
+    below = Counter(entry.split for entry in index.left_out)
     splits: dict[str, dict[str, Any]] = {}
     for split in SPLIT_NAMES:
         in_split = [im for im in index.images if im.split == split]
@@ -275,12 +329,26 @@ def summarize(index: DatasetIndex) -> dict[str, Any]:
             "per_class": dict(sorted(per_class.items())),
             "boxes": dict(sorted(boxes.items())),
             "unlabeled": index.unlabeled.get(split, 0),
+            "in_subfolders": below[split],
         }
     return {
         "task": index.task,
         "class_names": index.class_names,
         "total_images": len(index.images),
         "splits": splits,
+        "left_out": {
+            "count": len(index.left_out),
+            "by_reason": dict(Counter(entry.reason for entry in index.left_out)),
+            "listed": [entry.to_dict() for entry in index.left_out[:MAX_REPORTED]],
+        },
+        "warnings": [
+            {
+                "code": "images_in_subfolders",
+                "message": tr("explorer.images_in_subfolders", n=len(index.left_out)),
+            }
+        ]
+        if index.left_out
+        else [],
     }
 
 
@@ -688,11 +756,13 @@ class IndexCache:
 
 __all__ = [
     "DEFAULT_SCAN_LIMIT",
+    "IN_SUBFOLDER",
     "MAX_SCAN_LIMIT",
     "DatasetIndex",
     "ExplorerImage",
     "ExplorerTask",
     "IndexCache",
+    "LeftOut",
     "build_index",
     "contained_path",
     "read_yolo_class_names",

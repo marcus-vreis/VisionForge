@@ -1,3 +1,4 @@
+import warnings
 from pathlib import Path
 
 from PIL import Image
@@ -316,6 +317,19 @@ class TestTaskDiagnostics:
         save_path = tmp_path / "iou_unnamed.png"
 
         MetricsPlotter.per_class_bars([0.5, 0.6], [], save_path)
+
+        assert save_path.exists()
+
+    def test_per_class_bars_survives_classes_without_a_score(
+        self, tmp_path: Path
+    ) -> None:
+        save_path = tmp_path / "iou_absent.png"
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # the mean of nothing would warn
+            MetricsPlotter.per_class_bars(
+                [float("nan"), float("nan")], ["a", "b"], save_path
+            )
 
         assert save_path.exists()
 

@@ -521,6 +521,22 @@ def test_plan_of_a_single_run_keeps_its_name_with_the_suffix(tmp_path: Path) -> 
     assert plan.config["name"] == "reg_repro"
 
 
+def test_a_public_bundle_asks_for_data_beside_a_folder_of_the_same_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    public = export_experiment_bundle(
+        _single_run(tmp_path), tmp_path / "public.zip", public=True
+    )
+    # The bundle keeps only "data"; this one is somebody else's.
+    here = tmp_path / "elsewhere"
+    (here / "data").mkdir(parents=True)
+    monkeypatch.chdir(here)
+    with pytest.raises(ReproduceError, match="pass --data"):
+        plan_reproduction(public)
+    plan = plan_reproduction(public, data=tmp_path / "data")
+    assert plan.config["data"]["base_dir"] == str(tmp_path / "data")
+
+
 # ---------------------------------------------------------------- comparison
 
 
@@ -961,6 +977,34 @@ def test_a_single_run_with_another_seed_has_no_recorded_value(
     assert (row["recorded"], row["delta"]) == (None, None)
     same = plan_reproduction(_bundle(tmp_path, tmp_path / "run", "b2.zip"), seed=7)
     assert recorded_value(same, R2, "test") == pytest.approx(0.8)
+
+
+def test_a_stopped_single_run_is_not_a_recorded_baseline(tmp_path: Path) -> None:
+    run_dir = _single_run(tmp_path)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    # What a run stopped at epoch 1 of 3 records; the reproduction trains all 3.
+    record["stopped"] = True
+    record["config"]["training"]["epochs"] = 3
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    plan = plan_reproduction(_bundle(tmp_path, run_dir))
+    report = run_reproduction(plan, lambda task: FakeRunner({R2: 0.75}))
+    row = report["metrics"][0]
+    assert (row["recorded"], row["delta"]) == (None, None)
+    assert any("no finished run of seed 7" in m for m in _warnings_of(plan))
+
+
+def test_the_report_of_what_may_be_a_fold_says_so(tmp_path: Path) -> None:
+    run_dir = _single_run(tmp_path)
+    path = run_dir / "run.json"
+    record = json.loads(path.read_text(encoding="utf-8"))
+    record.update(experiment="reg_fold0", group_id="reg_cv_1")
+    path.write_text(json.dumps(record), encoding="utf-8")
+    plan = plan_reproduction(_bundle(tmp_path, run_dir), output=tmp_path / "out")
+    report = run_reproduction(plan, lambda task: FakeRunner({R2: 0.75}))
+    assert "one fold of a K-fold" in report["possible_fold"]
+    # Said, not refused: the numbers are the ones of any single run.
+    assert report["metrics"][0]["recorded"] == pytest.approx(0.8)
+    assert report["verdict"] == "no_interval"
 
 
 def test_a_stopped_replicate_is_not_a_recorded_baseline() -> None:

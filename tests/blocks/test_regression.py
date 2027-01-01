@@ -58,13 +58,18 @@ def _config(tmp_path: Path) -> RegressionConfig:
     )
 
 
-def _run_block(config: RegressionConfig, *, with_test: bool = True) -> RegressionBlock:
+def _run_block(
+    config: RegressionConfig,
+    *,
+    with_test: bool = True,
+    model: nn.Module | None = None,
+) -> RegressionBlock:
     block = RegressionBlock()
     block.setup(config)
     with (
         patch(
             "visionforge.blocks.regression.RegressionModelFactory.create",
-            return_value=DummyRegressor(),
+            return_value=model or DummyRegressor(),
         ),
         patch(
             "visionforge.blocks.regression.RegressionDataModule",
@@ -95,6 +100,23 @@ class TestRegressionBlock:
         graphics = [Path(p).name for p in data["artifacts"]["graphics"]]
         assert graphics == ["loss.png", "pred_vs_true.png", "residuals.png"]
         assert all((run_dir / name).is_file() for name in graphics)
+
+    def test_a_constant_regressor_is_flagged_in_run_json(self, tmp_path: Path) -> None:
+        """ADR-101: the warning was raised after run.json was written, and lost."""
+        config = _config(tmp_path)
+        config.training.learning_rate = 1e-8
+        model = DummyRegressor()
+        nn.init.zeros_(model.fc.weight)
+        nn.init.constant_(model.fc.bias, 5.0)
+
+        block = _run_block(config, model=model)
+
+        run_dir = Path(block.report()["train"]["run_dir"])
+        data = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        codes = [w["code"] for w in data["warnings"]]
+        assert codes.count("constant_predictions") == 1
+        assert block._train_result is not None
+        assert data["warnings"] == block._train_result.warnings
 
     def test_no_test_split_skips_test_metrics(self, tmp_path: Path) -> None:
         block = _run_block(_config(tmp_path), with_test=False)

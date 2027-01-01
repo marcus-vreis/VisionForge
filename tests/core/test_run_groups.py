@@ -615,6 +615,28 @@ class TestKFoldGroup:
                 (Path(child["run_dir"]) / "run.json").read_text(encoding="utf-8")
             )
             assert child_json["group_id"] == "reg_cv_1"
+            # What `visionforge reproduce` refuses the fold by.
+            assert child_json["group_kind"] == "kfold"
+            assert child_json["fold"] == child["fold"]
+
+    def test_only_a_fold_is_marked_as_one(self, tmp_path: Path) -> None:
+        # A replicate's or a trial's own run is a whole training: nothing to mark.
+        report = _sweep_report(tmp_path, "reg")
+        write_run_group(
+            kind="sweep",
+            group_id="g",
+            name="reg",
+            config={"name": "reg"},
+            report=report,
+            report_json=None,
+            models_dir=tmp_path,
+        )
+        for trial in report["trials"]:
+            child_json = json.loads(
+                (Path(trial["run_dir"]) / "run.json").read_text(encoding="utf-8")
+            )
+            assert child_json["group_id"] == "g"
+            assert not {"group_kind", "fold"} & set(child_json)
 
     def test_the_mean_is_listed_as_a_validation_score(self, tmp_path: Path) -> None:
         # A fold scores on its held-out fold, not on the test split: writing the
@@ -731,6 +753,30 @@ class TestSweepGroup:
         group = build_group("sweep", report, None)
         assert group["best_index"] is None
         assert group["n_finished"] == 0
+
+
+@pytest.mark.parametrize("values", [[0.8, None, 0.9], [None, None, None]])
+def test_an_undefined_metric_does_not_lose_the_finished_set(
+    tmp_path: Path, values: list[float | None]
+) -> None:
+    """A researcher's task may return None: the trainings are still recorded."""
+    from visionforge.core.run_groups import finish_replicates
+
+    metrics: list[dict[str, Any]] = [{"auroc": v, "image_f1": 0.8} for v in values]
+    report = finish_replicates(
+        [
+            ReplicateTrial(seed=seed, status="success", metrics=m)
+            for seed, m in enumerate(metrics)
+        ],
+        seeds=[0, 1, 2],
+        metric="auroc",
+        config={"name": "x", "output": {"reports_dir": str(tmp_path / "reports")}},
+        run_id="x_1",
+        token=None,
+        models_dir=tmp_path / "models",
+    )
+    assert report["aggregates"]["image_f1"]["n"] == 3
+    assert (tmp_path / "models" / "x_replicates" / "x_1" / "run.json").is_file()
 
 
 class TestHistoryEntryNotWritten:

@@ -323,6 +323,18 @@ class TestGroupRecord:
         for child in group["group"]["children"]:
             record = _read(Path(child["run_dir"]) / "run.json")
             assert record["group_id"] == group["id"]
+            assert set(record) <= set(FIELDS)
+
+    def test_a_folds_own_run_says_it_is_one_and_is_not_reproduced_alone(
+        self, run_json_corpus: Corpus
+    ) -> None:
+        group = _read(run_json_corpus.groups["kfold"] / "run.json")
+        for child in group["group"]["children"]:
+            record = _read(Path(child["run_dir"]) / "run.json")
+            assert type(record["fold"]) is int
+            assert (record["group_kind"], record["fold"]) == ("kfold", child["fold"])
+            with pytest.raises(reproduce.ReproduceError, match=group["id"]):
+                _bundle_round_trip(Path(child["run_dir"]))
 
     def test_the_kfold_group_records_how_its_folds_were_made(
         self, run_json_corpus: Corpus
@@ -461,10 +473,10 @@ class TestConsumers:
             written |= set(run_json_corpus.record(label))
         for kind in GROUP_KINDS:
             written |= set(_read(run_json_corpus.groups[kind] / "run.json"))
-        for child in _read(run_json_corpus.groups["replicates"] / "run.json")["group"][
-            "children"
-        ]:
-            written |= set(_read(Path(child["run_dir"]) / "run.json"))
+        for kind in ("replicates", "kfold"):
+            group = _read(run_json_corpus.groups[kind] / "run.json")["group"]
+            for child in group["children"]:
+                written |= set(_read(Path(child["run_dir"]) / "run.json"))
         read = set().union(*READS.values()) - {"*"}
         # Each is optional by declaration: an import, a server job, a small test split.
         assert read - written == {"dataset_cleanup", "metric_cis", "origin"}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import cast
 
+import pytest
 import torch
 import torch.nn as nn
 from PIL import Image
@@ -69,6 +70,33 @@ class TestGradCAM:
         heat = cam(torch.randn(1, 3, 16, 16), target_class=2)
         cam.remove()
         assert heat.shape == (16, 16)
+
+    @pytest.mark.parametrize("name", ["alexnet", "vgg16"])
+    def test_an_inplace_relu_after_the_last_conv_changes_nothing(
+        self, name: str
+    ) -> None:
+        """The in-place ReLU must neither break the hooks nor edit what they keep."""
+        from visionforge.models.factory import ModelFactory
+        from visionforge.utils.config import ModelConfig
+
+        torch.manual_seed(0)
+        model = ModelFactory.create(
+            ModelConfig.model_validate(
+                {"name": name, "num_classes": 2, "pretrained": False}
+            )
+        )
+        image = torch.randn(1, 3, 64, 64)
+        cam = GradCAM(model, resolve_target_layer(model))
+        heat = cam(image)
+        for module in model.modules():
+            if isinstance(module, nn.ReLU):
+                module.inplace = False
+        reference = cam(image)
+        cam.remove()
+
+        assert heat.shape == (64, 64)
+        assert float(heat.max()) > 0.0
+        torch.testing.assert_close(heat, reference)
 
     def test_can_run_twice(self) -> None:
         model = TinyCNN()

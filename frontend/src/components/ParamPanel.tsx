@@ -41,10 +41,10 @@ import { ReplicatedComparisonCard } from "./ReplicatedComparisonCard";
 import type { PanelStrategy } from "./ExperimentHeader";
 import type { ReplicatesPayload } from "../lib/replicates-form";
 import type { ReplicatedComparisonPayload } from "../lib/replicated-comparison-form";
+import { OtherModelNote } from "./OtherModelNote";
 import { Rich } from "./Rich";
 import { alternateModel, customModelChoice, withCustomModel } from "../lib/model-source";
 import { CustomModelField } from "./CustomModelField";
-import { ActionButton } from "./ui/ActionButton";
 import { StepShell, type StepDef } from "./StepShell";
 import {
   coerceGridValue,
@@ -56,6 +56,7 @@ import {
   withAxisStart,
   withLrMultiplier,
 } from "../lib/grid-axis";
+import { renamedRow, rowsFor } from "../lib/named-rows";
 import { learningRatePlanRequest, rateIsPerModel } from "../lib/lr-plan";
 import { WhenToUse, type WhenToUseKey } from "./WhenToUse";
 import {
@@ -1008,6 +1009,11 @@ function RandomSearchFields({
   const seed = typeof value["seed"] === "number" ? (value["seed"] as number) : 42;
   const space = (value["search_space"] ?? {}) as Record<string, RandomParamDef>;
   const entries = Object.entries(space);
+  const names = Object.keys(space);
+  const [knownRows, setRows] = useState(() => rowsFor([], names));
+  // Follows the space wherever it changes: here, or a config loaded over it.
+  const rows = rowsFor(knownRows, names);
+  if (rows !== knownRows) setRows(rows);
 
   const setSpace = (next: Record<string, RandomParamDef>) =>
     onChange({ ...value, search_space: next });
@@ -1019,6 +1025,7 @@ function RandomSearchFields({
     for (const [k, v] of entries) {
       next[k === oldKey ? newKey : k] = v;
     }
+    setRows(renamedRow(rows, oldKey, newKey));
     setSpace(next);
   };
 
@@ -1146,11 +1153,11 @@ function RandomSearchFields({
         </div>
       ) : (
         <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {entries.map(([key, def]) => (
+          {rows.map(({ id, name: key }) => (
             <RandomSearchRow
-              key={key}
+              key={id}
               paramKey={key}
-              def={def}
+              def={space[key]}
               onRenameKey={(nk) => renameKey(key, nk)}
               onChangeType={(type) => setParamType(key, type)}
               onChangeField={(field, raw) => setParamField(key, field, raw)}
@@ -1192,10 +1199,10 @@ function RandomSearchRow({
         alignItems: "center",
       }}
     >
-      <input
-        type="text"
+      {/* Read on leaving it: a name half typed can be another row's. */}
+      <DraftInput
         value={paramKey}
-        onChange={(e) => onRenameKey(e.target.value)}
+        onCommit={onRenameKey}
         placeholder={t.paramPanel.randomSearch.keyPlaceholder}
         style={rsInputStyle}
       />
@@ -1976,7 +1983,7 @@ export function ParamPanel({
   const isClassification = task.key === "classification";
 
   const block = String(formData["block"] ?? "classification");
-  // The replicate set trains `block: "classification"` once per seed.
+  // The replicate set trains the form once per seed.
   const replicatesOn = strategy === REPLICATES && onReplicates !== undefined;
   // So does each (variant, seed) of the paired comparison.
   const comparisonOn =
@@ -2205,9 +2212,9 @@ export function ParamPanel({
   };
 
   const tlOn = block === "transfer_learning";
-  // The replicate runner trains each seed with the plain classification
-  // block, which has no frozen backbone: transfer learning waits too.
-  const tlLocked = guiStrategyOn || STRATEGY_BLOCKS.includes(block);
+  // Réplicas and the paired comparison train each seed with the form's block,
+  // transfer learning included (ADR-056): only a multi-run block locks it.
+  const tlLocked = STRATEGY_BLOCKS.includes(block);
 
   const changed = (paths: readonly string[]) =>
     countChanged(formData, defaults, paths);
@@ -2498,13 +2505,13 @@ export function ParamPanel({
                     : "simple",
               );
               setFormData((prev) =>
-                v === REPLICATES || v === REPLICATED_COMPARISON
-                  ? withBlock(prev, "classification")
-                  : // "Treino simples" already shows as active with transfer
-                    // learning on; picking it again must not switch that off.
-                    v === "classification" && prev["block"] === "transfer_learning"
+                v === REPLICATES || v === REPLICATED_COMPARISON || v === "classification"
+                  ? // A single training, per seed in the first two: transfer
+                    // learning is one as well, and stays on if it was.
+                    prev["block"] === "transfer_learning"
                     ? prev
-                    : withBlock(prev, v),
+                    : withBlock(prev, "classification")
+                  : withBlock(prev, v),
               );
             }}
           />
@@ -2609,33 +2616,10 @@ export function ParamPanel({
       content: (
         <div style={stepStack}>
           {otherModel && (
-            <div
-              data-other-model={otherModel.source}
-              role="note"
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: 12,
-                padding: "12px 14px",
-                borderLeft: "2px solid var(--accent-vf)",
-                borderRadius: "0 10px 10px 0",
-                background: "var(--accent-soft)",
-                fontSize: 13,
-                lineHeight: 1.55,
-                color: "var(--vf-text)",
-              }}
-            >
-              <span style={{ flex: "1 1 320px", minWidth: 0 }}>
-                <Rich text={t.paramPanel.otherModel.note[otherModel.source](otherModel.name)} />
-              </span>
-              <ActionButton
-                size="sm"
-                onClick={() => setField("model", otherModel.source, null)}
-              >
-                {t.paramPanel.otherModel.useBuiltin}
-              </ActionButton>
-            </div>
+            <OtherModelNote
+              model={otherModel}
+              onUseBuiltin={() => setField("model", otherModel.source, null)}
+            />
           )}
           <div style={card}>
             <div style={sectionLabel}>{t.paramPanel.kickers.model}</div>

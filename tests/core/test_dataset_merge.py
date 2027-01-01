@@ -18,6 +18,7 @@ from visionforge.core.dataset_derived import REGISTRY_NAME
 from visionforge.core.dataset_explorer import ExplorerTask, build_index
 from visionforge.core.dataset_merge import (
     ALL_BOXES_DISCARDED,
+    BAD_LABEL,
     DISCARDED_CLASS,
     MergeAnalysis,
     MergeChangedError,
@@ -669,3 +670,120 @@ class TestDetection:
         assert plan.classes == ["apple", "pear"]
         row = next(c for c in plan.summary()["classes"] if c["name"] == "apple")
         assert row["boxes"] == 2 + 3  # A: a1, a3; B kiwi boxes: b2, b3, b4
+
+
+TRIANGLE = "0.10 0.10  0.5 0.1 0.5 0.50"
+
+
+def _label(root: Path, stem: str, text: str, split: str = "train") -> None:
+    path = root / "labels" / split / f"{stem}.txt"
+    path.write_text(text, encoding="utf-8", newline="\n")
+
+
+class TestPolygons:
+    """YOLO-seg rows: the training turns them into boxes, so their id matters."""
+
+    def test_a_polygon_gets_the_new_id_and_keeps_its_points(
+        self, yolo_a: Path, yolo_b: Path
+    ) -> None:
+        _label(yolo_b, "b1", f"0 {TRIANGLE}\n")
+        _label(yolo_b, "b3", f"1 0.5 0.5 0.2 0.2\n0 {TRIANGLE}\n")
+        merged = _merge(yolo_a, yolo_b, task="detection")
+        folder = merged / "labels" / "train"
+        # B's pear is A's pear (1); every digit and space of the points stays.
+        assert (folder / "b1.txt").read_bytes() == f"1 {TRIANGLE}\n".encode()
+        assert (folder / "b3.txt").read_bytes() == (
+            f"2 0.5 0.5 0.2 0.2\n1 {TRIANGLE}\n".encode()
+        )
+
+    def test_a_polygon_counts_as_an_object_of_its_class(
+        self, yolo_a: Path, yolo_b: Path
+    ) -> None:
+        _label(yolo_b, "b1", f"0 {TRIANGLE}\n")
+        plan = plan_merge(_analyze(yolo_a, yolo_b, "detection"), None)
+        assert plan.background()["train"] == 1  # only ``bg``
+        pear = next(c for c in plan.summary()["classes"] if c["name"] == "pear")
+        assert pear["boxes"] == 3 + 2  # A: a2, a3, a4; B: b1 (polygon), b3
+
+    def test_a_polygon_of_a_discarded_class_goes_and_the_box_stays(
+        self, yolo_a: Path, yolo_b: Path
+    ) -> None:
+        _label(yolo_b, "b1", f"0 {TRIANGLE}\n")
+        _label(yolo_b, "b3", f"1 0.5 0.5 0.2 0.2\n0 {TRIANGLE}\n")
+        mapping: dict[str, dict[str, str | None]] = {"b": {"pear": None}}
+        plan = plan_merge(_analyze(yolo_a, yolo_b, "detection"), mapping)
+        assert [(d.path, d.reason) for d in plan.dropped] == [
+            ("images/train/b1.png", ALL_BOXES_DISCARDED)
+        ]
+        merged = _merge(yolo_a, yolo_b, mapping, task="detection")
+        assert _labels(merged, "train")["b3"] == [2]
+
+    def test_a_label_whose_ids_do_not_move_is_still_the_same_file(
+        self, yolo_a: Path, yolo_b: Path
+    ) -> None:
+        text = f"0   {TRIANGLE} \n\n1 0.5 0.5 0.2 0.2"
+        _label(yolo_a, "a1", text)
+        merged = _merge(yolo_a, yolo_b, task="detection")
+        assert (merged / "labels/train/a1.txt").read_bytes() == text.encode()
+
+    def test_a_class_only_polygons_name_by_number_is_in_the_mapping(
+        self, yolo_a: Path, yolo_b: Path
+    ) -> None:
+        _label(yolo_b, "b1", f"3 {TRIANGLE}\n")
+        analysis = _analyze(yolo_a, yolo_b, "detection")
+        assert [c.name for c in analysis.classes["b"]] == [
+            "pear",
+            "kiwi",
+            "class_2",
+            "class_3",
+        ]
+        plan = plan_merge(analysis, {"b": {"class_3": "apple"}})
+        placed = next(p for p in plan.placements if p.image.rel.endswith("/b1.png"))
+        assert placed.names == ("apple",)
+
+    @pytest.mark.parametrize(
+        "row",
+        [
+            "0 0.5 0.5 0.2",  # too few
+            "0 0.5 0.5 0.2 0.2 0.9",  # a box and a confidence
+            "0 0.1 0.1 0.5 0.1 0.5 0.5 0.3",  # odd number of coordinates
+            "0.5 0.1 0.1 0.5 0.1 0.5 0.5",  # no such class
+            "-1 0.5 0.5 0.2 0.2",
+            "0 0.5 0.5 nan 0.2",
+            "pear 0.5 0.5 0.2 0.2",
+        ],
+    )
+    def test_an_image_with_a_row_nobody_can_read_stays_out_and_is_listed(
+        self, yolo_a: Path, yolo_b: Path, row: str
+    ) -> None:
+        # Neither copied with the old ids nor written without the row.
+        _label(yolo_b, "b3", f"1 0.5 0.5 0.2 0.2\n{row}\n")
+        analysis = _analyze(yolo_a, yolo_b, "detection")
+        plan = plan_merge(analysis, None)
+        assert [(d.side, d.path, d.reason) for d in plan.dropped] == [
+            ("b", "images/train/b3.png", BAD_LABEL)
+        ]
+        summary = plan.summary()
+        assert summary["dropped_by_reason"] == {BAD_LABEL: 1}
+        built = build_merged_dataset(analysis, plan, "merged")
+        assert built is not None
+        assert built["registry"]["counts"]["images_dropped"] == {BAD_LABEL: 1}
+        assert not (Path(built["path"]) / "images/train/b3.png").exists()
+
+    def test_a_label_that_is_not_text_keeps_its_image_out(
+        self, yolo_a: Path, yolo_b: Path
+    ) -> None:
+        (yolo_b / "labels/train/b1.txt").write_bytes(b"\xff\xfe0\x00")
+        plan = plan_merge(_analyze(yolo_a, yolo_b, "detection"), None)
+        assert [d.reason for d in plan.dropped] == [BAD_LABEL]
+
+    def test_the_other_datasets_copy_is_kept_when_this_one_is_unreadable(
+        self, yolo_a: Path, yolo_b: Path
+    ) -> None:
+        shared = (yolo_a / "images/train/a1.png").read_bytes()
+        (yolo_b / "images/train/b1.png").write_bytes(shared)
+        _label(yolo_a, "a1", "0 0.5 0.5\n")
+        plan = plan_merge(_analyze(yolo_a, yolo_b, "detection"), None)
+        assert [d.path for d in plan.dropped] == ["images/train/a1.png"]
+        assert plan.duplicates == []
+        assert "images/train/b1.png" in [p.image.rel for p in plan.placements]

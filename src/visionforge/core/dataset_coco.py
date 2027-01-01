@@ -243,7 +243,7 @@ def analyze_coco_export(
         raise CocoError("coco.base_missing", path=str(root))
     index = build_index(root, "detection")
     if not index.images:
-        raise CocoError("coco.base_empty")
+        raise CocoError("coco.only_subfolders" if index.left_out else "coco.base_empty")
     fingerprint = fingerprint_dataset(root).to_dict()
 
     progress = ProgressCounter(len(index.images), on_progress)
@@ -260,6 +260,8 @@ def analyze_coco_export(
         progress.tick()
     if not images:
         raise CocoError("coco.nothing_to_export")
+    # The training reads these; the export does not, and says so (ADR-165).
+    excluded += [Excluded(e.rel, e.split, e.reason) for e in index.left_out]
     top = max((b[0] for i in images for b in i.boxes), default=-1)
     names = list(index.class_names)
     names += [f"class_{i}" for i in range(len(names), top + 1)]

@@ -120,9 +120,11 @@ def _regression_run(tmp_path: Path) -> Path:
     return run_dir
 
 
+# With a byte order mark the loader reads the column "image": so must the check.
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig"])
 @pytest.mark.parametrize("row", ["absolute", "climbing"])
 def test_a_regression_test_reads_no_image_outside_the_scope(
-    tmp_path: Path, world: dict[str, Path], row: str
+    tmp_path: Path, world: dict[str, Path], row: str, encoding: str
 ) -> None:
     run_dir = _regression_run(tmp_path)
     holdout = build_regression_dataset(world["shared"] / "holdout", size=32, rows=4)
@@ -131,7 +133,7 @@ def test_a_regression_test_reads_no_image_outside_the_scope(
     name = str(stolen) if row == "absolute" else "../../../secret/stolen.png"
     manifest = holdout / "test.csv"
     lines = manifest.read_text(encoding="utf-8").splitlines()
-    manifest.write_text("\n".join([*lines, f"{name},0.5"]) + "\n", encoding="utf-8")
+    manifest.write_text("\n".join([*lines, f"{name},0.5"]) + "\n", encoding=encoding)
     assert (holdout / "images" / name).resolve() == stolen
 
     scope = DatasetScope(readable=(world["shared"],), owner="ana")

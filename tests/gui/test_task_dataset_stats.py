@@ -49,6 +49,34 @@ class TestSegmentationDatasetStats:
         # sampled class ids include the ignore_index-style 255
         assert resp.mask_class_ids == [0, 1, 255]
 
+    def test_a_palette_mask_reports_its_ids_not_its_colours(
+        self, tmp_path: Path
+    ) -> None:
+        """The VOC format: the pixel is the class, the palette only paints it."""
+        mask = Image.new("P", (8, 8))
+        mask.putpalette([0, 0, 0, 128, 0, 0, 0, 128, 0] + [0] * 759)
+        mask.putdata([0] * 32 + [1] * 16 + [2] * 16)
+        masks = tmp_path / "train" / "masks"
+        masks.mkdir(parents=True)
+        mask.save(masks / "a.png")
+
+        resp = _collect_segmentation_dataset_stats(
+            SegmentationDatasetStatsRequest(base_dir=str(tmp_path))
+        )
+        assert resp.mask_class_ids == [0, 1, 2]
+
+    def test_a_colour_mask_has_no_ids(self, tmp_path: Path) -> None:
+        """Training refuses it, so its luminance is not a list of classes."""
+        masks = tmp_path / "train" / "masks"
+        masks.mkdir(parents=True)
+        Image.new("RGB", (8, 8), (128, 0, 0)).save(masks / "a.png")
+        _write_image(masks / "b.png", [0, 1])
+
+        resp = _collect_segmentation_dataset_stats(
+            SegmentationDatasetStatsRequest(base_dir=str(tmp_path))
+        )
+        assert resp.mask_class_ids == [0, 1]
+
     def test_missing_base_dir_reports_message(self, tmp_path: Path) -> None:
         resp = _collect_segmentation_dataset_stats(
             SegmentationDatasetStatsRequest(base_dir=str(tmp_path / "nope"))
@@ -119,6 +147,20 @@ class TestRegressionDatasetStats:
         assert stats.min == 1.0
         assert stats.max == 3.0
         assert resp.splits["val"].missing is True
+
+    def test_a_byte_order_mark_is_not_part_of_the_first_column(
+        self, tmp_path: Path
+    ) -> None:
+        _write_image(tmp_path / "images" / "x0.png")
+        (tmp_path / "train.csv").write_text(
+            "image,target\nx0.png,1.0\n", encoding="utf-8-sig"
+        )
+        resp = _collect_regression_dataset_stats(
+            RegressionDatasetStatsRequest(base_dir=str(tmp_path))
+        )
+        train = resp.splits["train"]
+        assert train.missing_columns == []
+        assert (train.checked_images, train.missing_images) == (1, 0)
 
     def test_missing_target_column_is_reported(self, tmp_path: Path) -> None:
         self._write_manifest(

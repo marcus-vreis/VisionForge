@@ -20,6 +20,14 @@ ferramenta por vez. **Visão geral** é somente leitura: totais, imagens por
 classe em barras divididas por divisão, uma galeria e os tamanhos das
 imagens. **Voltar** ou Esc devolve à janela.
 
+Na detecção, o explorador conta as imagens que estão direto na pasta da divisão
+(`images/train`). O treino com Ultralytics lê também as subpastas
+(`images/train/cam1`); quando há imagens assim, o resumo avisa quantas ele
+lerá a mais e quantas há em cada divisão. **Juntar com outro dataset** e
+**Exportar para COCO** deixam essas imagens de fora e as listam, com o motivo
+`in_subfolder`. Para que entrem, mova-as, com os rótulos, para a pasta da
+divisão.
+
 ![Laboratório de datasets na Visão geral](../images/vf-datasets-explorer.png)
 
 Abaixo das barras, **As divisões têm a mesma mistura de classes?** compara a
@@ -92,8 +100,9 @@ guardado como o da varredura.
 A última varredura que termina fica guardada (fora do dataset, em
 `outputs/explorer_scans/`) e aparece ao reabrir o dataset, com a data. Se
 depois disso alguma imagem foi adicionada, removida, renomeada, editada ou
-mudou de classe, a tela avisa que o resultado pode estar desatualizado. Uma
-varredura cancelada não é guardada.
+mudou de classe, ou se na detecção um arquivo de rótulos ou a lista de classes
+mudou, a tela avisa que o resultado pode estar desatualizado. Uma varredura
+cancelada não é guardada.
 
 As outras entradas do menu são as ferramentas abaixo. Na detecção, a janela
 tem ainda o atalho **Converter uma pasta COCO**, que abre o laboratório direto
@@ -143,16 +152,35 @@ que você escolher.
 O outro dataset precisa ser do mesmo tipo e ter a mesma organização de pastas.
 Cada imagem continua na divisão em que estava. Nenhum dos dois muda.
 
+Na detecção, caixas e polígonos (YOLO-seg) recebem o id da classe no dataset
+novo. Uma imagem cujo rótulo tem uma linha que não é nem um nem outro fica de
+fora e aparece na lista de descartadas da prévia.
+
 ## COCO
 
 **Exportar para COCO** grava as imagens em `images/<divisão>` e um
 `annotations/instances_<divisão>.json` por divisão. O explorador não lê COCO,
 então o resultado não é aberto ali.
 
+Na prévia da exportação, e no resultado de **Juntar com outro dataset**,
+**Ficam de fora** conta e lista as imagens que não entram, cada uma com o
+motivo: por exemplo, a que está em subpasta da divisão ou, na união, a que tem
+rótulo ilegível ou com uma linha que não é caixa nem polígono.
+
 **Importar COCO** lê os `.json` de anotações e as imagens e cria um dataset
 YOLO ao lado da pasta. A divisão de cada arquivo é detectada pelo nome; quando
-o nome não diz, você escolhe uma ou ignora o arquivo. Só as caixas são
+o nome não diz, você escolhe uma ou ignora o arquivo. Se a prévia mostrar
+**Fotos para conferir**, há fotos guardadas deitadas (marca EXIF) cujas caixas
+podem estar no quadro errado: confira algumas, com as caixas desenhadas, antes
+de treinar. Só as caixas são
 importadas: polígonos de segmentação são ignorados.
+
+Uma foto de celular pode estar guardada deitada, com uma marca EXIF que manda
+mostrá-la em pé. A largura e a altura do JSON dizem em qual das duas as caixas
+foram desenhadas. A prévia conta à parte duas situações para conferir:
+`ambiguous_orientation`, quando o JSON não permite saber, e
+`orientation_mismatch`, quando as caixas seguem uma orientação e o treino do
+YOLO abre a foto na outra.
 
 ## Auditar antes de treinar
 

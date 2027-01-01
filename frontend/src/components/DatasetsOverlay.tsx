@@ -1,7 +1,6 @@
-import { lazy, useEffect, useRef, useState } from "react";
+import { lazy, useState } from "react";
+import { useSheetDialog } from "../hooks/useSheetDialog";
 import { useT } from "../i18n/useT";
-import { trapTarget } from "../lib/dataset-lab";
-import { focusables } from "../lib/focusables";
 import { ROUTE, routeOpen, useSession } from "../lib/session";
 import { LazySurface } from "./ErrorBoundary";
 
@@ -55,52 +54,7 @@ export function DatasetsOverlay({ open, onClose, onTasksChanged }: DatasetsOverl
   );
   const [chosen, setTab] = useState<Tab>("get");
   const tab = tabs.includes(chosen) ? chosen : (tabs[0] ?? "get");
-  const sheetRef = useRef<HTMLDivElement>(null);
-  const closeRef = useRef<HTMLButtonElement>(null);
-  const onCloseRef = useRef(onClose);
-
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
-
-  // Focus moves in on open and back to the opener on close.
-  useEffect(() => {
-    if (!open) return;
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeRef.current?.focus();
-    return () => {
-      if (opener && opener.isConnected) opener.focus();
-    };
-  }, [open]);
-
-  // Escape closes and Tab wraps inside. On `window`, after `document`: the
-  // Laboratory or a menu open on top listens there and takes the key first.
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      const sheet = sheetRef.current;
-      if (e.key !== "Tab" || !sheet) return;
-      const active = document.activeElement;
-      // A dialog above this one keeps its own focus.
-      const dialog = active?.closest('[aria-modal="true"]');
-      if (dialog && dialog !== sheet) return;
-      const items = focusables(sheet);
-      const index = active instanceof HTMLElement ? items.indexOf(active) : -1;
-      const target = trapTarget(index, items.length, e.shiftKey);
-      if (target !== null) {
-        e.preventDefault();
-        items[target].focus();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  const { sheetRef, closeRef } = useSheetDialog({ open, onClose });
 
   if (!open) return null;
 

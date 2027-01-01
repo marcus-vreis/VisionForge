@@ -464,7 +464,7 @@ class BatchPredictionConfig(BaseModel):
     output_csv: Path
     recursive: bool = True
     image_extensions: list[str] = Field(
-        default=[".jpg", ".jpeg", ".png", ".bmp", ".tiff"]
+        default=[".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"]
     )
     class_names: list[str] | None = None
 

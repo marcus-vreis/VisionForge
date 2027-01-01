@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { ApiError, cancelQueuedRun, fetchColabStatus, fetchQueue } from "../api/client";
 import type { Dict } from "../i18n/pt";
+import { useSheetDialog } from "../hooks/useSheetDialog";
 import { useT } from "../i18n/useT";
 import { strategyLabel, taskLabel, waitedFor } from "../lib/queue-format";
 import { jobProfileLabel, queueShowsProfiles } from "../lib/profile";
@@ -13,6 +14,7 @@ import {
   withAccountLane,
 } from "../lib/queue-lanes";
 import { stopMode } from "../lib/run-control";
+import { useSession } from "../lib/session";
 import type { QueuedJobInfo, QueueLane } from "../types/run";
 
 interface QueueOverlayProps {
@@ -26,6 +28,8 @@ interface QueueOverlayProps {
   onRunningChange?: (running: boolean) => void;
   /** Opens the training sheet on the running job (ADR-159). */
   onWatch?: (job: QueuedJobInfo) => void;
+  /** A guide is on screen: Escape leaves the guide and not the queue. */
+  tourOpen?: boolean;
 }
 
 /** The run queue as a surface of its own (ADR-075).
@@ -45,8 +49,10 @@ export function QueueOverlay({
   onCountChange,
   onRunningChange,
   onWatch,
+  tourOpen = false,
 }: QueueOverlayProps) {
   const t = useT();
+  const { sheetRef, closeRef } = useSheetDialog({ open, onClose, escape: !tourOpen });
   const [lanes, setLanes] = useState<QueueLane[]>([]);
   // The connected Colab account: its queue is shown even before it holds a job.
   const [colabAccount, setColabAccount] = useState<string | null>(null);
@@ -141,6 +147,10 @@ export function QueueOverlay({
       }}
     >
       <div
+        ref={sheetRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t.queueOverlay.title}
         onClick={(e) => e.stopPropagation()}
         style={{
           width: "min(680px, 100%)",
@@ -201,7 +211,9 @@ export function QueueOverlay({
             </div>
           </div>
           <button
+            ref={closeRef}
             type="button"
+            aria-label={t.common.close}
             onClick={onClose}
             style={{
               width: 36,
@@ -303,6 +315,10 @@ export function JobRow({
   cancelling?: boolean;
 }) {
   const t = useT();
+  // Only a shared server deletes a dataset after its run (ADR-249).
+  const removeTitle = useSession().server_mode
+    ? `${t.queueOverlay.removeTitle}. ${t.queueOverlay.removeDeletesDataset}`
+    : t.queueOverlay.removeTitle;
   return (
     <div
       style={{
@@ -410,7 +426,7 @@ export function JobRow({
             ? stoppable
               ? t.queueOverlay.stopTitle
               : t.queueOverlay.stopUnavailable
-            : t.queueOverlay.removeTitle
+            : removeTitle
         }
         style={{
           padding: "7px 12px",

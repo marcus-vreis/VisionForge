@@ -255,6 +255,7 @@ class TestBatchPredictionConfig:
     def test_default_image_extensions(
         self, checkpoint_file: Path, image_dir: Path
     ) -> None:
+        from visionforge.core.batch_predict import DEFAULT_IMAGE_EXTENSIONS
         from visionforge.utils.config import BatchPredictionConfig
 
         cfg = BatchPredictionConfig(
@@ -262,8 +263,8 @@ class TestBatchPredictionConfig:
             input_dir=image_dir,
             output_csv=Path("/tmp/out.csv"),
         )
-        assert ".png" in cfg.image_extensions
-        assert ".jpg" in cfg.image_extensions
+        # The same formats the other tasks' batch prediction reads.
+        assert cfg.image_extensions == list(DEFAULT_IMAGE_EXTENSIONS)
 
     def test_class_names_defaults_none(
         self, checkpoint_file: Path, image_dir: Path
@@ -453,6 +454,37 @@ class TestHappyPath:
 
 
 # ── recursive vs flat walk ─────────────────────────────────────────────────────
+
+
+class TestPreprocessing:
+    def test_images_go_through_the_filters_the_run_was_scored_with(
+        self, base_config_dict: dict[str, Any], tmp_path: Path
+    ) -> None:
+        from PIL import Image
+
+        from visionforge.blocks.batch_prediction import BatchPredictionBlock
+        from visionforge.core.data import _build_transforms
+
+        base_config_dict["data"]["preprocessing"] = {"steps": [{"kind": "grayscale"}]}
+        config = ExperimentConfig.model_validate(base_config_dict)
+        block = BatchPredictionBlock()
+        with (
+            patch(
+                "visionforge.blocks.batch_prediction.ModelFactory.create",
+                return_value=TinyMulticlassModel(),
+            ),
+            patch("torch.nn.Module.load_state_dict"),
+        ):
+            block.setup(config)
+
+        pixels = np.random.default_rng(0).integers(0, 255, (40, 40, 3), dtype=np.uint8)
+        image = Image.fromarray(pixels)
+        scored = _build_transforms(
+            config.data.transforms,
+            is_train=False,
+            preprocessing=config.data.preprocessing,
+        )(image)
+        assert torch.equal(block._transform(image), scored)
 
 
 class TestRecursiveWalk:

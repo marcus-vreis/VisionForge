@@ -56,6 +56,32 @@ describe("a model card that cannot be downloaded", () => {
     expect(unhandled).not.toHaveBeenCalled();
   });
 
+  it("leaves the reason behind when another run is shown, and does not bring it back", async () => {
+    const view = (run_id: string) =>
+      <ResultsView result={{ ...result, run_id }} onClose={() => {}} taskAccent="#abc" />;
+    page = await mount(view("A"));
+    await page.click(cardButton());
+    await settle();
+    expect(alerts()).toEqual([reason]);
+    await page.rerender(view("B"));
+    expect(alerts()).toEqual([]);
+    await page.rerender(view("A"));
+    expect(alerts()).toEqual([]);
+  });
+
+  it("does not show on a run the failure of a download asked from the one before", async () => {
+    let fail: (answer: Response) => void = () => {};
+    markdown = () => new Promise((resolve) => { fail = resolve; });
+    const view = (run_id: string) =>
+      <ResultsView result={{ ...result, run_id }} onClose={() => {}} taskAccent="#abc" />;
+    page = await mount(view("A"));
+    await page.click(cardButton());
+    await page.rerender(view("B"));
+    fail(json({ detail: reason }, 404));
+    await settle();
+    expect(alerts()).toEqual([]);
+  });
+
   it("falls back to the status when the server gives no reason", async () => {
     markdown = () => new Response("Bad Gateway", { status: 502 });
     await expect(downloadRunMarkdown("A")).rejects.toMatchObject({

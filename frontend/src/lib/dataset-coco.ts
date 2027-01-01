@@ -162,6 +162,22 @@ export function reasonTotal(counts: Record<string, number>): number {
   return Object.values(counts).reduce((sum, n) => sum + n, 0);
 }
 
+/** Photos shown on their side by EXIF whose boxes may be in the wrong frame. */
+const TO_CHECK = new Set(["ambiguous_orientation", "orientation_mismatch"]);
+
+/** The `adjusted_by_reason` of a JSON in two: what the import changed, and the
+ *  photos it kept as they were but the person has to check. */
+export function splitAdjusted(counts: Record<string, number>): {
+  changed: Record<string, number>;
+  toCheck: Record<string, number>;
+} {
+  const pick = (check: boolean) =>
+    Object.fromEntries(
+      Object.entries(counts).filter(([reason]) => TO_CHECK.has(reason) === check),
+    );
+  return { changed: pick(false), toCheck: pick(true) };
+}
+
 /** Whether the import can start: a ready plan, a usable name, nothing running. */
 export function canApplyImport(
   plan: CocoImportPlan | null,

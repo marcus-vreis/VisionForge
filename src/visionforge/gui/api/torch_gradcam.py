@@ -62,13 +62,29 @@ def _load_checkpoint(model: nn.Module, checkpoint: str) -> None:
     model.eval()
 
 
+def _require_output(target_index: int | None, count: int) -> None:
+    """Refuse a class or target column the model does not have."""
+    if target_index is not None and not 0 <= target_index < count:
+        raise ValueError(
+            tr("gradcam.target_out_of_range", target=target_index, last=count - 1)
+        )
+
+
+def _predicted_class(out: torch.Tensor) -> int:
+    """Class of a one-image batch; a single logit means class 1 when positive."""
+    if out.shape[1] == 1:
+        return int(out[0, 0].item() > 0)
+    return int(out.argmax(dim=1).item())
+
+
 def build_gradcam(
     data: dict[str, Any], *, target_index: int | None, checkpoint: str
 ) -> GradcamSetup:
     """Build the task-appropriate Grad-CAM model/transform/target from a run.json.
 
     Raises:
-        ValueError: if the run's task does not support Grad-CAM (detection/anomaly).
+        ValueError: if the run's task does not support Grad-CAM (detection/anomaly)
+            or ``target_index`` is not one of the model's outputs.
     """
     config = data.get("config", {})
     task = config.get("task")
@@ -87,28 +103,30 @@ def build_gradcam(
         )
 
     if task in _CLASSIFICATION_TASKS:
-        model = ModelFactory.create(ModelConfig.model_validate(model_dict))
+        model_config = ModelConfig.model_validate(model_dict)
+        # A binary run has one logit and two classes.
+        _require_output(target_index, max(model_config.num_classes, 2))
+        model = ModelFactory.create(model_config)
         _load_checkpoint(model, checkpoint)
 
         def cls_target(out: torch.Tensor) -> torch.Tensor:
-            idx = (
-                target_index
-                if target_index is not None
-                else int(out.argmax(dim=1).item())
-            )
+            idx = target_index if target_index is not None else _predicted_class(out)
+            if out.shape[1] == 1:
+                # The score of class 0 is the negated logit, as in live_insights.
+                return (out[:, 0] if idx == 1 else -out[:, 0]).sum()
             return out[:, idx].sum()
 
         def cls_describe(out: torch.Tensor) -> tuple[int | None, str | None]:
-            return int(out.argmax(dim=1).item()), None
+            return _predicted_class(out), None
 
         return GradcamSetup(
             model, _transform(data_dict.get("transforms", {})), cls_target, cls_describe
         )
 
     if task == "regression":
-        model = RegressionModelFactory.create(
-            RegressionModelConfig.model_validate(model_dict)
-        )
+        reg_config = RegressionModelConfig.model_validate(model_dict)
+        _require_output(target_index, reg_config.num_targets)
+        model = RegressionModelFactory.create(reg_config)
         _load_checkpoint(model, checkpoint)
         idx = target_index or 0
 
@@ -124,9 +142,9 @@ def build_gradcam(
         )
 
     if task == "segmentation":
-        base = SegmentationModelFactory.create(
-            SegmentationModelConfig.model_validate(model_dict)
-        )
+        seg_config = SegmentationModelConfig.model_validate(model_dict)
+        _require_output(target_index, seg_config.num_classes)
+        base = SegmentationModelFactory.create(seg_config)
         _load_checkpoint(base, checkpoint)
         model = _SegLogits(base)
         cls = target_index or 0

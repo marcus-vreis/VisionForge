@@ -1,10 +1,14 @@
+import { useState } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { focused, json, mount, press, type Screen } from "../test/dom";
 import { en } from "../i18n/en";
 import { pt } from "../i18n/pt";
 import { LanguageContext } from "../i18n/context";
 import { BottomBar } from "./BottomBar";
-import { JobRow, QueueLaneList } from "./QueueOverlay";
+import { GuidedTour } from "./GuidedTour";
+import { LOCAL_SESSION, setSession } from "../lib/session";
+import { JobRow, QueueLaneList, QueueOverlay } from "./QueueOverlay";
 
 const lang = { lang: "pt" as const, t: pt, locale: "pt-BR", setLang: () => {} };
 const job = {
@@ -64,6 +68,94 @@ describe("queue from the same tab (ADR-159)", () => {
       /<button[^>]*data-tour="train"[^>]*>/,
     )?.[0];
     expect(train).toContain("disabled");
+  });
+});
+
+describe("removing a waiting run on a shared server", () => {
+  afterEach(() => setSession(LOCAL_SESSION));
+  const { removeTitle, removeDeletesDataset, stopTitle } = pt.queueOverlay;
+
+  it("says that a dataset marked to be deleted may go at once", () => {
+    setSession({ ...LOCAL_SESSION, server_mode: true });
+    expect(row(false)).toContain(`title="${removeTitle}. ${removeDeletesDataset}"`);
+    expect(row(true)).toContain(`title="${stopTitle}"`);
+    expect(en.queueOverlay.removeDeletesDataset).toBeTruthy();
+  });
+
+  it("says nothing of it on a local install, where no dataset is marked", () => {
+    expect(row(false)).toContain(`title="${removeTitle}"`);
+  });
+});
+
+describe("the queue as a dialog", () => {
+  const paths = { classification: "", detection: "", regression: "", segmentation: "", anomaly: "" };
+  let page: Screen;
+  function App({ tour = false }: { tour?: boolean }) {
+    const [open, setOpen] = useState(false);
+    const [touring, setTouring] = useState(tour);
+    return (
+      <>
+        <button type="button" onClick={() => setOpen(true)}>abrir</button>
+        {touring && (
+          <GuidedTour guide="tour" events={[]} activeTask="classification" datasetPaths={paths}
+            context={{} as never} onClose={() => setTouring(false)} />
+        )}
+        <QueueOverlay open={open} tourOpen={touring} onClose={() => setOpen(false)} />
+      </>
+    );
+  }
+  async function openQueue(tour = false) {
+    page = await mount(<App tour={tour} />);
+    page.button("abrir").focus();
+    await page.click(page.button("abrir"));
+  }
+  beforeEach(() => {
+    vi.stubGlobal("fetch", async (url: string) =>
+      url === "/api/queue"
+        ? json({ active: job, pending: [], lanes: [{ lane: "local", active: job, pending: [] }] })
+        : json({}, 503));
+  });
+  afterEach(async () => {
+    await page.unmount();
+    vi.unstubAllGlobals();
+  });
+
+  const dialogs = () =>
+    page.all().filter((n) => n.getAttribute("role") === "dialog").map((n) => n.getAttribute("aria-label"));
+  const close = () => page.button(pt.common.close);
+
+  it("has a name and takes the focus", async () => {
+    await openQueue();
+    expect(dialogs()).toEqual([pt.queueOverlay.title]);
+    expect(page.all().filter((n) => n.getAttribute("aria-modal") === "true")).toHaveLength(1);
+    expect(focused()).toBe(close());
+  });
+
+  it("closes on Escape and gives the focus back", async () => {
+    await openQueue();
+    const event = await press("Escape");
+    expect(dialogs()).toEqual([]);
+    expect(event.defaultPrevented).toBe(true);
+    expect(focused()).toBe(page.button("abrir"));
+  });
+
+  it("keeps Tab inside", async () => {
+    await openQueue();
+    await press("Tab", focused(), { shiftKey: true });
+    const last = focused();
+    expect(last).not.toBe(close());
+    expect(last).not.toBe(page.button("abrir"));
+    await press("Tab", last, { shiftKey: false });
+    expect(focused()).toBe(close());
+  });
+
+  it("leaves Escape to the tour while it is open, as before", async () => {
+    await openQueue(true);
+    expect(dialogs()).toEqual([pt.guidedTour.dialogLabel, pt.queueOverlay.title]);
+    await press("Escape");
+    expect(dialogs()).toEqual([pt.queueOverlay.title]);
+    await press("Escape");
+    expect(dialogs()).toEqual([]);
   });
 });
 

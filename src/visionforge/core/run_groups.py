@@ -335,7 +335,8 @@ def write_run_group(
     ``timestamp``, ``config``, ``metrics.total_epochs``), so the group is listed
     by the code that lists every other run; ``group`` carries what only a group
     has. Children get an additive ``group_id`` in their own ``run.json`` so the
-    list can fold them under the group.
+    list can fold them under the group; a K-fold's folds also get ``group_kind``
+    and ``fold``, so no reader takes one for a training on the whole split.
 
     A child whose ``run.json`` cannot be read or rewritten is left alone and
     logged: the group still stands, and that seed stays a loose run rather than
@@ -357,8 +358,15 @@ def write_run_group(
         for child in children
         if child["run_dir"]
     ]
+    # A seed's or a trial's own run is a whole training and can be reproduced
+    # alone; a fold's is not, and its record says so (ADR-268).
+    folds = (
+        [child["fold"] for child in children if child["run_dir"]]
+        if kind == "kfold"
+        else None
+    )
 
-    total_epochs, donor, user_code = _tag_group_children(child_paths, group_id)
+    total_epochs, donor, user_code = _tag_group_children(child_paths, group_id, folds)
 
     # Task identity and provenance come from a child: a researcher-defined task
     # stamps ``task: custom:<key>`` at the top level, which the group's own
@@ -411,13 +419,17 @@ def write_run_group(
 
 
 def _tag_group_children(
-    child_paths: list[Path], group_id: str
+    child_paths: list[Path], group_id: str, folds: list[int] | None = None
 ) -> tuple[int, dict[str, Any] | None, dict[str, Any] | None]:
-    """Tag readable children; keep their epoch total, first donor and code files."""
+    """Tag readable children; keep their epoch total, first donor and code files.
+
+    ``folds`` holds each child's fold, in the order of ``child_paths``, when the
+    group is a K-fold.
+    """
     total_epochs = 0
     donor: dict[str, Any] | None = None
     code_blocks: list[Any] = []
-    for path in child_paths:
+    for index, path in enumerate(child_paths):
         data = _read_json(path)
         if data is None:
             logger.warning("Replicate group {}: no readable {}", group_id, path)
@@ -426,6 +438,8 @@ def _tag_group_children(
         code_blocks.append(data.get(USER_CODE_KEY))
         total_epochs += int((data.get("metrics") or {}).get("total_epochs") or 0)
         data["group_id"] = group_id
+        if folds is not None:
+            data.update(group_kind="kfold", fold=folds[index])
         try:
             write_run_record(path, data)
         except OSError as exc:

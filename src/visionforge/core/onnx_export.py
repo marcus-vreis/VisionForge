@@ -10,6 +10,9 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -83,6 +86,49 @@ def _require_provider(provider: str) -> None:
         )
 
 
+def _window_means(size: int, bins: int) -> torch.Tensor:
+    """``[bins, size]`` matrix whose row ``i`` averages the pool's window ``i``."""
+    weights = torch.zeros(bins, size)
+    for i in range(bins):
+        start, end = i * size // bins, -(-(i + 1) * size // bins)
+        weights[i, start:end] = 1.0 / (end - start)
+    return weights
+
+
+def _adaptive_avg_pool(pool: nn.AdaptiveAvgPool2d, x: torch.Tensor) -> torch.Tensor:
+    """The pool's own output, in operations the exporter knows for any size."""
+    height, width = int(x.shape[-2]), int(x.shape[-1])
+    size = pool.output_size
+    rows, cols = size if isinstance(size, tuple) else (size, size)
+    rows, cols = rows or height, cols or width
+    if height % rows == 0 and width % cols == 0:
+        return nn.functional.adaptive_avg_pool2d(x, size)
+    # The graph's height and width are fixed, so the windows are constants.
+    pooled: torch.Tensor = _window_means(height, rows) @ x
+    return pooled @ _window_means(width, cols).T
+
+
+@contextmanager
+def _exportable(model: nn.Module) -> Iterator[None]:
+    """Keep the trace off two operators the exporter lacks, then undo it.
+
+    Attention in eval mode takes a fused kernel (``vit_b_16``), and an adaptive
+    pool whose output does not divide its input has no ONNX counterpart (VGG and
+    AlexNet away from 224 px). Both have an equivalent slower form.
+    """
+    pools = [m for m in model.modules() if isinstance(m, nn.AdaptiveAvgPool2d)]
+    fastpath = torch.backends.mha.get_fastpath_enabled()
+    torch.backends.mha.set_fastpath_enabled(False)
+    try:
+        for pool in pools:
+            pool.forward = partial(_adaptive_avg_pool, pool)  # type: ignore[method-assign]
+        yield
+    finally:
+        torch.backends.mha.set_fastpath_enabled(fastpath)
+        for pool in pools:
+            vars(pool).pop("forward", None)
+
+
 def _export(
     model: nn.Module,
     dummy: torch.Tensor,
@@ -95,7 +141,7 @@ def _export(
     if dynamic_axes:
         axes = {"input": {0: "batch_size"}, "output": {0: "batch_size"}}
 
-    with torch.no_grad():
+    with torch.no_grad(), _exportable(model):
         # dynamo=False forces the legacy TorchScript exporter (stable, no
         # onnxscript dep); args must be a tuple in torch 2.9+.
         torch.onnx.export(

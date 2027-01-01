@@ -459,7 +459,8 @@ async def _run_group_job(
         # Already worded by the child, or the child's death or kill (ADR-252).
         logger.error("GUI: {} {} failed: {}", what, run_id, e)
         state.run = _ended_run(run_id, None, str(e))
-    except Exception as e:
+    # sys.exit() in a researcher's code fails this run, not the server.
+    except (Exception, SystemExit) as e:  # NOSONAR python:S5754
         logger.exception("GUI: {} {} failed", what, run_id)
         error = f"{type(e).__name__}: {e or tr(RUN_NO_MESSAGE_KEY)}"
         state.run = _ended_run(run_id, None, error)

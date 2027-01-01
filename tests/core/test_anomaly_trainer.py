@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 import torch
 
-from visionforge.core import training_loop
+from visionforge.core import resume, training_loop
 from visionforge.core.anomaly_trainer import (
     AnomalyTrainer,
     AnomalyTrainResult,
@@ -164,6 +164,89 @@ class TestFitAutoencoder:
         epochs = sorted({e["epoch"] for e in events if e["event"] == "epoch_end"})
         # Every batch of every epoch, the last one included (ADR-205).
         assert batches == [(ep, b) for ep in epochs for b in (1, 2, 3)]
+
+
+class TestAutoencoderScheduler:
+    """ADR-038: the task takes ``training.scheduler``, so the loop applies it."""
+
+    @staticmethod
+    def _config(tmp_path: Path, scheduler: dict, epochs: int = 3) -> AnomalyConfig:
+        return _config(
+            tmp_path,
+            {
+                "training": {
+                    "epochs": epochs,
+                    "early_stopping_patience": 0,
+                    "scheduler": scheduler,
+                }
+            },
+        )
+
+    @staticmethod
+    def _rates(events: list[dict]) -> list[float]:
+        return [e["lr"] for e in events if e["event"] == "epoch_end"]
+
+    def test_the_rate_follows_the_configured_scheduler(self, tmp_path: Path) -> None:
+        cfg = self._config(tmp_path, {"kind": "step", "step_size": 1, "gamma": 0.1})
+        events: list[dict] = []
+        AnomalyTrainer(cfg).fit(
+            ConvAutoencoder(latent_dim=8),
+            FakeAnomalyDataModule(),
+            progress_callback=events.append,
+        )
+        assert self._rates(events) == pytest.approx([1e-2, 1e-3, 1e-4])
+
+    def test_plateau_watches_the_training_loss(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The task has no validation split; the same loss picks the checkpoint."""
+        cfg = self._config(tmp_path, {"kind": "plateau", "patience": 1, "factor": 0.5})
+        losses = iter([1.0, 2.0, 2.0])
+        monkeypatch.setattr(
+            AnomalyTrainer, "_train_autoencoder_epoch", lambda *_: next(losses)
+        )
+        seen: list[float] = []
+        real = training_loop.step_scheduler
+
+        def spy(scheduler: object, loss: float) -> None:
+            seen.append(loss)
+            real(scheduler, loss)
+
+        monkeypatch.setattr(training_loop, "step_scheduler", spy)
+        AnomalyTrainer(cfg).fit(ConvAutoencoder(latent_dim=8), FakeAnomalyDataModule())
+        assert seen == [1.0, 2.0, 2.0]
+
+    @pytest.mark.parametrize("older", [False, True])
+    def test_a_continued_run_keeps_its_schedule(
+        self, tmp_path: Path, older: bool
+    ) -> None:
+        cfg = self._config(tmp_path, {"kind": "step", "step_size": 1, "gamma": 0.1})
+        token = CancellationToken()
+        stopped = AnomalyTrainer(cfg).fit(
+            ConvAutoencoder(latent_dim=8),
+            FakeAnomalyDataModule(),
+            progress_callback=lambda e: (
+                token.cancel() if e["event"] == "epoch_end" else None
+            ),
+            cancel_token=token,
+        )
+        run_dir = stopped.model_path.parent
+        if older:
+            # Written before the scheduler was applied: the whole run had one rate.
+            state = resume.require_resume_state(run_dir)
+            state.scheduler = None
+            state.optimizer["param_groups"][0]["lr"] = 1e-2
+            resume.save_resume_state(run_dir, state)
+
+        events: list[dict] = []
+        AnomalyTrainer(cfg).fit(
+            ConvAutoencoder(latent_dim=8),
+            FakeAnomalyDataModule(),
+            progress_callback=events.append,
+            resume_dir=run_dir,
+        )
+        expected = [1e-2, 1e-2] if older else [1e-3, 1e-4]
+        assert self._rates(events) == pytest.approx(expected)
 
 
 class NaNAutoencoder(ConvAutoencoder):

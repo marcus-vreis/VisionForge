@@ -5,6 +5,7 @@ import {
   readySources,
   reasonRows,
   reasonTotal,
+  splitAdjusted,
   splitConflicts,
   splitsBody,
   undecided,
@@ -111,6 +112,15 @@ describe("reasonRows", () => {
 
   it("totals the counts", () => {
     expect(reasonTotal({ crowd: 2, missing_image: 3 })).toBe(5);
+  });
+
+  it("takes the photos to check out of the changed ones", () => {
+    const counts = { clipped_box: 2, ambiguous_orientation: 1, from_the_future: 1, orientation_mismatch: 3 };
+    expect(splitAdjusted(counts)).toEqual({
+      changed: { clipped_box: 2, from_the_future: 1 },
+      toCheck: { ambiguous_orientation: 1, orientation_mismatch: 3 },
+    });
+    expect(splitAdjusted({ clipped_box: 2 })).toEqual({ changed: { clipped_box: 2 }, toCheck: {} });
   });
 });
 

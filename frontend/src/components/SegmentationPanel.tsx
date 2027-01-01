@@ -23,9 +23,10 @@ import {
   segmentationFormFromPayload,
   type SegmentationForm,
 } from "../lib/segmentation-models";
+import { importedAlternateModel, withoutImportedModel } from "../lib/model-source";
 import { exportConfigToYaml, importIntoForm } from "../lib/yaml-config";
 import { usePendingImport, type PendingImportProps } from "../hooks/usePendingImport";
-import type { ValidationError } from "../hooks/useExperiment";
+import { validationLine, type ValidationError } from "../hooks/useExperiment";
 import { NumberField, SelectField, Segmented, TextField, Toggle } from "./controls";
 import { CvCard, type CvPayload } from "./CvCard";
 import { StrategyCard, type PanelStrategy } from "./ExperimentHeader";
@@ -34,6 +35,7 @@ import { ReplicatedComparisonCard } from "./ReplicatedComparisonCard";
 import type { ReplicatedComparisonPayload } from "../lib/replicated-comparison-form";
 import { SegmentationDatasetStats } from "./TaskDatasetStats";
 import { DatasetAudit } from "./DatasetAudit";
+import { OtherModelNote } from "./OtherModelNote";
 import { MaskAnalysis } from "./MaskAnalysis";
 import { SweepCard, type SweepPayload } from "./SweepCard";
 import { TransformsSection } from "./TransformsSection";
@@ -178,6 +180,9 @@ export function SegmentationPanel({
   };
 
   const defaults = makeDefaultSegmentationForm();
+  // A model of `user_models/` that replaces the architecture, from an imported
+  // YAML; the segmentation config has no `timm_model`.
+  const otherModel = importedAlternateModel(formData.imported, ["custom_model"]);
   const datasetPath = formData.data.base_dir;
   const strategies = useOpenStrategies<{ value: PanelStrategy; label: string }>("segmentation", [
     { value: "simple", label: t.paramPanel.blocks.simple },
@@ -210,8 +215,12 @@ export function SegmentationPanel({
     { step: "strategy", rows: [{ label: t.stepShell.steps.strategy, value: strategyLabel, changed: strategy !== "simple" }] },
     {
       step: "model", rows: [
-        { label: t.stepShell.steps.model, value: String(formData.model.name), changed: formData.model.name !== defaults.model.name },
-        { label: t.taskPanel.pretrained, value: String(formData.model.pretrained), changed: formData.model.pretrained !== defaults.model.pretrained },
+        otherModel
+          ? { label: t.paramPanel.otherModel.label[otherModel.source], value: otherModel.name, changed: true }
+          : { label: t.stepShell.steps.model, value: String(formData.model.name), changed: formData.model.name !== defaults.model.name },
+        ...(otherModel
+          ? []
+          : [{ label: t.taskPanel.pretrained, value: String(formData.model.pretrained), changed: formData.model.pretrained !== defaults.model.pretrained }]),
         { label: t.taskPanel.transfer.mode, value: String(formData.transfer), changed: formData.transfer !== defaults.transfer },
       ]
     },
@@ -434,8 +443,18 @@ export function SegmentationPanel({
       )
     },
     {
-      id: "model", ...metadata("model"), summary: formData.model.name, content: (
+      id: "model",
+      ...metadata("model"),
+      summary: otherModel?.name ?? formData.model.name,
+      changes: metadata("model").changes + (otherModel ? 1 : 0),
+      content: (
         <>
+          {otherModel && (
+            <OtherModelNote
+              model={otherModel}
+              onUseBuiltin={() => setFormData((p) => withoutImportedModel(p, otherModel.source))}
+            />
+          )}
           {/* Modelo */}
           <div style={card}>
 
@@ -450,12 +469,15 @@ export function SegmentationPanel({
                 hint={t.segmentationPanel.model.architectureHint}
               />
 
-              <Toggle
-                label={t.taskPanel.pretrained}
-                value={formData.model.pretrained}
-                onChange={(v) => setModel({ pretrained: v })}
-                hint={t.segmentationPanel.model.pretrainedHint}
-              />
+              {/* A model of the researcher's own ignores `pretrained`. */}
+              {!otherModel && (
+                <Toggle
+                  label={t.taskPanel.pretrained}
+                  value={formData.model.pretrained}
+                  onChange={(v) => setModel({ pretrained: v })}
+                  hint={t.segmentationPanel.model.pretrainedHint}
+                />
+              )}
             </div>
           </div>
 
@@ -635,7 +657,7 @@ export function SegmentationPanel({
     {
       id: "review", content: (
         <>
-          <ReviewStep taskKey="segmentation" name={formData.name} onNameChange={(name) => setFormData((p) => ({ ...p, name }))} suggestion={suggestion} sections={sections} errors={validationErrors.map((e) => `${e.field.join(" > ")}: ${e.message}`)} ready={!!datasetPath.trim()}
+          <ReviewStep taskKey="segmentation" name={formData.name} onNameChange={(name) => setFormData((p) => ({ ...p, name }))} suggestion={suggestion} sections={sections} errors={validationErrors.map((e) => validationLine(e.field.join(" > "), e.message, ": "))} ready={!!datasetPath.trim()}
             onExportYaml={() =>
               exportConfigToYaml(buildSegmentationPayload(formData), formData.name)
             }

@@ -861,8 +861,8 @@ export default function App() {
 
   // Multi-seed replicates (ADR-056): same config, N seeds, mean ± CI report.
   // Same overlay/results flow as sweeps; one trial trains at a time.
-  // Classification's form is the config itself; its block goes as
-  // "classification" (replicatesLaunch).
+  // Classification's form is the config itself; its block goes as a single
+  // training's (replicatesLaunch).
   const handleReplicates = async (
     task: AdvancedTask | "classification",
     payload: ReplicatesPayload,
@@ -888,7 +888,7 @@ export default function App() {
 
   // Replicated comparison (ADR-061, ADR-193): the form is the baseline, each
   // variant overrides one field, and all train on the same seeds so the
-  // backend can pair them. Classification goes as `block: "classification"`.
+  // backend can pair them. Classification's block goes as in Réplicas.
   const handleReplicatedComparison = async (
     task: AdvancedTask | "classification",
     payload: ReplicatedComparisonPayload,
@@ -1409,6 +1409,7 @@ export default function App() {
         onCountChange={setSeededQueueCount}
         onRunningChange={setSeededRunning}
         onWatch={watchJob}
+        tourOpen={tour !== "none"}
       />
 
       {runActive && (

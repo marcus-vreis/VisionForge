@@ -56,7 +56,9 @@ class RegressionCsvDataset(Dataset):  # type: ignore[type-arg]
         self._target_columns = target_columns
         self._rows: list[tuple[str, list[float]]] = []
 
-        with csv_path.open(encoding="utf-8", newline="") as f:
+        # Excel's "CSV UTF-8" starts with a byte order mark; utf-8-sig reads a
+        # file with or without one.
+        with csv_path.open(encoding="utf-8-sig", newline="") as f:
             reader = csv.DictReader(f)
             header = reader.fieldnames or []
             missing = [c for c in [image_column, *target_columns] if c not in header]

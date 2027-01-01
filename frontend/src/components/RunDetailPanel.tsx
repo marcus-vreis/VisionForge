@@ -65,6 +65,7 @@ import { DatasetCleanupNote } from "./DatasetCleanupNote";
 import { Lightbox } from "./Lightbox";
 import { RunGroupDetail } from "./RunGroupDetail";
 import { RunCurves } from "./RunCurves";
+import { RunWarnings } from "./RunWarnings";
 import { runTaskKey } from "../lib/compare-metrics";
 import { runCurveGroups } from "../lib/run-curves";
 import { RerunActions, type RerunHandle } from "./RerunActions";
@@ -584,6 +585,13 @@ export function RunDetailPanel({
             actions={rerun ? <RerunActions source={detail} handle={rerun} /> : undefined}
           />
         ) : null;
+
+      case "warnings":
+        return (
+          <Section title={t.runDetail.warnings.title}>
+            <RunWarnings warnings={detail.warnings ?? []} />
+          </Section>
+        );
 
       case "metrics":
         return (
@@ -2120,7 +2128,7 @@ interface TestRowProps {
 }
 
 function TestRow({ test, onOpenImage }: TestRowProps) {
-  const { locale } = useI18n();
+  const { locale, t } = useI18n();
   return (
     <div
       style={{
@@ -2138,6 +2146,19 @@ function TestRow({ test, onOpenImage }: TestRowProps) {
         <span style={{ fontFamily: "var(--font-mono)", fontSize: 13, color: "var(--vf-text-muted)" }}>
           {new Date(test.timestamp).toLocaleString(locale)}
         </span>
+        {test.before_resume && (
+          <span
+            title={t.runDetail.tests.beforeResumeTitle}
+            style={{
+              fontFamily: "var(--font-mono)",
+              fontSize: 13,
+              color: "var(--vf-text-muted)",
+              cursor: "help",
+            }}
+          >
+            {t.runDetail.tests.beforeResume}
+          </span>
+        )}
       </div>
       <code
         style={{

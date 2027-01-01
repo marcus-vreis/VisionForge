@@ -70,6 +70,7 @@ import type {
   RunResult,
   RunStatus,
   RunSummary,
+  RunWarning,
 } from "../types/run";
 
 const BASE = "/api";
@@ -170,7 +171,8 @@ function errorTexts(): Dict["errors"] {
 }
 
 export interface FastApiValidationError {
-  loc: (string | number)[];
+  /** Absent, or only `body`, when the error is not of one field. */
+  loc?: (string | number)[] | null;
   msg: string;
   type?: string;
 }
@@ -1447,6 +1449,8 @@ export interface RunDetail {
   group?: RunGroup | null;
   /** The datasets the server deleted once the run ended (ADR-249). */
   dataset_cleanup?: DatasetCleanup[];
+  /** What the run warned about (ADR-099). Absent on an older server. */
+  warnings?: RunWarning[];
   /** The task family: a built-in name, or `custom:<key>` for a researcher's own
    *  task. Absent from a server older than the comparison by task. */
   task?: string;
@@ -1468,6 +1472,9 @@ export interface TestRecord {
   timestamp: string;
   metrics: Record<string, number | null>;
   artifacts: Record<string, string>;
+  /** Recorded before the training was continued: the checkpoint it scored may
+   *  have been replaced since (ADR-092). Absent from every other entry. */
+  before_resume?: boolean;
 }
 
 /** A run as saved, its history under today's names (`lib/history-keys.ts`). */

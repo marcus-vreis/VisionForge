@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections import deque
 from collections.abc import Iterator
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -67,6 +68,61 @@ class TestDeleteARunInUse:
         assert response.status_code == 409
         assert response.json()["detail"] == tr("run.delete_busy")
         assert (run_dir / "run.json").is_file()
+
+    @pytest.mark.parametrize("folder", ["exp/{}", "exp_fold_1/{}", "own_task_{}"])
+    def test_a_folder_the_running_job_created_is_kept(
+        self,
+        local: TestClient,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        folder: str,
+    ) -> None:
+        """``run.json`` says completed while the job still evaluates and plots.
+
+        The folder is named when the training starts, the job when it was sent.
+        """
+        started = datetime(2026, 11, 24, 10, 0, 0)
+        models = tmp_path / "models"
+        mine = models / folder.format("20261124_100003_000000")
+        before = models / folder.format("20261124_095959_000000")
+        for run_dir in (mine, before):
+            run_dir.mkdir(parents=True)
+            (run_dir / "run.json").write_text("{}", encoding="utf-8")
+        job = QueuedJob(
+            run_id="exp_20261124_093000_000000",
+            label="exp",
+            task="classification",
+            strategy="simple",
+            start=_never,
+            started_at=started.timestamp(),
+        )
+        monkeypatch.setattr(execution_mod._RUN_QUEUE, "_active", job)
+
+        response = local.delete(f"/api/runs/{mine.name}")
+
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"] == tr("run.delete_busy")
+        assert (mine / "run.json").is_file()
+        # A run that was there before the job started is not the job's.
+        assert local.delete(f"/api/runs/{before.name}").status_code == 200
+
+    def test_a_colab_job_does_not_hold_the_runs_trained_here(
+        self, local: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        run_dir = _run_dir(tmp_path / "models")
+        job = QueuedJob(
+            run_id="exp_colab_20261124_090000_000000",
+            label="exp",
+            task="classification",
+            strategy="colab",
+            start=_never,
+            lane="colab:ana@example.com",
+            started_at=datetime(2026, 11, 24, 9, 0, 0).timestamp(),
+        )
+        lane = execution_mod._LANES.lane(job.lane)
+        monkeypatch.setattr(lane, "_active", job)
+
+        assert local.delete(f"/api/runs/{run_dir.name}").status_code == 200
 
     def test_a_folder_being_exported_is_kept(
         self, local: TestClient, tmp_path: Path

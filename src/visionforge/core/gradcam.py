@@ -58,18 +58,20 @@ class GradCAM:
         self._model = model
         self._activations: torch.Tensor | None = None
         self._gradients: torch.Tensor | None = None
-        self._handles = [
-            target_layer.register_forward_hook(self._save_activation),
-            target_layer.register_full_backward_hook(self._save_gradient),
-        ]
+        self._handles = [target_layer.register_forward_hook(self._save_activation)]
 
     def _save_activation(
         self, _module: nn.Module, _inp: Any, output: torch.Tensor
     ) -> None:
-        self._activations = output.detach()
+        # VGG and AlexNet follow the last conv with an in-place ReLU: the copy
+        # keeps the activation as the conv left it, and the gradient is read by a
+        # hook on the tensor because a full backward hook forbids in-place edits.
+        self._activations = output.detach().clone()
+        if output.requires_grad:
+            output.register_hook(self._save_gradient)
 
-    def _save_gradient(self, _module: nn.Module, _grad_in: Any, grad_out: Any) -> None:
-        self._gradients = grad_out[0].detach()
+    def _save_gradient(self, grad: torch.Tensor) -> None:
+        self._gradients = grad.detach()
 
     def __call__(
         self,
@@ -87,8 +89,8 @@ class GradCAM:
         caller can normalize a dict output (e.g. torchvision segmentation) itself.
         """
         self._model.eval()
-        # Require grad on the input so the full backward hook fires cleanly
-        # (otherwise torch warns that no inputs require gradients).
+        # Require grad on the input so a frozen backbone still puts the
+        # activation in the graph.
         input_tensor = input_tensor.clone().requires_grad_(True)
         output = self._model(input_tensor)
 
@@ -117,7 +119,7 @@ class GradCAM:
         return result
 
     def remove(self) -> None:
-        """Detach the forward/backward hooks."""
+        """Detach the forward hook."""
         for h in self._handles:
             h.remove()
         self._handles = []

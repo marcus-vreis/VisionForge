@@ -238,6 +238,15 @@ export const wait = (ms: number) =>
     await new Promise((resolve) => setTimeout(resolve, ms));
   });
 
+/** Waits until `done` holds, for a screen that gets there through polls; throws after `limit` ms. */
+export async function until(done: () => boolean, limit = 10_000) {
+  const end = performance.now() + limit;
+  while (!done()) {
+    if (performance.now() > end) throw new Error(`still not true after ${limit} ms: ${done}`);
+    await wait(20);
+  }
+}
+
 /** Presses a key with the focus on `target`: React's `onKeyDown` up the tree,
  *  then the listeners of `document` and `window`, as an event bubbles. */
 export async function press(key: string, target: FakeNode = fakeDocument.activeElement, more: object = {}) {

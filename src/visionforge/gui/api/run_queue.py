@@ -34,6 +34,7 @@ batch does not hold everybody else behind it. On a local install it stays FIFO.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -116,6 +117,29 @@ class QueuedJob:
         }
 
 
+# The start time a training puts at the end of its folder's name.
+_RUN_DIR_TIME = re.compile(r"(?:^|_)(\d{8}_\d{6}_\d{6})$")
+
+
+def _created_by(job: QueuedJob, run_dir: Path) -> bool:
+    """Whether the running ``job`` created ``run_dir``, as far as the times tell.
+
+    The job's id carries the time it was sent and the folder the time its
+    training started, so the two never match. This machine trains one job at a
+    time: a folder born since the job started is its own, a fold or a trial
+    included. A Colab job is left out, since its run arrives whole at the end.
+    """
+    match = _RUN_DIR_TIME.search(run_dir.name)
+    if match is None or job.started_at is None or job.lane != LOCAL_LANE:
+        return False
+    try:
+        born = datetime.strptime(match.group(1), "%Y%m%d_%H%M%S_%f")
+    except ValueError:
+        return False
+    # The folder's name is cut to the microsecond, the job's start is not.
+    return born.timestamp() >= job.started_at - 0.001
+
+
 class RunQueue:
     """Accepts submissions at any time and executes them one at a time.
 
@@ -134,7 +158,8 @@ class RunQueue:
         on_start: Callable[[QueuedJob], None],
         on_finish: Callable[[QueuedJob], dict[str, Any] | None],
         on_end: Callable[[QueuedJob], Awaitable[None]] | None = None,
-        on_error: Callable[[QueuedJob, Exception], Awaitable[None]] | None = None,
+        on_error: Callable[[QueuedJob, Exception | SystemExit], Awaitable[None]]
+        | None = None,
     ) -> None:
         self._on_start = on_start
         self._on_finish = on_finish
@@ -220,6 +245,12 @@ class RunQueue:
 
     def is_writing(self, run_id: str, run_dir: Path, profile: str) -> bool:
         """Whether an active or queued job can change the selected run."""
+        if (
+            self._active is not None
+            and self._active.profile == profile
+            and _created_by(self._active, run_dir)
+        ):
+            return True
         jobs = list(self._pending)
         if self._active is not None:
             jobs.append(self._active)
@@ -318,7 +349,9 @@ class RunQueue:
             try:
                 self._on_start(job)
                 await job.start()
-            except Exception as exc:
+            # SystemExit too: a researcher's code that calls sys.exit() would carry
+            # it out of this task and end the server with every job waiting.
+            except (Exception, SystemExit) as exc:  # NOSONAR python:S5754
                 # The executors already convert failures into a "failed" status;
                 # reaching here means something outside them broke. Log it and
                 # keep draining — one bad job must not strand the rest of the
@@ -332,7 +365,7 @@ class RunQueue:
                     self._remember(job.run_id, snapshot)
                 self._active = None
 
-    async def _failed(self, job: QueuedJob, error: Exception) -> None:
+    async def _failed(self, job: QueuedJob, error: Exception | SystemExit) -> None:
         """Await ``on_error``; what it raises is logged, never the next job's."""
         if self._on_error is None:
             return

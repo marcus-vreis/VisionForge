@@ -121,13 +121,31 @@ export function classStacks(
 export type SummaryNote =
   | { kind: "empty" }
   | { kind: "missing_split"; split: SplitName }
-  | { kind: "unlabeled"; count: number };
+  | { kind: "unlabeled"; count: number }
+  | { kind: "in_subfolders"; count: number; bySplit: [SplitName, number][] }
+  | { kind: "server"; code: string; message: string };
+
+/** What the server warns about: the images only the training reads, worded by
+ *  the page, and any warning it does not know, in the server's words. */
+function serverNotes(summary: ExplorerSummary): SummaryNote[] {
+  const notes: SummaryNote[] = [];
+  const count = summary.left_out?.count ?? 0;
+  if (count > 0) {
+    const bySplit = SPLITS.map((s): [SplitName, number] => [s, summary.splits[s].in_subfolders ?? 0]);
+    notes.push({ kind: "in_subfolders", count, bySplit: bySplit.filter(([, n]) => n > 0) });
+  }
+  for (const w of summary.warnings ?? []) {
+    if (w.code !== "images_in_subfolders") notes.push({ kind: "server", ...w });
+  }
+  return notes;
+}
 
 /** What the compact summary must warn about before the lab opens: no images at
- *  all, a missing train or validation folder, detection images without boxes.
+ *  all, a missing train or validation folder, detection images without boxes,
+ *  and what the server warns about (`serverNotes`).
  *  A missing test folder is common and is shown in the split counts instead. */
 export function summaryNotes(summary: ExplorerSummary): SummaryNote[] {
-  if (summary.total_images === 0) return [{ kind: "empty" }];
+  if (summary.total_images === 0) return [{ kind: "empty" }, ...serverNotes(summary)];
   const notes: SummaryNote[] = [];
   for (const s of ["train", "val"] as const) {
     if (!summary.splits[s].present) notes.push({ kind: "missing_split", split: s });
@@ -139,7 +157,7 @@ export function summaryNotes(summary: ExplorerSummary): SummaryNote[] {
     );
     if (unlabeled > 0) notes.push({ kind: "unlabeled", count: unlabeled });
   }
-  return notes;
+  return [...notes, ...serverNotes(summary)];
 }
 
 /** The lab opens only on a dataset with images, as the tools did before it. */
