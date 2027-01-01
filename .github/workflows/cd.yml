@@ -56,7 +56,7 @@ jobs:
 
       - name: Attach to GitHub Release
         if: github.event_name == 'release'
-        uses: softprops/action-gh-release@v3.1.0
+        uses: softprops/action-gh-release@v3.1.1
         with:
           files: dist/*
         env:
@@ -117,7 +117,7 @@ jobs:
           test -s release-notes.md || echo "See CHANGELOG.md." > release-notes.md
 
       - name: Create the Release
-        uses: softprops/action-gh-release@v3.1.0
+        uses: softprops/action-gh-release@v3.1.1
         with:
           body_path: release-notes.md
           files: dist/*

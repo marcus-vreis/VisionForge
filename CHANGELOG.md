@@ -29,6 +29,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Extras de rastreamento: `mlflow` 3.18.0 → 3.19.0, `wandb` 0.31.2 → 0.32.0 e `comet-ml` 3.59.0 → 3.59.1. O MLflow 3.19.0 migra no próprio arquivo, na primeira abertura, o banco local (`mlflow.db`) criado por uma versão anterior; depois disso uma versão mais antiga do MLflow não o abre, então copie o arquivo antes se quiser voltar.
 - Dependências de desenvolvimento: `mypy` 2.4.1 → 2.5.0 (no `pyproject.toml`, no `uv.lock` e no hook do pre-commit) e, no `uv.lock`, `wcmatch` 11.2 → 13.0.2 e `bracex` 3.2.1 → 3.4. Só o `bump-my-version` usa o `wcmatch`. O torch e o torchvision de cada extra não mudam.
 - Dependências no `uv.lock` e no `frontend/package-lock.json`: `pyarrow` 24.0.0 → 26.0.1 (indireta, via `datasets` e `mlflow`; o projeto não importa `pyarrow`), `minimatch` 11.0.10 → 11.0.31 e `semver` 6.3.1 → 6.3.2 (as duas de desenvolvimento do frontend; a do `semver` fecha o aviso GHSA-rfgr-cjwv-66j6). Nenhuma muda o comportamento do VisionForge.
+- Dependências: no frontend, `js-yaml` 5.6.2, `lucide-react` 1.96.0, `@vitejs/plugin-react` 6.4.0, `typescript-eslint` 8.79.0 e `vite` 8.4.6; no CD, `softprops/action-gh-release` v3.1.1.
 
 ### Fixed
 
