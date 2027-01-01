@@ -774,6 +774,11 @@ def apply_transfer_learning(
         p.requires_grad = True
 
 
+def frozen_parameters(model: nn.Module) -> int:
+    """How many weights of ``model`` the training does not move."""
+    return sum(p.numel() for p in model.parameters() if not p.requires_grad)
+
+
 def prepare_model(
     model: nn.Module, device: torch.device, dp_ids: list[int]
 ) -> nn.Module:
@@ -1082,6 +1087,7 @@ class GradientTrainerMethods(TrainingOutput):
     _epoch_fields: tuple[str, ...]
     _train_epoch: Any
     _eval_epoch: Any
+    _frozen_params: int = 0  # by feature extraction, for the health warnings
 
     _early_stopping_reached = staticmethod(early_stopping_reached)
     _step_scheduler = staticmethod(step_scheduler)
@@ -1141,6 +1147,7 @@ class GradientTrainerMethods(TrainingOutput):
         apply_transfer_learning(
             model, self._config.transfer_learning, self._split_named_params
         )
+        self._frozen_params = frozen_parameters(model)
 
     def _build_optimizer(self, model: nn.Module) -> torch.optim.Optimizer:
         """Build the optimizer using the task-specific parameter split."""

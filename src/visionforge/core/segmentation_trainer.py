@@ -29,6 +29,7 @@ from visionforge.core.cancellation import CancellationToken
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import (
     collapsed_segmentation,
+    frozen_backbone,
     stagnant_loss,
     summarize,
 )
@@ -377,7 +378,8 @@ class SegmentationTrainer(training_loop.GradientTrainerMethods):
                 collapsed_segmentation(
                     metrics.per_class_iou if metrics else [],
                     present_classes=metrics.present_classes if metrics else 0,
-                )
+                ),
+                frozen_backbone(self._config, self._frozen_params),
             ],
         )
 

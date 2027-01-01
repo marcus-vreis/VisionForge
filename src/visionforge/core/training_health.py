@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from typing import Any
 
 import numpy as np
 
@@ -132,6 +133,24 @@ def frozen_random_backbone(
     return HealthWarning(
         code="frozen_random_backbone",
         message=tr("health.frozen_random_backbone", frozen=grouped),
+    )
+
+
+def frozen_backbone(config: Any, frozen_params: int) -> HealthWarning | None:
+    """Apply :func:`frozen_random_backbone` to the config of a gradient trainer.
+
+    ``model.pretrained`` alone does not say it: a checkpoint in ``weights_path``
+    is trained weights whatever that field holds, while the U-Net and a
+    custom model ignore it.
+    """
+    if not frozen_params:
+        return None
+    model = config.model
+    honoured = model.custom_model is None and model.name != "unet"
+    return frozen_random_backbone(
+        pretrained=model.weights_path is not None or (honoured and model.pretrained),
+        mode=getattr(config.transfer_learning, "mode", None),
+        frozen_params=frozen_params,
     )
 
 

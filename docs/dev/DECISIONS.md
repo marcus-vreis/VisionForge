@@ -3598,6 +3598,8 @@ R² = −0.157 with predictions spread over 5.95 — bad, but not collapsed, and
 warning correctly stays quiet. A detector that finds nothing and a segmenter
 whose other classes sit at IoU zero do raise it.
 
+**Update (2027-01-01): the warning is emitted.** `frozen_random_backbone` was written, translated and tested with this ADR, and no trainer called it. The classification, regression and segmentation trainers now count the frozen weights when the training starts and put the warning in the run's `warnings`. A checkpoint in `weights_path` counts as trained weights; `pretrained` does not for the U-Net and for a custom model, which ignore it, so a custom builder that loads weights of its own is warned about too.
+
 
 ---
 

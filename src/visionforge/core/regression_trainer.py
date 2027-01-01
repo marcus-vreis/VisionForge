@@ -24,7 +24,11 @@ from visionforge.core import trainer as trainer_common
 from visionforge.core import training_loop
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.tracking import TensorBoardLogger
-from visionforge.core.training_health import stagnant_loss, summarize
+from visionforge.core.training_health import (
+    frozen_backbone,
+    stagnant_loss,
+    summarize,
+)
 from visionforge.models.factory import final_linear
 from visionforge.utils.regression_config import RegressionConfig
 
@@ -203,12 +207,16 @@ class RegressionTrainer(training_loop.GradientTrainerMethods):
         )
     )
 
-    @staticmethod
     def _training_warnings(
-        history: list[RegressionEpochResult],
+        self, history: list[RegressionEpochResult]
     ) -> list[dict[str, str]]:
         """Summarize and log training health warnings for the completed run."""
-        return training_loop.training_warnings(history, summarize, stagnant_loss)
+        return training_loop.training_warnings(
+            history,
+            summarize,
+            stagnant_loss,
+            additional=lambda: [frozen_backbone(self._config, self._frozen_params)],
+        )
 
     @staticmethod
     def _split_named_params(
