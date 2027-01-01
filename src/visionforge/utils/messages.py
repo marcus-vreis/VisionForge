@@ -346,6 +346,44 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "in test/ to measure the detector."
         ),
     },
+    "health.lone_batch_dropped": {
+        "pt": (
+            "O treino tem {n} imagens e lote {batch_size}: sobra um lote de uma "
+            "imagem só, e este modelo não treina com uma imagem por lote "
+            "(BatchNorm). Esse lote foi descartado: em cada época, uma imagem "
+            "sorteada ficou de fora. Para usar todas, treine com lote "
+            "{suggested}."
+        ),
+        "en": (
+            "The training set has {n} images and the batch size is {batch_size}: "
+            "the last batch has a single image, and this model does not train on "
+            "one image per batch (BatchNorm). That batch was dropped: in each "
+            "epoch one image, drawn at random, was left out. To use them all, "
+            "train with a batch size of {suggested}."
+        ),
+    },
+    "lone_batch.one_image": {
+        "pt": (
+            "Este modelo não treina com uma imagem por lote (BatchNorm), e o "
+            "treino tem uma só. Coloque pelo menos 2 imagens de treino, ou "
+            "escolha outro modelo."
+        ),
+        "en": (
+            "This model does not train on one image per batch (BatchNorm), and "
+            "the training set has only one. Use at least 2 training images, or "
+            "another model."
+        ),
+    },
+    "lone_batch.batch_size_one": {
+        "pt": (
+            "Este modelo não treina com uma imagem por lote (BatchNorm). Use "
+            "batch_size de 2 ou mais, ou escolha outro modelo."
+        ),
+        "en": (
+            "This model does not train on one image per batch (BatchNorm). Use a "
+            "batch_size of 2 or more, or another model."
+        ),
+    },
     "health.single_class_normal": {"pt": "normais", "en": "normal"},
     "health.single_class_anomalous": {"pt": "anômalas", "en": "anomalous"},
     "health.non_finite_metric": {

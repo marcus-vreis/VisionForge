@@ -19,6 +19,7 @@ from torch.utils.data import DataLoader
 
 from visionforge.core.cancellation import CancellationToken, is_cancelled
 from visionforge.core.dataset_fingerprint import fingerprint_from_config
+from visionforge.core.lone_batch import settle_lone_batch
 from visionforge.core.resume import (
     ResumeState,
     capture_rng_state,
@@ -849,6 +850,7 @@ def fit_training[Result](
     run_dir = trainer._resolve_run_dir(resumed, resume_dir)
     model_path = run_dir / "best_model.pth"
     tb = services.tensorboard_factory(run_dir / "tensorboard")
+    notes: list[dict[str, str]] = []  # what was settled before the first epoch
 
     # A run that fails between here and the end still releases the writer: its
     # thread and its open event file would otherwise outlive the run.
@@ -864,6 +866,10 @@ def fit_training[Result](
         train_loader, val_loader, trainer._loader_workers = start_training(
             data_module, progress_callback, cfg.epochs, trainer._device_label
         )
+        lone_batch = settle_lone_batch(model, train_loader)
+        if lone_batch is not None:
+            logger.warning("{}", lone_batch.message)
+            notes.append(lone_batch.to_dict())
         state = EpochState(
             history, best_val_loss, best_epoch, patience_counter, start_epoch
         )
@@ -922,7 +928,7 @@ def fit_training[Result](
             device_used=trainer._device_label,
             history=history,
             model_path=model_path,
-            warnings=health,
+            warnings=[*notes, *health],
         )
         trainer._write_run_json(run_dir, train_result)
     except NonFiniteMetricError as error:
@@ -935,7 +941,7 @@ def fit_training[Result](
                 device_used=trainer._device_label,
                 history=history,
                 model_path=model_path,
-                warnings=[error.health_warning().to_dict()],
+                warnings=[*notes, error.health_warning().to_dict()],
             )
             trainer._write_run_json(run_dir, failed)
             record_non_finite_failure(run_dir, error)
