@@ -25,6 +25,7 @@ from loguru import logger
 
 from visionforge.core.run_record_file import append_run_tests
 from visionforge.core.run_record_version import load_run_record
+from visionforge.gui.api.checkpoint_config import without_training_inputs
 from visionforge.gui.api.config_scope import profile_root
 from visionforge.gui.api.dataset_scope import current_scope
 from visionforge.gui.api.datasets_routes import _remember_dataset_root
@@ -453,6 +454,10 @@ def _execute_batch_predict(
         ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         output_csv = run_dir / "predictions" / f"predictions_{ts}.csv"
 
+    if task == "detection":
+        raise ValueError(tr("testrun.batch_unsupported", task=task))
+    data = without_training_inputs(data, input_dir)
+
     runners = {
         "regression": batch_predict_regression_run,
         "anomaly": batch_predict_anomaly_run,
@@ -473,9 +478,6 @@ def _execute_batch_predict(
             failed_count=len(summary.failed_files),
             failed_files=summary.failed_files,
         )
-
-    if task == "detection":
-        raise ValueError(tr("testrun.batch_unsupported", task=task))
 
     base_config_dict: dict[str, Any] = data["config"]
 
@@ -533,6 +535,7 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
     task = data.get("config", {}).get("task")
     if task == "detection":
         return export_detection_run(run_dir, req, data)
+    data = without_training_inputs(data, run_dir)
     if task == "regression":
         return export_regression_run(run_dir, req, data)
     if task == "segmentation":
