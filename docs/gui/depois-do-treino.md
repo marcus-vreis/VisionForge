@@ -33,6 +33,14 @@ começam abertos; a pasta da execução e o checkpoint, o ambiente (versões de
 Python, torch e das demais bibliotecas, GPU, commit do git) e o pipeline de
 imagem abrem com um clique.
 
+Quando a execução registrou algum aviso, o bloco **Avisos** aparece logo acima
+das métricas: por exemplo, modelo que previu a mesma classe para tudo, loss que
+quase não caiu, métrica não finita que parou o treino ou lote de uma imagem só
+que foi descartado. Cada aviso traz um título no idioma da interface e a
+mensagem gravada no `run.json` (`warnings`), com os números daquela execução, no
+idioma em que ela rodou. Um aviso que a interface não conhece mostra só a
+mensagem. Sem aviso, o bloco não aparece.
+
 ## Usar o modelo
 
 **Exportar ONNX** converte o checkpoint, compara a saída numérica com a do

@@ -65,6 +65,7 @@ import { DatasetCleanupNote } from "./DatasetCleanupNote";
 import { Lightbox } from "./Lightbox";
 import { RunGroupDetail } from "./RunGroupDetail";
 import { RunCurves } from "./RunCurves";
+import { RunWarnings } from "./RunWarnings";
 import { runTaskKey } from "../lib/compare-metrics";
 import { runCurveGroups } from "../lib/run-curves";
 import { RerunActions, type RerunHandle } from "./RerunActions";
@@ -584,6 +585,13 @@ export function RunDetailPanel({
             actions={rerun ? <RerunActions source={detail} handle={rerun} /> : undefined}
           />
         ) : null;
+
+      case "warnings":
+        return (
+          <Section title={t.runDetail.warnings.title}>
+            <RunWarnings warnings={detail.warnings ?? []} />
+          </Section>
+        );
 
       case "metrics":
         return (

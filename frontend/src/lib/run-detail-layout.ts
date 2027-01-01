@@ -10,6 +10,7 @@
 export type DetailSection =
   | "member"
   | "group"
+  | "warnings"
   | "metrics"
   | "nextSteps"
   | "charts"
@@ -36,17 +37,21 @@ export type ReferenceSection = (typeof REFERENCE_SECTIONS)[number];
  *
  * A group (ADR-113) is a job, not a training: its own summary leads, and it has
  * no checkpoint to test. A seed of a group says so before its numbers. What to
- * do next ("E agora?") sits right under the numbers it is read from.
+ * do next ("E agora?") sits right under the numbers it is read from; what the run
+ * warned about (ADR-099) sits right above them, when there is anything.
  */
 export function detailSections(detail: {
   group?: unknown;
   group_id?: string | null;
+  warnings?: readonly unknown[];
 }): DetailSection[] {
+  const warnings = detail.warnings?.length ? (["warnings"] as const) : [];
   if (detail.group) {
-    return ["group", "metrics", "nextSteps", "charts", "actions", ...REFERENCE_SECTIONS];
+    return ["group", ...warnings, "metrics", "nextSteps", "charts", "actions", ...REFERENCE_SECTIONS];
   }
   return [
     ...(detail.group_id ? (["member"] as const) : []),
+    ...warnings,
     "metrics",
     "nextSteps",
     "charts",

@@ -29,6 +29,13 @@ export interface DatasetCleanup {
   error?: string | null;
 }
 
+/** One thing the run warned about (ADR-099). `message` was worded when the run
+ *  was recorded, in the language it ran with. */
+export interface RunWarning {
+  code: string;
+  message: string;
+}
+
 export interface RunResponse {
   run_id: string;
   /** `queued` when the GPU was busy and the job is waiting its turn (ADR-075). */

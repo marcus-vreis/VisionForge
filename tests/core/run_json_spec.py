@@ -309,7 +309,7 @@ READS: dict[str, frozenset[str]] = {
     "history detail": frozenset(
         "artifacts config dataset_cleanup dataset_fingerprint device_used environment "
         "experiment group group_id history metric_cis metrics run_dir status stopped task "
-        "tests timestamp".split()
+        "tests timestamp warnings".split()
     ),
     "model card": frozenset(
         "artifacts config device_used experiment history metric_cis metrics run_dir status "

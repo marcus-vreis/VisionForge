@@ -306,7 +306,7 @@ on every field being plain JSON.
 | `history` | array | every run; group records | the task trainer | history detail, model card, report, github, hub, trackers, MLflow, W&B, Comet | v0.1.0 |
 | `artifacts` | object | every run; group records | the task trainer | history detail, model card, report, github, hub, zenodo, bundle and reproduce, evaluation routes, detection export and test | v0.1.0 |
 | `tests` | array | every run; group records | the task trainer; appended by `POST /api/runs/<id>/test` and `POST /api/runs/<id>/robustness` | history detail, model card | v0.1.0 |
-| `warnings` | array | every run | `run_json_tail`; `tasks/engine` | none found | v0.9.0 |
+| `warnings` | array | every run | `run_json_tail`; `tasks/engine` | history detail | v0.9.0 |
 | `block` | string | group records | `core/run_groups` (group record only) | history list, bundle and reproduce | v0.13.0 |
 | `group` | object | group records | `core/run_groups` (group record only) | history list, history detail, bundle and reproduce, evaluation routes | v0.13.0 |
 | `group_id` | string | optional | `core/run_groups`, on each child run of a group | history list, history detail, bundle and reproduce | v0.13.0 |

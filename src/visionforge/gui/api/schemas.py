@@ -32,6 +32,14 @@ class DatasetCleanup(BaseModel):
     error: str | None = None
 
 
+class RunWarning(BaseModel):
+    """One entry of a run's ``warnings``, as the trainer recorded it (ADR-099)."""
+
+    code: str
+    # Worded when the run was recorded, in the language it ran with.
+    message: str
+
+
 class RunStatus(BaseModel):
     """Current state of the experiment runner."""
 
@@ -511,6 +519,9 @@ class RunDetail(BaseModel):
     group: dict[str, Any] | None = None
     # The server deleted these datasets once the run ended (ADR-249).
     dataset_cleanup: list[DatasetCleanup] = []
+    # What the run warned about (ADR-099): a collapsed model, a loss that did not
+    # move, the metric that stopped it. Empty when the record has none.
+    warnings: list[RunWarning] = []
     # The task family, by the rule `_run_task` applies to run.json: a built-in
     # name or `custom:<key>`. Not `config.task`, which for classification holds
     # the problem type and which a researcher-defined task does not carry at
@@ -1082,6 +1093,7 @@ class SampleDatasetResponse(BaseModel):
 
 __all__ = [
     "RunStatus",
+    "RunWarning",
     "RunResponse",
     "RunResult",
     "RunSummary",

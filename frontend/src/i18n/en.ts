@@ -1907,6 +1907,24 @@ export const en: Dict = {
       actual: "actual",
       predicted: "predicted",
     },
+    // What the run recorded in `warnings` (components/RunWarnings.tsx). Keys are
+    // the backend's codes (core/training_health.py, core/lone_batch.py); the
+    // recorded message, with the run's own numbers, is shown under the heading.
+    warnings: {
+      title: "Warnings",
+      byCode: {
+        collapsed_predictions: "The model predicted the same class for every image",
+        stagnant_loss: "The training loss barely moved",
+        constant_predictions: "The model predicted almost the same value for every image",
+        collapsed_segmentation: "The segmentation predicted a single class on every pixel",
+        frozen_random_backbone: "Weights that were never trained were frozen",
+        no_detections: "The detector did not hit a single box",
+        non_finite_metric: "A metric became non-finite and training stopped",
+        mps_not_deterministic: "The numbers may not repeat on Apple's GPU (MPS)",
+        single_class_test_split: "The test split has a single class, so AUROC is undefined",
+        lone_batch_dropped: "One image per epoch was left out of training",
+      },
+    },
     metrics: {
       title: "Metrics",
       none: "No metrics recorded.",

@@ -34,6 +34,16 @@ describe("detailSections", () => {
     expect(sections.indexOf("charts")).toBeLessThan(sections.indexOf("dataset"));
   });
 
+  it("puts what the run warned about right above its numbers, only when there is any", () => {
+    const warnings = [{ code: "stagnant_loss", message: "x" }];
+    for (const detail of [{}, { group_id: "g1" }, { group: { kind: "replicates" } }]) {
+      const sections = detailSections({ ...detail, warnings });
+      expect(sections.indexOf("warnings")).toBe(sections.indexOf("metrics") - 1);
+      expect(sections.filter((s) => s !== "warnings")).toEqual(detailSections(detail));
+      expect(detailSections({ ...detail, warnings: [] })).not.toContain("warnings");
+    }
+  });
+
   it("puts what to do next right under the numbers, for a run and for a group", () => {
     for (const detail of [{}, { group_id: "g1" }, { group: { kind: "replicates" } }]) {
       const sections = detailSections(detail);

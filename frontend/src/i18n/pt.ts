@@ -1967,6 +1967,24 @@ export const pt = {
       actual: "real",
       predicted: "predito",
     },
+    // What the run recorded in `warnings` (components/RunWarnings.tsx). Keys are
+    // the backend's codes (core/training_health.py, core/lone_batch.py); the
+    // recorded message, with the run's own numbers, is shown under the heading.
+    warnings: {
+      title: "Avisos",
+      byCode: {
+        collapsed_predictions: "O modelo previu a mesma classe para todas as imagens",
+        stagnant_loss: "A loss de treino quase não caiu",
+        constant_predictions: "O modelo previu quase o mesmo valor para todas as imagens",
+        collapsed_segmentation: "A segmentação previu uma única classe em todos os pixels",
+        frozen_random_backbone: "Pesos que nunca foram treinados ficaram congelados",
+        no_detections: "O detector não acertou nenhuma caixa",
+        non_finite_metric: "Uma métrica ficou não finita e o treino parou",
+        mps_not_deterministic: "Os números podem não se repetir na GPU da Apple (MPS)",
+        single_class_test_split: "O split de teste tem só uma classe, e a AUROC fica indefinida",
+        lone_batch_dropped: "Uma imagem por época ficou fora do treino",
+      },
+    },
     metrics: {
       title: "Métricas",
       none: "Sem métricas registradas.",

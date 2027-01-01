@@ -57,6 +57,38 @@ describe("a test recorded before the run was continued", () => {
   });
 });
 
+describe("what the run warned about", () => {
+  const words = pt.runDetail.warnings;
+  const lone = { code: "lone_batch_dropped", message: "9 imagens e lote 8: treine com lote 7." };
+  const nan = { code: "non_finite_metric", message: "val_loss ficou nan na época 2." };
+  const items = () => page.all().filter((n) => n.getAttribute("data-run-warning") !== null);
+  const titles = () => page.all().filter((n) => n.tagName === "H3").map((n) => n.textContent);
+
+  it("is listed in order, each known code under its heading with the recorded message", async () => {
+    await open({ ...detail, status: "failed", warnings: [lone, nan] });
+    expect(titles()).toContain(words.title);
+    expect(items().map((n) => n.textContent)).toEqual([
+      `⚠ ${words.byCode.lone_batch_dropped}${lone.message}`,
+      `⚠ ${words.byCode.non_finite_metric}${nan.message}`,
+    ]);
+  });
+
+  it("has no section when there is none, nor from a server that does not send the field", async () => {
+    await open({ ...detail, warnings: [] });
+    expect(titles()).not.toContain(words.title);
+    await page.unmount();
+    await open(detail);
+    expect(titles()).not.toContain(words.title);
+  });
+
+  it("shows the message alone for a code the interface does not know", async () => {
+    // "constructor" is a name every object answers to, not a heading.
+    const unknown = ["future_check", "constructor"].map((code) => ({ code, message: `aviso ${code}` }));
+    await open({ ...detail, warnings: unknown });
+    expect(items().map((n) => n.textContent)).toEqual(["⚠ aviso future_check", "⚠ aviso constructor"]);
+  });
+});
+
 describe("the actions of a finished run", () => {
   it("are all there for a classification run", async () => {
     const text = await open(detail);
