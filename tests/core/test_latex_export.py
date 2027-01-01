@@ -7,6 +7,8 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
+
 from visionforge.core.latex_export import (
     comparison_to_latex,
     cv_to_latex,
@@ -595,3 +597,84 @@ class TestUnderpoweredWarning:
             }
         ]
         assert "Underpowered" not in comparison_to_latex(comparisons)
+
+
+def _body(report: dict[str, Any]) -> list[list[str]]:
+    """The table's body, cell by cell."""
+    tex = report_to_latex(report)
+    assert tex is not None
+    body = tex.split(r"\midrule")[1].split(r"\bottomrule")[0]
+    return [
+        [cell.strip() for cell in line.replace(r"\\", "").split("&")]
+        for line in body.strip().splitlines()
+    ]
+
+
+class TestSmallValuesSurvive:
+    """Fixed decimals turned a searched 3e-6 and an MSE of 1.2e-5 into zeros."""
+
+    @staticmethod
+    def _sweep(overrides: dict[str, Any], mse: float) -> dict[str, Any]:
+        trial = {
+            "status": "success",
+            "overrides": overrides,
+            "metrics": {"mse": mse},
+            "training_time_s": 0.04,
+        }
+        return {"metric": "mse", "trials": [trial], "best_trial": {}}
+
+    @pytest.mark.parametrize(
+        ("value", "shown"),
+        [
+            (3e-6, "3e-06"),
+            (0.001, "0.001"),
+            (0.25, "0.25"),
+            (0.00123456789, "0.00123457"),
+            (16, "16"),
+            (16.0, "16"),
+            (131072, "131072"),
+            (True, "True"),
+            ("adam_w", r"adam\_w"),
+            (None, "---"),
+            (float("nan"), "---"),
+        ],
+    )
+    def test_a_searched_value_is_written_as_it_was_searched(
+        self, value: Any, shown: str
+    ) -> None:
+        assert _body(self._sweep({"training.x": value}, 0.5))[0][1] == shown
+
+    @pytest.mark.parametrize(
+        ("value", "shown"),
+        [
+            (1.2e-5, "1.2e-05"),
+            (-4.9e-5, "-4.9e-05"),
+            (0.0003, "0.0003"),
+            (0.91234, "0.9123"),
+            (0.0, "0.0000"),
+            (1e-18, "0.0000"),  # rounding noise, not a measurement
+        ],
+    )
+    def test_a_metric_keeps_four_decimals_unless_they_are_all_zero(
+        self, value: float, shown: str
+    ) -> None:
+        row = _body(self._sweep({"training.x": 1}, value))[0]
+        assert row[2] == shown
+        assert row[3] == "0.0"  # seconds stay as they were
+
+    def test_the_other_tables_keep_a_small_mse_too(self) -> None:
+        mse = {"mean": 1.2e-5, "std": 3e-6}
+        replicates = {"aggregates": {"mse": mse}, "seeds": [0, 1], "metric": "mse"}
+        assert _body(replicates)[0][1:3] == ["1.2e-05", "3e-06"]
+        fold = {"fold": 0, "status": "success", "metrics": {"mse": 1.2e-5}}
+        cv = {"fold_results": [fold], "aggregate": {"mse": mse}, "n_folds": 1}
+        assert _body(cv)[0][1] == "1.2e-05"
+        assert _body(cv)[1][1] == r"1.2e-05 $\pm$ 3e-06"
+        pair = {
+            "label_a": "a",
+            "label_b": "b",
+            "mean_difference": 2e-5,
+            "p_value": 4e-5,
+        }
+        assert _body({"comparisons": [pair]})[0][1] == "2e-05"
+        assert _body({"comparisons": [pair]})[0][4] == "4e-05"

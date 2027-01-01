@@ -18,6 +18,9 @@ from visionforge.utils.messages import tr_artifact
 
 LATEX_EXPERIMENT_KEY = "latex.experiment"
 
+# A magnitude no metric reports: what is below it is float rounding.
+_NOISE = 1e-12
+
 # Characters that would otherwise break compilation or silently render wrong.
 _ESCAPES = {
     "\\": r"\textbackslash{}",
@@ -43,8 +46,8 @@ def escape(text: Any) -> str:
     return "".join(_ESCAPES.get(char, char) for char in str(text))
 
 
-def _num(value: Any, digits: int = 4) -> str:
-    """Format a number, or an em dash when it is missing/not numeric."""
+def _fixed(value: Any, digits: int) -> str:
+    """Format with fixed decimals, or a dash when it is missing/not a number."""
     if value is None:
         return "---"
     try:
@@ -54,6 +57,25 @@ def _num(value: Any, digits: int = 4) -> str:
     if number != number:  # NaN
         return "---"
     return f"{number:.{digits}f}"
+
+
+def _num(value: Any) -> str:
+    """A measurement with four decimals, or four digits if those are all zero.
+
+    An MSE of 1.2e-5 would otherwise read ``0.0000``. Below ``_NOISE`` it is the
+    rounding left by a subtraction, and zero is the right thing to print.
+    """
+    shown = _fixed(value, 4)
+    if shown in ("0.0000", "-0.0000") and abs(float(value)) > _NOISE:
+        return f"{float(value):.4g}"
+    return shown
+
+
+def _searched(value: Any) -> str:
+    """A hyperparameter as it was searched: fixed decimals would hide a 3e-6."""
+    if value is None or value != value:  # missing, or NaN
+        return "---"
+    return f"{value:.6g}" if isinstance(value, float) else escape(value)
 
 
 def _counts(*, stopped: int = 0, failed: int = 0, not_run: int = 0) -> str:
@@ -181,9 +203,9 @@ def sweep_to_latex(report: dict[str, Any], *, experiment: str = "") -> str:
         rows.append(
             [
                 str(rank),
-                *[_num(overrides.get(p), digits=5) for p in paths],
+                *[_searched(overrides.get(p)) for p in paths],
                 _num((trial.get("metrics") or {}).get(metric)),
-                _num(trial.get("training_time_s"), digits=1),
+                _fixed(trial.get("training_time_s"), 1),
             ]
         )
     return _table(
@@ -237,7 +259,7 @@ def model_comparison_to_latex(report: dict[str, Any], *, experiment: str = "") -
             str(rank),
             escape(trial.get("model_arch", "")),
             _num((trial.get("metrics") or {}).get(metric)),
-            _num(trial.get("training_time_s"), digits=1),
+            _fixed(trial.get("training_time_s"), 1),
         ]
         for rank, trial in enumerate(trials, start=1)
     ]
@@ -388,8 +410,8 @@ def comparison_to_latex(
                 f"{_num(c.get('mean_difference'))}{star}",
                 _interval(c.get("ci_low"), c.get("ci_high")),
                 escape(c.get("test", "").replace("_", " ")),
-                _num(c.get("p_value"), digits=4),
-                _num(c.get("effect_size"), digits=2),
+                _num(c.get("p_value")),
+                _fixed(c.get("effect_size"), 2),
             ]
         )
     # A rank test on few pairs has a p-value floor; if it sits above alpha,
