@@ -252,21 +252,24 @@ class MetricsPlotter:
         A mean IoU of 0.55 can be five mediocre classes or four good ones and a
         class the model never finds; only the per-class view separates them, and
         it is the first thing anyone asks of a segmentation result.
+
+        A NaN is a class without a score: it gets no bar and is not in the mean.
         """
         scores = np.asarray(values, dtype=float).ravel()
+        measured = scores[~np.isnan(scores)]
         names = list(class_names) or [str(i) for i in range(scores.size)]
 
         fig = Figure(figsize=(max(7.0, 0.7 * scores.size + 3), 5))
         FigureCanvasAgg(fig)
         ax = fig.subplots()
         ax.bar(names, scores, color="#b079ff", alpha=0.9)
-        if scores.size:
+        if measured.size:
             ax.axhline(
-                float(scores.mean()),
+                float(measured.mean()),
                 color="#f5a524",
                 linestyle="--",
                 linewidth=1.5,
-                label=tr_artifact("plot.mean", mean=scores.mean()),
+                label=tr_artifact("plot.mean", mean=measured.mean()),
             )
             ax.legend()
         ax.set_ylim(0.0, 1.0)

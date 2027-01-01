@@ -140,8 +140,10 @@ class SegmentationBlock:
             names = [f"classe {i}" for i in range(confusion.shape[0])]
             diagonal = confusion.diagonal()
             union = confusion.sum(axis=1) + confusion.sum(axis=0) - diagonal
+            # A class in neither the masks nor the predictions has no IoU, and
+            # the run's mean IoU leaves it out too (ADR-076).
             iou = [
-                float(diagonal[i] / union[i]) if union[i] > 0 else 0.0
+                float(diagonal[i] / union[i]) if union[i] > 0 else float("nan")
                 for i in range(confusion.shape[0])
             ]
             iou_path = run_dir / "iou_per_class.png"
