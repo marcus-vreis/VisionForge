@@ -312,9 +312,13 @@ class FixedValidationData(RandomizedData):
 
 @pytest.mark.parametrize("stop_epoch", [2, 3])
 def test_resumed_patience_stops_on_the_same_epoch(
-    tmp_path: Path, stop_epoch: int
+    tmp_path: Path, stop_epoch: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A completed non-improving epoch counts toward early stopping after resume."""
+    """A completed non-improving epoch counts toward early stopping after resume.
+
+    Epoch 3 ends the run by itself, so a stop there cuts nothing and the state
+    goes (ADR-111). Only a process killed before that clean-up leaves it.
+    """
     cfg = _config(tmp_path)
     cfg.training.epochs = 8
     cfg.training.early_stopping_patience = 2
@@ -332,13 +336,18 @@ def test_resumed_patience_stops_on_the_same_epoch(
             token.cancel()
 
     stopped_model = copy.deepcopy(initial)
-    stopped = Trainer(cfg).fit(
-        stopped_model,
-        FixedValidationData(),
-        optimizer=torch.optim.SGD(stopped_model.parameters(), lr=0),
-        progress_callback=stop,
-        cancel_token=token,
-    )
+    with monkeypatch.context() as killed:
+        if stop_epoch == continuous.total_epochs:
+            killed.setattr(
+                "visionforge.core.trainer.clear_resume_state", lambda run_dir: None
+            )
+        stopped = Trainer(cfg).fit(
+            stopped_model,
+            FixedValidationData(),
+            optimizer=torch.optim.SGD(stopped_model.parameters(), lr=0),
+            progress_callback=stop,
+            cancel_token=token,
+        )
     state = load_resume_state(stopped.model_path.parent)
     assert state is not None
     assert state.patience_counter == stop_epoch - 1
