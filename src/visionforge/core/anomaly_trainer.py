@@ -247,6 +247,7 @@ class AnomalyTrainer(training_loop.TrainingOutput):
     ) -> AnomalyTrainResult:
         cfg = self._config.training
         optimizer = optimizer or self._build_optimizer(model)
+        scheduler = training_loop.build_scheduler(optimizer, cfg)
         criterion = nn.MSELoss()
         train_loader = training_loop.with_batch_progress(
             data_module.train_loader(), progress_callback, cfg.epochs
@@ -275,6 +276,17 @@ class AnomalyTrainer(training_loop.TrainingOutput):
         if resumed is not None:
             model.load_state_dict(resumed.model)
             optimizer.load_state_dict(resumed.optimizer)
+            if scheduler is not None and resumed.scheduler is not None:
+                scheduler.load_state_dict(resumed.scheduler)
+            elif scheduler is not None:
+                # Stopped by a version that never applied it: the epochs already
+                # trained had one rate, and so will the rest of this run.
+                logger.warning(
+                    "Resume state of {} has no scheduler: continuing at a fixed "
+                    "learning rate, as the run started.",
+                    run_dir.name,
+                )
+                scheduler = None
             best_loss = resumed.best_metric
             best_epoch = resumed.best_epoch
             patience = resumed.patience_counter
@@ -328,6 +340,9 @@ class AnomalyTrainer(training_loop.TrainingOutput):
                 auroc, threshold, f1 = self._metrics(
                     normal_scores, test_scores, test_labels
                 )
+                # No validation split: plateau watches the loss that also picks
+                # the checkpoint.
+                training_loop.step_scheduler(scheduler, train_loss)
                 history.append(
                     AnomalyEpochResult(epoch, train_loss, auroc, threshold, f1)
                 )
@@ -350,7 +365,7 @@ class AnomalyTrainer(training_loop.TrainingOutput):
                         epoch=epoch,
                         model=model.state_dict(),
                         optimizer=optimizer.state_dict(),
-                        scheduler=None,
+                        scheduler=training_loop.scheduler_state_dict(scheduler),
                         scaler=None,
                         best_metric=best_loss,
                         best_epoch=best_epoch,
