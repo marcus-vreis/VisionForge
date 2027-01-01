@@ -448,6 +448,35 @@ def test_an_idle_upload_expires_on_the_next_start(
     assert client.get(f"/api/uploads/{old['id']}", headers=ANA).status_code == 404
 
 
+def test_a_refused_zip_gives_its_room_back_at_once(
+    tight: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The corrected zip was refused with 507 until the figure went stale."""
+    monkeypatch.setattr(upload_routes, "PART_SIZE", MIB)
+    _own(tight, tmp_path, ANA)
+    refused = _upload(tight, _zip({"../out.jpg": os.urandom(700_000)}), ANA)
+    assert refused.status_code == 422
+
+    done = _upload(tight, _zip({"train/a/1.jpg": os.urandom(400_000)}), ANA)
+
+    assert done.status_code == 200, done.text
+
+
+def test_an_expired_upload_gives_its_room_back_at_once(
+    tight: TestClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(upload_routes, "PART_SIZE", MIB)
+    own = _own(tight, tmp_path, ANA)
+    data = _zip({"train/a/1.jpg": os.urandom(700_000)})
+    forgotten = _start(tight, data, ANA)
+    _send(tight, forgotten, data, ANA)  # measures the folder
+    record = _staging(own) / forgotten["id"] / upload_routes._RECORD
+    old = time.time() - upload_routes.EXPIRE_AFTER_S - 60
+    os.utime(record, (old, old))
+
+    _start(tight, data, ANA, name="other")
+
+
 def test_a_person_has_a_few_uploads_open_at_most(client: TestClient) -> None:
     data = _dataset_zip()
     for index in range(upload_routes.MAX_OPEN):

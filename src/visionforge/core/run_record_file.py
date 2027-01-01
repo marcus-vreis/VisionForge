@@ -41,7 +41,7 @@ def write_run_record(path: Path, record: dict[str, Any]) -> None:
         try:
             # The run folder comes from the outputs root, never from a request.
             tmp.write_text(text, encoding="utf-8")  # NOSONAR pythonsecurity:S2083
-            _replace(tmp, path)
+            replace_file(tmp, path)
         except OSError:
             # Do not leave the half step behind: the next reader of this folder
             # would find a stray file next to a run.json that never changed.
@@ -105,7 +105,8 @@ def _recorded_tests(path: Path) -> list[dict[str, Any]]:
     return [test for test in tests if isinstance(test, dict)]
 
 
-def _replace(tmp: Path, path: Path) -> None:
+def replace_file(tmp: Path, path: Path) -> None:
+    """Move ``tmp`` over ``path``, waiting for whoever has it open (Windows)."""
     for _ in range(_RETRIES - 1):
         try:
             tmp.replace(path)
@@ -117,6 +118,7 @@ def _replace(tmp: Path, path: Path) -> None:
 
 __all__ = [
     "append_run_tests",
+    "replace_file",
     "update_run_record",
     "write_fit_record",
     "write_run_record",

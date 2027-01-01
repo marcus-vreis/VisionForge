@@ -1339,12 +1339,12 @@ ULTRALYTICS_DETECTION: tuple[Section, ...] = (
         _yolo_epoch,
         (
             Note(
-                "map50 = _extract(metrics, _MAP50_KEY)",
+                'metrics: dict[str, Any] = getattr(trainer, "metrics"',
                 "code.yolo.epoch.metrics",
                 end="# `trainer.metrics` only holds",
             ),
             Note(
-                "train_metrics = _train_loss_metrics(trainer)",
+                "_epoch_result(epoch, metrics, _train_loss_metrics(trainer))",
                 "code.yolo.epoch.train_loss",
             ),
             Note(

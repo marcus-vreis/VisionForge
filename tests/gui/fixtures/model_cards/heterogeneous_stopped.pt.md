@@ -40,7 +40,7 @@ Aplicadas a cada imagem carregada, antes do data augmentation, nesta ordem:
 
 | Métrica | Valor | IC 95% (bootstrap) |
 |---|---|---|
-| accuracy | 0.8000 | [0.7000, 0.9000] |
+| accuracy | 0.8000 | — |
 | total_epochs | 2 | — |
 | missing | — | — |
 | test_loss | 0.2500 | — |
@@ -63,6 +63,7 @@ Os intervalos são bootstrap percentílico sobre as 40 imagens de teste (1000 re
 ### ext
 - **diretório-base:** `d`
 - **data e hora:** t
+
 | Métrica | Valor |
 |---|---|
 | accuracy | 0.5000 |

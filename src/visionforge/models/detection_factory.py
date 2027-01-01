@@ -27,10 +27,15 @@ from torchvision.models.detection import (
     ssdlite320_mobilenet_v3_large,
 )
 from torchvision.models.detection import _utils as det_utils
+from torchvision.models.detection.backbone_utils import (
+    mobilenet_backbone,
+    resnet_fpn_backbone,
+)
 from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
 from torchvision.models.detection.retinanet import RetinaNetClassificationHead
 from torchvision.models.detection.ssd import SSDClassificationHead
 from torchvision.models.detection.ssdlite import SSDLiteClassificationHead
+from torchvision.ops.feature_pyramid_network import LastLevelP6P7
 
 _FRCNN_BUILDERS = {
     "fasterrcnn_resnet50_fpn": (
@@ -132,4 +137,48 @@ def build_torchvision_detector(
     raise ValueError(f"Unknown torchvision detector: {name}")
 
 
-__all__ = ["build_torchvision_detector"]
+def freeze_like_pretrained(model: nn.Module, name: str) -> None:
+    """Give a detector built without weights the layout of the COCO one.
+
+    torchvision ties the layout to the download: with weights, the first stages
+    of the backbone are frozen and, in Faster R-CNN and RetinaNet, so is every
+    BatchNorm of it; without them, everything trains. A detector that starts
+    from a local checkpoint needs the first layout without the download. Load
+    the checkpoint after this call: the backbone may be a new, random one.
+
+    Args:
+        model: what `build_torchvision_detector` returned with
+            ``pretrained=False``.
+        name: the name it was built with.
+    """
+    if name == "fasterrcnn_mobilenet_v3_large_fpn":
+        model.backbone = mobilenet_backbone(
+            backbone_name="mobilenet_v3_large",
+            weights=None,
+            fpn=True,
+            trainable_layers=3,
+        )
+    elif name == "fasterrcnn_resnet50_fpn":
+        model.backbone = resnet_fpn_backbone(
+            backbone_name="resnet50", weights=None, trainable_layers=3
+        )
+        det_utils.overwrite_eps(model, 0.0)
+    elif name == "retinanet_resnet50_fpn":
+        model.backbone = resnet_fpn_backbone(
+            backbone_name="resnet50",
+            weights=None,
+            trainable_layers=3,
+            returned_layers=[2, 3, 4],
+            extra_blocks=LastLevelP6P7(256, 256),
+        )
+        det_utils.overwrite_eps(model, 0.0)
+    elif name == "ssd300_vgg16":
+        # No BatchNorm here: only the stage before the first pooling is frozen.
+        for layer in model.get_submodule("backbone.features").children():
+            if isinstance(layer, nn.MaxPool2d):
+                break
+            layer.requires_grad_(False)
+    # SSDLite trains its whole backbone either way.
+
+
+__all__ = ["build_torchvision_detector", "freeze_like_pretrained"]

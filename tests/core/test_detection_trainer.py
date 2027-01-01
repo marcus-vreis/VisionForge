@@ -9,6 +9,7 @@ import pytest
 import torch
 from PIL import Image
 from torch import nn
+from torchvision.models import WeightsEnum
 
 from visionforge.core import detection_trainer as dt_mod
 from visionforge.core import materialized_dataset
@@ -19,6 +20,7 @@ from visionforge.core.detection_trainer import (
 )
 from visionforge.core.resume import RESUME_FILENAME, ResumeStateError
 from visionforge.core.training_loop import NonFiniteMetricError
+from visionforge.models.detection_factory import build_torchvision_detector
 from visionforge.utils.config import PreprocessingConfig
 from visionforge.utils.detection_config import DetectionConfig
 
@@ -305,8 +307,45 @@ class TestUltralyticsPath:
         assert result.best_epoch == 2
         assert result.best_map50_95 == pytest.approx(0.4)
 
+    # ── weight resolution ─────────────────────────────────────────────────────────
 
-# ── weight resolution ─────────────────────────────────────────────────────────
+    def test_a_tie_in_map_goes_to_the_epoch_best_pt_holds(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Ultralytics rewrites best.pt on an equal fitness, so the last tie wins."""
+        scores = [0.3, 0.995, 0.7, 0.995]
+
+        class _TyingYOLO:
+            def __init__(self, weights: str) -> None:
+                self.callbacks: list[Any] = []
+
+            def add_callback(self, event: str, fn: Any) -> None:
+                if event == "on_fit_epoch_end":
+                    self.callbacks.append(fn)
+
+            def train(self, **kwargs: Any) -> None:
+                weights = Path(kwargs["project"]) / kwargs["name"] / "weights"
+                weights.mkdir(parents=True)
+                for epoch, score in enumerate(scores):
+                    # BaseTrainer.save_model: if self.best_fitness == self.fitness
+                    if score == max(scores[: epoch + 1]):
+                        torch.save({"epoch": epoch}, weights / "best.pt")
+                    trainer = _FakeUTrainer(epoch, len(scores))
+                    trainer.metrics["metrics/mAP50-95(B)"] = score
+                    for fn in self.callbacks:
+                        fn(trainer)
+
+        monkeypatch.setattr(dt_mod, "YOLO", _TyingYOLO)
+        cfg = _config(tmp_path)
+        cfg.training.epochs = len(scores)
+
+        result = DetectionTrainer(cfg).fit()
+
+        assert result.best_epoch == torch.load(result.model_path)["epoch"] + 1 == 4
+        metrics = json.loads((result.run_dir / "run.json").read_text("utf-8"))[
+            "metrics"
+        ]
+        assert metrics["precision"] == result.history[3].precision
 
 
 class _FakeDetector(nn.Module):
@@ -926,6 +965,122 @@ class TestUltralyticsResume:
         assert torch.load(last, weights_only=False)["optimizer"] is None
         assert sorted(p.name for p in last.parent.iterdir()) == ["best.pt", "last.pt"]
 
+    @staticmethod
+    def _yolo_that_dies(scores: list[float], after: int | None = None) -> type:
+        """Fake loop that writes what a killed process leaves on disk.
+
+        ``results.csv`` gets the epoch's row, then ``last.pt`` is saved, then the
+        callback runs (``BaseTrainer._do_train``). ``after`` kills the process at
+        the end of that epoch: nothing of the trainer runs past it.
+        """
+        from ultralytics.utils.torch_utils import strip_optimizer
+
+        class _DyingYOLO:
+            def __init__(self, weights: str) -> None:
+                self.callbacks: list[Any] = []
+                last = weights.endswith("last.pt")
+                self.ckpt = torch.load(weights, weights_only=False) if last else None
+
+            def add_callback(self, event: str, fn: Any) -> None:
+                if event == "on_fit_epoch_end":
+                    self.callbacks.append(fn)
+
+            def train(self, **kwargs: Any) -> None:
+                run_dir = Path(kwargs["project"]) / kwargs["name"]
+                weights = run_dir / "weights"
+                weights.mkdir(parents=True, exist_ok=True)
+                first = self.ckpt["epoch"] + 1 if kwargs["resume"] and self.ckpt else 0
+                for epoch in range(first, int(kwargs["epochs"])):
+                    trainer = _FakeUTrainer(epoch, int(kwargs["epochs"]))
+                    trainer.stop = False  # type: ignore[attr-defined]
+                    trainer.metrics["metrics/mAP50-95(B)"] = scores[epoch]
+                    row = {
+                        "epoch": epoch + 1,
+                        "time": 1.0,
+                        **trainer.label_loss_items(trainer.tloss),
+                        **trainer.metrics,
+                        "lr/pg0": 0.01,
+                    }
+                    log = run_dir / "results.csv"
+                    header = "" if log.exists() else ",".join(row) + "\n"
+                    with log.open("a", encoding="utf-8") as f:
+                        f.write(header + ",".join(f"{v:.6g}" for v in row.values()))
+                        f.write("\n")
+                    state = {"epoch": epoch, "optimizer": {"lr": 0.1}, "ema": None}
+                    torch.save(state | {"model": nn.Linear(1, 1)}, weights / "last.pt")
+                    for fn in self.callbacks:
+                        fn(trainer)
+                    if after == epoch + 1:
+                        raise KeyboardInterrupt
+                    if trainer.stop:  # type: ignore[attr-defined]
+                        break
+                strip_optimizer(weights / "last.pt")
+
+        return _DyingYOLO
+
+    def _killed_continuation(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scores: list[float]
+    ) -> tuple[DetectionConfig, Path]:
+        """A run stopped at epoch 2 whose continuation died after epoch 4."""
+        cfg = _config(tmp_path)
+        cfg.training.epochs = len(scores)
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_dies(scores))
+        run_dir = DetectionTrainer(cfg).fit(**self._stopping_at(2)).run_dir
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_dies(scores, after=4))
+        with pytest.raises(KeyboardInterrupt):
+            DetectionTrainer(cfg).fit(resume_dir=run_dir)
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_dies(scores))
+        return cfg, run_dir
+
+    def test_the_epochs_of_a_killed_continuation_are_not_lost(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """run.json is only written when a fit ends; last.pt is already ahead of it."""
+        scores = [0.1, 0.2, 0.9, 0.3, 0.4, 0.5]
+        cfg, run_dir = self._killed_continuation(tmp_path, monkeypatch, scores)
+        recorded = json.loads((run_dir / "run.json").read_text("utf-8"))["history"]
+
+        finished = DetectionTrainer(cfg).fit(resume_dir=run_dir)
+
+        assert [h.epoch for h in finished.history] == [1, 2, 3, 4, 5, 6]
+        assert (finished.best_epoch, finished.best_map50_95) == (3, 0.9)
+        record = json.loads((run_dir / "run.json").read_text("utf-8"))
+        assert record["metrics"]["total_epochs"] == 6
+        # The epochs run.json already had are the ones it keeps.
+        assert record["history"][:2] == recorded
+        third = record["history"][2]
+        assert third["map50"] == pytest.approx(0.7)
+        assert third["box_loss"] == third["val_box_loss"] == pytest.approx(0.8)
+        assert third["train_cls_loss"] == pytest.approx(0.7)
+
+    def test_an_epoch_past_the_checkpoint_or_cut_in_the_log_is_not_taken(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Ultralytics trains epoch 5 again, and a row cut by the kill is no epoch."""
+        scores = [0.1, 0.2, 0.9, 0.3, 0.4, 0.5]
+        cfg, run_dir = self._killed_continuation(tmp_path, monkeypatch, scores)
+        log = run_dir / "results.csv"
+        header, *rows = log.read_text("utf-8").splitlines()
+        rows[2] = rows[2][:9]
+        rows.append("5" + rows[3][1:].replace("0.3,", "0.99,"))
+        log.write_text("\n".join([header, *rows]) + "\n", encoding="utf-8")
+
+        finished = DetectionTrainer(cfg).fit(resume_dir=run_dir)
+
+        assert [h.epoch for h in finished.history] == [1, 2, 4, 5, 6]
+        assert finished.history[3].map50_95 == 0.4
+
+    def test_a_missing_or_unreadable_log_still_continues(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        scores = [0.1, 0.2, 0.9, 0.3, 0.4, 0.5]
+        cfg, run_dir = self._killed_continuation(tmp_path, monkeypatch, scores)
+        (run_dir / "results.csv").write_bytes(b"epoch,time\n\xff,1\n")
+
+        finished = DetectionTrainer(cfg).fit(resume_dir=run_dir)
+
+        assert [h.epoch for h in finished.history] == [1, 2, 5, 6]
+
     def test_a_checkpoint_without_training_state_is_refused(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1030,6 +1185,155 @@ class TestTorchvisionResume:
         assert (stopped.run_dir / RESUME_FILENAME).read_bytes() == b"not a checkpoint"
         assert (stopped.run_dir / "run.json").read_bytes() == before
         assert set(cfg.output.models_dir.rglob("run.json")) == directories
+
+
+class TestTorchvisionWeightsPath:
+    """``model.weights_path`` was validated and then never read on this backend."""
+
+    NAME = "ssdlite320_mobilenet_v3_large"
+    # torchvision freezes part of this one when its weights are downloaded.
+    FROZEN = "fasterrcnn_mobilenet_v3_large_fpn"
+
+    def _start(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        classes: int,
+        resume_dir: Path | None = None,
+        **fit: Any,
+    ) -> tuple[dict[str, torch.Tensor], dict[str, torch.Tensor], Path]:
+        """The checkpoint's weights and the ones the first epoch starts from."""
+        raw = _tv_config(tmp_path).model_dump(mode="json")
+        torch.manual_seed(123)
+        mine = build_torchvision_detector(self.NAME, classes, pretrained=False)
+        ckpt = tmp_path / "mine.pt"
+        torch.save(mine.state_dict(), ckpt)
+        raw["model"] |= {"name": self.NAME, "pretrained": True, "num_classes": 2}
+        raw["model"]["weights_path"] = str(ckpt)
+        start: dict[str, torch.Tensor] = {}
+        asked: list[bool] = []
+
+        def build(name: str, num_classes: int, pretrained: bool) -> nn.Module:
+            """The real builder, never asked to download the COCO weights."""
+            asked.append(pretrained)
+            return build_torchvision_detector(name, num_classes, False)
+
+        monkeypatch.setattr(dt_mod, "build_torchvision_detector", build)
+
+        def epoch(self: Any, model: nn.Module, *args: Any) -> float:
+            if not start:
+                start.update({k: v.clone() for k, v in model.state_dict().items()})
+            return 0.0
+
+        monkeypatch.setattr(DetectionTrainer, "_run_torchvision_epoch", epoch)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_loss", lambda *a: 0.5)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_map", lambda *a: 0.5)
+        config = DetectionConfig.model_validate(raw)
+        result = DetectionTrainer(config).fit(resume_dir=resume_dir, **fit)
+        assert asked == [False]
+        return mine.state_dict(), start, result.run_dir
+
+    @pytest.mark.parametrize("classes", [2, 5])
+    def test_training_starts_from_the_checkpoint(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, classes: int
+    ) -> None:
+        mine, start, _ = self._start(tmp_path, monkeypatch, classes)
+
+        other = [k for k in mine if not torch.equal(mine[k], start[k])]
+        if classes == 2:
+            assert other == []
+        else:  # only the class head, which has another size
+            assert other
+            assert all("classification_head" in k for k in other)
+
+    def test_a_continuation_keeps_its_own_weights(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The state of the run has them; the file may have changed since."""
+        token = CancellationToken()
+        _, _, run_dir = self._start(
+            tmp_path,
+            monkeypatch,
+            2,
+            progress_callback=lambda e: (
+                token.cancel() if e["event"] == "epoch_end" else None
+            ),
+            cancel_token=token,
+        )
+        monkeypatch.setattr(
+            dt_mod, "load_local_weights", lambda *a: pytest.fail("read")
+        )
+
+        self._start(tmp_path, monkeypatch, 2, resume_dir=run_dir)
+
+    def _pretrained_config(self, tmp_path: Path, ckpt: Path | None) -> DetectionConfig:
+        raw = _tv_config(tmp_path).model_dump(mode="json")
+        raw["model"] |= {"name": self.FROZEN, "pretrained": True, "num_classes": 2}
+        raw["model"]["weights_path"] = None if ckpt is None else str(ckpt)
+        return DetectionConfig.model_validate(raw)
+
+    def test_the_backbone_stays_frozen_as_in_a_pretrained_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Small batches must not move the BatchNorm statistics of the checkpoint."""
+        ckpt = tmp_path / "mine.pt"
+        mine = build_torchvision_detector(self.FROZEN, 2, pretrained=False)
+        torch.save(mine.state_dict(), ckpt)
+        seen: list[nn.Module] = []
+        real_epoch = DetectionTrainer._run_torchvision_epoch
+
+        def epoch(self: Any, model: nn.Module, loader: Any, *args: Any) -> float:
+            seen.append(model)
+            return real_epoch(self, model, cast(Any, _tiny_loader()), *args)
+
+        monkeypatch.setattr(DetectionTrainer, "_run_torchvision_epoch", epoch)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_loss", lambda *a: 0.5)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_map", lambda *a: 0.5)
+
+        DetectionTrainer(self._pretrained_config(tmp_path, ckpt)).fit()
+
+        before, after = mine.state_dict(), seen[0].state_dict()
+        running = [k for k in after if "running_" in k]
+        assert running
+        assert [k for k in running if not torch.equal(before[k], after[k])] == []
+        frozen = [n for n, p in seen[0].named_parameters() if not p.requires_grad]
+        assert frozen
+        assert all(torch.equal(before[k], after[k]) for k in frozen)
+        # The rest did train.
+        head = "roi_heads.box_predictor.cls_score.weight"
+        assert not torch.equal(before[head], after[head])
+
+    def test_a_run_from_when_the_field_was_ignored_still_continues(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """It trained the COCO layout, so its optimizer holds those parameters."""
+        coco = build_torchvision_detector(self.FROZEN, 90, pretrained=False)
+        ckpt = tmp_path / "mine.pt"
+        torch.save(coco.state_dict(), ckpt)
+        monkeypatch.setattr(DetectionTrainer, "_run_torchvision_epoch", lambda *a: 0.0)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_loss", lambda *a: 0.5)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_map", lambda *a: 0.5)
+        token = CancellationToken()
+        with monkeypatch.context() as download:
+            download.setattr(
+                WeightsEnum, "get_state_dict", lambda *a, **k: coco.state_dict()
+            )
+            stopped = DetectionTrainer(self._pretrained_config(tmp_path, None)).fit(
+                progress_callback=lambda e: (
+                    token.cancel() if e["event"] == "epoch_end" else None
+                ),
+                cancel_token=token,
+            )
+        assert stopped.total_epochs == 1
+
+        monkeypatch.setattr(
+            WeightsEnum, "get_state_dict", lambda *a, **k: pytest.fail("download")
+        )
+        finished = DetectionTrainer(self._pretrained_config(tmp_path, ckpt)).fit(
+            resume_dir=stopped.run_dir
+        )
+
+        assert [h.epoch for h in finished.history] == [1, 2]
 
 
 class TestTorchvisionOptimizer:
@@ -1264,8 +1568,6 @@ def _tiny_loader() -> list[tuple[list[torch.Tensor], list[dict[str, torch.Tensor
 def test_val_loss_leaves_batchnorm_statistics_untouched(
     tmp_path: Path, name: str
 ) -> None:
-    from visionforge.models.detection_factory import build_torchvision_detector
-
     torch.manual_seed(0)
     model = build_torchvision_detector(name, num_classes=2, pretrained=False)
     model.train()

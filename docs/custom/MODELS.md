@@ -32,7 +32,7 @@ def build(num_outputs: int) -> nn.Module:
 model:
   custom_model: my_net      # the builtin `name`/`pretrained` are ignored
   num_classes: 10           # classification/segmentation; regression uses num_targets
-  # weights_path: path/to/checkpoint.pth   # optional, loaded non-strictly
+  # weights_path: path/to/checkpoint.pth   # optional, loaded non-strictly; refused when no weight fits
 ```
 
 In the interface, the Modelo step of the Classification tab has a

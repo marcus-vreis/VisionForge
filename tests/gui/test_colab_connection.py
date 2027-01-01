@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from tests.helpers import wait_until
 from visionforge.gui.api import colab_connection as cc
+from visionforge.gui.api import colab_run_routes
 from visionforge.gui.api.colab_jobs import ColabJobs, RemoteSession
 from visionforge.gui.api.colab_routes import build_colab_router
 from visionforge.gui.api.profiles import Profile
@@ -276,6 +277,49 @@ def test_account_is_cached_until_the_token_changes() -> None:
     assert sum(argv[-1] == "whoami" for argv, _ in fake.calls) == 1
 
 
+class WhoamiFails(FakeColabCli):
+    """``whoami`` asks Google for the e-mail: without a network it times out or fails."""
+
+    def __init__(self, failure: str) -> None:
+        super().__init__()
+        self.failure: str | None = failure
+
+    def __call__(
+        self, argv: list[str], **kwargs: Any
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[-1] != "whoami" or self.failure is None:
+            return super().__call__(argv, **kwargs)
+        self.calls.append((argv, kwargs.get("env")))
+        if self.failure == "timeout":
+            raise subprocess.TimeoutExpired(argv, 1)
+        return self._done("network is unreachable", code=1)
+
+
+@pytest.mark.parametrize("failure", ["timeout", "exit code"])
+def test_a_failed_whoami_is_asked_again_when_the_network_is_back(
+    monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    """Cached, the profile kept a queue apart from the others of its account."""
+    fake = WhoamiFails(failure)
+    cli = _installed(fake)
+    _write_token("ana")
+    monkeypatch.setattr(colab_run_routes, "_COLAB_CLI", cli)
+    assert colab_run_routes._colab_lane_of("ana") == "colab:profile:ana"
+
+    fake.failure = None
+
+    assert colab_run_routes._colab_lane_of("ana") == "colab:pessoa@example.com"
+
+
+def test_a_login_without_an_email_is_asked_only_once() -> None:
+    fake = FakeColabCli(email="")
+    cli = _installed(fake)
+    _write_token("ana")
+    assert cli.account("ana") is None
+    assert cli.account("ana") is None
+    assert sum(argv[-1] == "whoami" for argv, _ in fake.calls) == 1
+
+
 def test_logout_removes_only_that_profiles_token() -> None:
     cli = _installed(FakeColabCli())
     _write_token("ana")
@@ -358,6 +402,19 @@ def test_status_before_install() -> None:
         "account": None,
         "login_pending": False,
     }
+
+
+def test_status_answers_when_whoami_times_out() -> None:
+    client = _client(
+        _installed(WhoamiFails("timeout")), cc.LoginFlows(popen=FakePopen())
+    )
+    _write_token("default")
+
+    response = client.get("/api/colab/status")
+
+    assert response.status_code == 200
+    assert response.json()["logged_in"] is True
+    assert response.json()["account"] is None
 
 
 def test_install_route_runs_in_the_background_until_installed() -> None:

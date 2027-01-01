@@ -224,6 +224,7 @@ def _open_uploads(staging: Path) -> list[Staged]:
         if _idle_for(touched, now) > EXPIRE_AFTER_S:
             logger.info("GUI: removing the expired upload {}", folder)
             _discard(folder)
+            USAGE.forget(staging.parent)
         elif staged is not None:
             live.append(staged)
     return live
@@ -240,6 +241,7 @@ def _find(upload_id: str) -> Staged:
         raise _not_found()
     if _idle_for(folder / _RECORD, time.time()) > EXPIRE_AFTER_S:
         _discard(folder)
+        USAGE.forget(person[1])
         raise _not_found()
     return staged
 
@@ -483,6 +485,7 @@ async def _unpack(staged: Staged, own: Path, mode: ServerMode) -> Path:
     except ArchiveError as exc:
         # The bytes can never make a dataset: the person sends another file.
         await asyncio.to_thread(_discard, staged.folder)
+        USAGE.forget(own.parent)
         raise HTTPException(422, tr(exc.key, **exc.params)) from exc
     except FileExistsError as exc:
         await asyncio.to_thread(_discard, unpacked)

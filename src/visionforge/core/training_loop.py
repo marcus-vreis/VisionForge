@@ -7,6 +7,7 @@ import math
 import time
 from collections.abc import Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
+from copy import deepcopy
 from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
@@ -29,7 +30,11 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
-from visionforge.core.run_record_file import update_run_record, write_fit_record
+from visionforge.core.run_record_file import (
+    replace_file,
+    update_run_record,
+    write_fit_record,
+)
 from visionforge.core.run_record_version import version_header
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import HealthWarning, non_finite_metric
@@ -293,6 +298,12 @@ def restore_training_state[Epoch](
     if resumed is None:
         return [], initial_best, 0, 0, 1
     model.load_state_dict(resumed.model)
+    if resumed.best_epoch == resumed.epoch:
+        # resume.pt may have landed before the best weights, which a thread
+        # writes: a process killed in between left the file of an older epoch,
+        # or none. They are the weights of this very state, so write them again.
+        core = model.module if isinstance(model, nn.DataParallel) else model
+        save_weights(frozen_state_dict(core.state_dict()), run_dir / "best_model.pth")
     optimizer.load_state_dict(resumed.optimizer)
     if scheduler is not None and resumed.scheduler is not None:
         scheduler.load_state_dict(resumed.scheduler)
@@ -512,6 +523,10 @@ def save_epoch_checkpoint(
         )
     else:
         state.patience_counter += 1
+        if writes.future is not None:
+            # This epoch's resume.pt cannot give the best weights back (see
+            # restore_training_state): they have to be on disk before it.
+            writes.future.result()
     save_resume_state(
         checkpoint.model_path.parent,
         ResumeState(
@@ -569,14 +584,54 @@ def recording_failure(run_dir: Path) -> Iterator[None]:
         logger.warning("Could not record the failed run {}: {}", run_dir.name, failure)
 
 
+def frozen_state_dict(state_dict: dict[str, Any]) -> dict[str, Any]:
+    """Copy state tensors to independent CPU storage for asynchronous writes."""
+    return deepcopy(
+        state_dict,
+        {
+            id(value): value.detach().to("cpu", copy=True)
+            for value in state_dict.values()
+            if isinstance(value, torch.Tensor)
+        },
+    )
+
+
+def save_weights(weights: dict[str, Any], path: Path) -> None:
+    """Replace the checkpoint at ``path`` whole: a cut write keeps the one it had."""
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        torch.save(weights, tmp)
+        replace_file(tmp, path)
+    finally:
+        with contextlib.suppress(OSError):
+            tmp.unlink(missing_ok=True)
+
+
+def with_checkpoint(
+    model: nn.Module, model_path: Path, score: Callable[[], Any]
+) -> None:
+    """Call ``score`` with the checkpoint's weights in ``model``, then undo it."""
+    core = model.module if isinstance(model, nn.DataParallel) else model
+    own = frozen_state_dict(core.state_dict())
+    core.load_state_dict(torch.load(model_path, map_location="cpu", weights_only=True))
+    try:
+        score()
+    finally:
+        core.load_state_dict(own)
+
+
 def finish_checkpoint_writes(
     run_dir: Path,
-    cancel_token: CancellationToken | None,
+    stopped: bool,
     save_pool: ThreadPoolExecutor,
     save_future: Future[None] | None,
 ) -> None:
-    """Clear completed resume state and wait for pending checkpoint writes."""
-    if not is_cancelled(cancel_token):
+    """Clear completed resume state and wait for pending checkpoint writes.
+
+    ``stopped`` is the loop's answer, not the token's: a stop that arrives in
+    the epoch that ends the run cuts nothing (ADR-111).
+    """
+    if not stopped:
         clear_resume_state(run_dir)
     if save_future is not None:
         save_future.result()
@@ -717,6 +772,11 @@ def apply_transfer_learning(
         p.requires_grad = False
     for p in head:
         p.requires_grad = True
+
+
+def frozen_parameters(model: nn.Module) -> int:
+    """How many weights of ``model`` the training does not move."""
+    return sum(p.numel() for p in model.parameters() if not p.requires_grad)
 
 
 def prepare_model(
@@ -946,10 +1006,10 @@ def fit_training[Result](
         )
         best_val_loss, best_epoch = state.best_metric, state.best_epoch
 
-        trainer._finish_checkpoint_writes(
-            run_dir, cancel_token, writes.pool, writes.future
-        )
+        trainer._finish_checkpoint_writes(run_dir, stopped, writes.pool, writes.future)
 
+        if history and model_path.is_file():
+            trainer._score_best_checkpoint(model, model_path, val_loader, criterion)
         health = trainer._training_warnings(history)
 
         if adapter.ensure_checkpoint is not None:
@@ -1027,11 +1087,21 @@ class GradientTrainerMethods(TrainingOutput):
     _epoch_fields: tuple[str, ...]
     _train_epoch: Any
     _eval_epoch: Any
+    _frozen_params: int = 0  # by feature extraction, for the health warnings
 
     _early_stopping_reached = staticmethod(early_stopping_reached)
     _step_scheduler = staticmethod(step_scheduler)
     _scheduler_state_dict = staticmethod(scheduler_state_dict)
     _finish_checkpoint_writes = staticmethod(finish_checkpoint_writes)
+
+    def _score_best_checkpoint(
+        self,
+        model: nn.Module,
+        model_path: Path,
+        val_loader: Any,
+        criterion: nn.Module,
+    ) -> None:
+        """Hook for a task whose warnings read the best checkpoint's validation."""
 
     def _resolve_run_dir(
         self, resumed: ResumeState | None, resume_dir: Path | None
@@ -1077,6 +1147,7 @@ class GradientTrainerMethods(TrainingOutput):
         apply_transfer_learning(
             model, self._config.transfer_learning, self._split_named_params
         )
+        self._frozen_params = frozen_parameters(model)
 
     def _build_optimizer(self, model: nn.Module) -> torch.optim.Optimizer:
         """Build the optimizer using the task-specific parameter split."""

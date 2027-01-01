@@ -154,3 +154,80 @@ class TestRunId:
 
         assert "- **Run ID:** `20260101_000000`" in card
         assert "exp_20260101_000000" not in card
+
+
+class TestIntervalsOfTheTestSplit:
+    """``metric_cis`` is the bootstrap over the test images, and only that."""
+
+    def test_a_validation_metric_has_no_interval(self) -> None:
+        interval = {
+            "point": 0.9,
+            "ci_low": 0.88,
+            "ci_high": 0.92,
+            "n_samples": 50,
+            "n_resamples": 1000,
+        }
+        data = _run(
+            _REGRESSION,
+            metrics={"r2": 0.5, "total_epochs": 2, "test_r2": 0.9},
+            metric_cis={"r2": interval},
+        )
+
+        card = _card("en", data)
+
+        assert "| test_r2 | 0.9000 | [0.8800, 0.9200] |" in card
+        assert "| r2 | 0.5000 | — |" in card
+
+
+class TestArchitecture:
+    """``model.name`` keeps its default when another source builds the model."""
+
+    @pytest.mark.parametrize(
+        ("source", "name", "pretrained"),
+        [
+            ("timm_model", "mobilenetv3_small_050", True),
+            # A custom model ignores the field, whatever it holds.
+            ("custom_model", "my_net", False),
+        ],
+    )
+    def test_the_card_names_the_model_that_was_trained(
+        self, source: str, name: str, pretrained: bool
+    ) -> None:
+        model = {"name": "resnet18", "num_targets": 2, "pretrained": True}
+        data = _run({**_REGRESSION, "model": {**model, source: name}})
+
+        card = _card("en", data)
+
+        assert f"- **Architecture:** {name}\n" in card
+        assert "resnet18" not in card
+        assert ("- **Pretrained:** True" in card) == pretrained
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"), [("autoencoder", False), ("patchcore", True)]
+)
+def test_an_autoencoder_is_not_called_pretrained(name: str, shown: bool) -> None:
+    """It always starts from random weights; the field is the PatchCore backbone's."""
+    config = {**_ANOMALY, "model": {"name": name, "pretrained": True}}
+
+    card = _card("en", _run(config))
+
+    assert ("- **Pretrained:** True" in card) == shown
+
+
+def test_every_table_has_a_blank_line_before_it() -> None:
+    """Right below a list, Markdown reads the table as text of its last item."""
+    test = {
+        "test_id": "t1",
+        "label": "external",
+        "base_dir": "d",
+        "timestamp": "2026-01-01T00:00:00",
+        "metrics": {"accuracy": 0.8},
+    }
+    history = [{"epoch": 1, "val_r2": 0.5}]
+
+    lines = _card("en", _run(_REGRESSION, history=history, tests=[test])).split("\n")
+
+    headers = [i - 1 for i, line in enumerate(lines) if line.startswith("|---")]
+    assert len(headers) == 4  # augmentation, final metrics, history, test run
+    assert [lines[i - 1] for i in headers] == [""] * 4

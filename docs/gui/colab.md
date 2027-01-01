@@ -65,7 +65,10 @@ replicada (ADR-211).
 - A VM é liberada ao fim do job, também quando ele falha ou é parado.
 - Só a config vai para a VM: um checkpoint local (`model.weights_path`) e um
   modelo de `user_models/` (`model.custom_model`) são recusados com 422 antes de
-  alocar.
+  alocar. Também são recusados a avaliação de um checkpoint deste computador
+  (`classification.checkpoint_path`) e, na validação cruzada, um arquivo de
+  grupos (`cross_validation.group_manifest`) fora da pasta do dataset. Dentro
+  dela, ele vai junto com o dataset e é lido na VM.
 
 ## Rotas
 
@@ -107,7 +110,9 @@ Respostas de erro que o código define:
     validação e teste da config dentro;
   - `provider`: um dataset público que a VM baixa sozinha (`torchvision` ou
     `huggingface`), com `dataset` e `limit` opcional; nenhuma credencial sai
-    deste computador;
+    deste computador. As divisões são as que o dataset publica: `train`, `test`
+    e, para a validação, `val`, `validation`, `valid` ou `dev`. Sem nenhuma
+    dessas quatro, o job falha ao preparar os dados;
   - `drive`: uma pasta dentro do Google Drive para desktop (ADR-164): a
     escolhida no painel (`path`) ou, com `path` vazio, a pasta do dataset da
     própria config.

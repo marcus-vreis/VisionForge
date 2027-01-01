@@ -5,7 +5,6 @@ import random
 import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
-from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,7 +15,7 @@ import torch.nn as nn
 from loguru import logger
 
 from visionforge.core import training_loop
-from visionforge.core.cancellation import CancellationToken, is_cancelled
+from visionforge.core.cancellation import CancellationToken
 from visionforge.core.live_confusion import live_confusion
 from visionforge.core.live_insights import LiveGradCam
 from visionforge.core.resume import (
@@ -28,6 +27,7 @@ from visionforge.core.run_trackers import RunTracker, TrackerFactory
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import (
     collapsed_predictions,
+    frozen_backbone,
     mps_not_deterministic,
     stagnant_loss,
     summarize,
@@ -65,18 +65,6 @@ class TrainResult:
     stopped: bool = False
 
 
-def frozen_state_dict(state_dict: dict[str, Any]) -> dict[str, Any]:
-    """Copy state tensors to independent CPU storage for asynchronous writes."""
-    return deepcopy(
-        state_dict,
-        {
-            id(value): value.detach().to("cpu", copy=True)
-            for value in state_dict.values()
-            if isinstance(value, torch.Tensor)
-        },
-    )
-
-
 def save_best_checkpoint(
     pool: ThreadPoolExecutor,
     pending: Future[None] | None,
@@ -91,7 +79,9 @@ def save_best_checkpoint(
     )
     if pending is not None:
         pending.result()
-    return pool.submit(torch.save, frozen_state_dict(state), path)
+    return pool.submit(
+        training_loop.save_weights, training_loop.frozen_state_dict(state), path
+    )
 
 
 def _seed_everything(seed: int, *, deterministic: bool = False) -> None:
@@ -216,6 +206,10 @@ class Trainer:
     # Optional exporters (ADR-170, ADR-172), built when the run folder exists.
     tracker_factories: tuple[TrackerFactory, ...] = ()
     trackers: tuple[RunTracker, ...] = ()
+    # What the best checkpoint predicted on the validation split; None until an
+    # epoch of this fit improves (ADR-099).
+    _best_val_preds: list[int] | None = None
+    _frozen_params: int = 0  # by the transfer learning block
 
     def __init__(self, config: ExperimentConfig) -> None:
         self._config = config
@@ -246,12 +240,14 @@ class Trainer:
         resumed = training_loop.load_resume_state(resume_dir, self._config)
         cfg = self._config.training
         _seed_everything(cfg.seed, deterministic=cfg.deterministic)
+        self._best_val_preds = None
 
         logger.info("Trainer using device: {}", self._device_label)
 
         model, optimizer, criterion, scheduler, scaler, run_dir, tb = (
             self._initialize_training(model, optimizer, resume_dir, resumed)
         )
+        self._frozen_params = training_loop.frozen_parameters(model)
         self.trackers = tuple(build(run_dir) for build in self.tracker_factories)
         for tracker in self.trackers:
             tracker.start(self._config.model_dump(mode="json"))
@@ -284,7 +280,7 @@ class Trainer:
                 training_loop.CheckpointContext(
                     model,
                     model_path,
-                    save_best_checkpoint,
+                    self._save_best,
                     lambda: self._checkpoint_components(
                         model, optimizer, scheduler, scaler
                     ),
@@ -315,8 +311,16 @@ class Trainer:
                 ),
                 training_loop.MetricPolicy("val_loss"),
             )
-            if not is_cancelled(cancel_token):
+            if not stopped:
                 clear_resume_state(run_dir)
+            if self._best_val_preds is None and history and model_path.is_file():
+                # Continued without improving: the best epoch ran in another fit.
+                training_loop.with_checkpoint(
+                    model,
+                    model_path,
+                    lambda: self._eval_epoch(model, val_loader, criterion),
+                )
+                self._best_val_preds = self._last_val_preds
 
             train_result = TrainResult(
                 stopped=stopped,
@@ -524,19 +528,33 @@ class Trainer:
             patience_counter, self._config.training.early_stopping_patience
         )
 
+    def _save_best(
+        self,
+        pool: ThreadPoolExecutor,
+        pending: Future[None] | None,
+        model: nn.Module,
+        path: Path,
+    ) -> Future[None]:
+        """Save the improved weights and keep what they predicted."""
+        self._best_val_preds = self._last_val_preds
+        return save_best_checkpoint(pool, pending, model, path)
+
     def _health_warnings(self, history: list[EpochResult]) -> list[dict[str, str]]:
         """What run.json must say about this run besides its numbers."""
         # A run that collapsed still reports an accuracy, so say so out loud
-        # rather than letting the number stand on its own (ADR-099).
+        # rather than letting the number stand on its own (ADR-099). Asked of the
+        # checkpoint the run delivers, which the last epoch is often not.
+        preds = self._best_val_preds
         return summarize(
             [
                 collapsed_predictions(
-                    self._last_val_preds,
+                    self._last_val_preds if preds is None else preds,
                     2
                     if self._config.task == "binary"
                     else self._config.model.num_classes,
                 ),
                 stagnant_loss([h.train_loss for h in history]),
+                frozen_backbone(self._config, self._frozen_params),
                 # Apple's GPU has no deterministic kernels (ADR-192).
                 mps_not_deterministic(
                     self._device.type, self._config.training.deterministic

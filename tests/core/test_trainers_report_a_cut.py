@@ -17,10 +17,22 @@ import pytest
 from visionforge.core.anomaly_trainer import AnomalyTrainer
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.regression_trainer import RegressionTrainer
+from visionforge.core.resume import resume_path
 from visionforge.core.segmentation_trainer import SegmentationTrainer
 from visionforge.core.trainer import Trainer
+from visionforge.gui.api.run_history import resume_status
 from visionforge.models.anomaly_factory import ConvAutoencoder
 
+from .test_failed_fit import EPOCHS as LONG_EPOCHS
+from .test_failed_fit import (
+    _anomaly,
+    _classification,
+    _only_run,
+    _regression,
+    _segmentation,
+    _stop_at,
+    _torchvision,
+)
 from .test_resume_trainers import (
     EPOCHS,
     FakeAnomalyData,
@@ -113,3 +125,40 @@ def test_without_a_stop_nothing_is_cut(family: str, tmp_path: Path) -> None:
     result = _fit(family, tmp_path, stop_after=EPOCHS + 1)
 
     assert result.stopped is False
+
+
+@pytest.mark.parametrize(
+    "task", [_classification, _regression, _segmentation, _anomaly, _torchvision]
+)
+def test_a_stop_in_the_last_epoch_leaves_nothing_to_continue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, task: Any
+) -> None:
+    """The state goes when the run reaches its last epoch (ADR-092)."""
+    task(tmp_path, monkeypatch)(**_stop_at(LONG_EPOCHS))
+
+    run_dir, record = _only_run(tmp_path)
+    assert record["stopped"] is False
+    assert record["metrics"]["total_epochs"] == LONG_EPOCHS
+    assert not resume_path(run_dir).exists()
+
+
+def test_a_stop_in_the_epoch_that_early_stops_does_not_offer_a_continuation(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = _classification_config(tmp_path)
+    config.training.early_stopping_patience = 1
+    config.training.epochs = 4
+    losses = iter([1.0, 2.0])
+    monkeypatch.setattr(Trainer, "_eval_epoch", lambda *a: (next(losses), 0.5))
+    token = CancellationToken()
+
+    result = Trainer(config).fit(
+        TinyClassifier(),
+        FakeClassificationData(),
+        progress_callback=_press_stop_after(token, 2),
+        cancel_token=token,
+    )
+
+    assert (result.total_epochs, result.stopped) == (2, False)
+    run_dir = result.model_path.parent
+    assert resume_status(run_dir, _run_json(result)) == (False, 4)

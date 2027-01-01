@@ -324,6 +324,12 @@ An accepted ADR is not rewritten. To change a decision, add a new ADR and move t
 
 **Reason:** ADR-014 introduced `weights_path` in `ModelConfig` but the GUI's field-renderer was skipping it, so the field only existed for YAML users. Researchers iterate fine-tuning experiments (train on big dataset → fine-tune on small dataset → fine-tune again) and that loop demands picking previously-trained `.pth` files without leaving the UI. The picker is server-side for the same reason as the dataset picker (ADR-018) — browsers refuse to return absolute paths.
 
+**Update (2027-01-01): a file that loads nothing is refused.** The picker lists every `.pt`, and the load is non-strict, so a run's own `resume.pt` (its weights sit under `model`) or the checkpoint of another architecture matched no key and only the log said so. `weights_path` also turns the ImageNet weights off, so the run trained a random network while its config named a checkpoint. `load_local_weights` now raises when no key of the file exists in the model. A partial match still loads, with the missing keys in the log.
+
+**Update (2027-01-01): the output layer may have another size.** The loop this ADR was written for, train on a big dataset and fine-tune on a small one, only worked between datasets with the same number of classes: `strict=False` forgives a missing key, not a shape, and the old head raised torch's `size mismatch`. `load_local_weights` now leaves out a Linear or convolution that differs only in how many values it emits, and logs that the output layer starts untrained. An inner layer of another shape is still an error, now a translated one that names the tensors.
+
+**Update (2027-01-01): the torchvision detectors read the field.** `model.weights_path` was validated for both detection backends and read only by Ultralytics, so a torchvision detector started from COCO or from random weights while its config named a checkpoint. It now loads through the same `load_local_weights`, which also skips the COCO download. A continued run takes its weights from its own state and does not read the file again. `model.pretrained` still decides what trains: torchvision freezes the first stages of the backbone, and every BatchNorm of it in Faster R-CNN and RetinaNet, only when it downloads weights, so `freeze_like_pretrained` gives the same layout to a detector with `pretrained: true` and a checkpoint. The fine-tuning then runs as a pretrained run does, and a run interrupted while the field was ignored still continues. With `pretrained: false` everything trains.
+
 ---
 
 ## ADR-028 — Cross-validation as the second GUI-exposed block
@@ -460,6 +466,8 @@ shipped, which is how a closed item stays on a backlog.)*
 **Decision:** The anomaly-detection task uses its own `AnomalyConfig` tree (`utils/anomaly_config.py`) and a standalone `AnomalyBlock` (`blocks/anomaly.py`) that mirrors the `setup`/`run`/`report` contract but is **not** an `ExperimentBlock` subclass — the same standalone shape as ADR-033/036/037. Anomaly is the first **unsupervised** task and diverges hardest from classification: training sees **normal images only** (no second class, so cross-entropy is undefined), the "model" is either a reconstruction **autoencoder** (score = reconstruction error) or a **PatchCore memory bank** of normal patch features (score = nearest-neighbor distance) — neither has a classifier head — and the metric is **image-level AUROC** over a labelled test split plus a decision **threshold** taken from a percentile of the normal-score distribution. Anomaly is dispatched through a dedicated `/api/anomaly/*` run path. It **reuses** `OutputConfig`, `DeviceConfig`, `TransformConfig`, `PreprocessingConfig`, `SchedulerConfig` (config), `resolve_device`/`_seed_everything` (trainer), the `_build_transforms` image pipeline, and writes the same ADR-013 `run.json` so anomaly runs surface in `/api/runs`.
 
 **Reason:** Same isolation-over-unification rationale as the prior standalone tasks. Two anomaly-specific divergences are worth recording: (1) the trainer **dispatches on model type** behind one `fit()` — the autoencoder runs a real gradient loop (best checkpoint by lowest train reconstruction loss) while PatchCore has **no gradient training** (one pass builds the coreset memory bank, `total_epochs=1`); both then score the test set the same way. (2) Anomaly has **no validation split** — train is normal-only and the labelled test split is the eval set; model selection uses train reconstruction loss (autoencoder) and the reported AUROC is threshold-free, with the percentile threshold driving only the reported image-level F1 and a usable operating point. Pixel-level localization (`ground_truth/` masks, pixel AUROC/PRO) and a faiss-backed nearest-neighbor are deferred; v1 is image-level AUROC with exact torch `cdist`. A small reusable `MetricsPlotter.metric_curve` was added (generic single-series curve) for the AUROC-over-epochs plot, since `loss_curve` assumes a `val_loss` anomaly does not produce.
+
+**Update (2027-01-01): PatchCore's backbone is the one it loads.** The constructor measured the feature dimension by passing a black image through the backbone in train mode, and `no_grad` does not stop BatchNorm: a tenth of every running mean and variance became that image's, before any data was read. The probe now runs in eval mode and the module returns to the mode it had. New PatchCore runs therefore give other numbers than earlier ones, in the memory bank, the scores and the threshold; compare runs of the same version. A saved checkpoint carries its own buffers and scores as before. The effect on the AUROC was not measured.
 
 ---
 
@@ -2192,6 +2200,8 @@ name, so a run written earlier lists as before. The bare names are no longer wri
 
 **Update (2027-01-01): the regression accumulator sums in float64.** `_MetricAccumulator` added `y` and `y²` in float32 and subtracted them for R², so a target whose mean is much larger than its spread lost digits to cancellation and the reported R² was not the value its own interval is built around. The batch now goes to the CPU as float64 before the sums (MPS has no float64), for the validation metrics of each epoch too. Runs already recorded keep their numbers.
 
+**Update (2027-01-01): the model card gives the interval to the test metric only.** `metric_cis` uses bare names and is always of the test split, and the card looked each metric up with the `test_` prefix removed, so the validation `r2` was printed with the interval of `test_r2`. Only a `test_` metric is looked up now.
+
 ## ADR-077 — The post-training surface stops being classification-shaped
 
 **Date:** 2026-08-02
@@ -3048,6 +3058,8 @@ button yet. The standalone trainers gained the same ability in ADR-093.
 
 **Update (2026-12-31): continuing a run keeps its `tests[]`.** The fit writes the whole `run.json` when it ends, with `tests: []`, so a test or a robustness suite recorded while the run was stopped (or while it was being continued) was erased. The record of a fit now goes through `core/run_record_file.write_fit_record`, which reads the entries on disk under the lock that appends use and keeps them. The continuation may have replaced the best checkpoint, and an entry holds no hash of the one it scored, only its time, so each kept entry gains `before_resume: true`; the model card says it in words. It is an added optional field, which the stability rule allows without a new `record_version` (ADR-275), and it is not in the config, so `schema_version` (ADR-039) does not move. A continuation that falls before it trains an epoch leaves the entries unmarked, since the checkpoint is the same (ADR-182). The metrics of the run itself are still replaced by those of the continued training.
 
+**Update (2027-01-01): the best checkpoint is written atomically too.** It was saved over the previous one, by a thread, while the loop already wrote a `resume.pt` naming the new epoch as the best. A process killed in between left a cut `best_model.pth` and a state that vouched for it: the continued run finished, was recorded as completed, dropped its `resume.pt` and only then failed to read the checkpoint. The weights now go to a temporary and are moved into place, in every loop VisionForge owns. The write stays in the thread, so `resume.pt` can still land first; when the best epoch is the state's own epoch, its weights are in `resume.pt`, and resuming writes them to `best_model.pth` again. An epoch that does not improve waits for a pending best before its own `resume.pt`, which could not give those weights back.
+
 ---
 
 ## ADR-093 — Every task can be resumed, each with the state its loop actually owns
@@ -3105,6 +3117,8 @@ Ultralytics path is covered for the two things only it can get wrong: it asks to
 resume from `last.pt`, and a fresh run never asks to resume at all.
 
 **Update (2026-12-31):** Ultralytics strips the optimizer and the epoch from `last.pt` when its loop ends, after a stop too, and `resume=True` over a stripped file starts a new training with only a warning in its log. A stopped run therefore trained again from epoch 1, over its own recorded epochs. The trainer now keeps the bytes of `last.pt` at the epoch where the stop cuts the run and puts them back after Ultralytics' final evaluation, so the file is the state its loop owned. A run that reaches its last epoch keeps the stripped one.
+
+**Update (2027-01-01): the epochs of a continuation that was killed come back from `results.csv`.** `run.json` is written when a fit ends, so a continuation whose process died (a reboot, a kill) left `last.pt` ahead of it, and the next one recorded a history with a hole, a best epoch chosen without the missing ones and fewer epochs than the config asks for. The trainer now completes the history up to the checkpoint's epoch from the `results.csv` Ultralytics appends to every epoch. `run.json` stays the main source: an epoch it holds is never replaced, an epoch past the checkpoint is trained again and not taken, and a row the kill cut short is skipped.
 
 ---
 
@@ -3472,6 +3486,8 @@ the consequence as a measurement.
 
 **Update (2027-01-01): the run page shows the recorded warnings.** They reached `run.json` and the log, but `RunDetail` dropped the field, so a collapsed run opened in the History looked like any other. `GET /api/runs/{id}` now returns `warnings`, each with the `code` and `message` of the record; a record without the field, or with something else in it, gives an empty list, and a damaged entry is skipped. The page lists them right above the metrics, which they qualify, only when there is any. A code the interface knows gets a heading from the i18n dictionaries, and the recorded message stays below it: it says what that run saw (the epoch, the value, what to change) in one sentence, in the language the run was recorded in. An unknown code shows the message alone. A test holds the headings to the codes that `core/training_health.py` and `core/lone_batch.py` write. The content of `run.json` does not change.
 
+**Update (2027-01-01): the collapse check reads the best epoch.** It read the predictions of the last validation, while the checkpoint that is evaluated, exported and shown is the best epoch's. An early minimum of the validation loss followed by overfitting hid a `best_model.pth` that predicts one class, and a late collapse accused a good one. Classification and segmentation now keep the validation of the epoch that improved, in memory. A continuation that never improves has none, since that epoch ran in another fit, so its best checkpoint is validated once more at the end; `resume.pt` does not change. The live confusion matrix still shows the latest epoch.
+
 
 ---
 
@@ -3583,6 +3599,8 @@ paints one class over every pixel, detection finds nothing (mAP@50 of zero).
 R² = −0.157 with predictions spread over 5.95 — bad, but not collapsed, and the
 warning correctly stays quiet. A detector that finds nothing and a segmenter
 whose other classes sit at IoU zero do raise it.
+
+**Update (2027-01-01): the warning is emitted.** `frozen_random_backbone` was written, translated and tested with this ADR, and no trainer called it. The classification, regression and segmentation trainers now count the frozen weights when the training starts and put the warning in the run's `warnings`. A checkpoint in `weights_path` counts as trained weights; `pretrained` does not for the U-Net and for a custom model, which ignore it, so a custom builder that loads weights of its own is warned about too.
 
 
 ---
@@ -4503,6 +4521,8 @@ a seed rewrites its `run.json` and drops `group_id`: it reappears as a loose run
 and the group's aggregates do not update. This is rare, since a seed a stop cut
 is not resumable on its own (ADR-111).
 
+**Update (2027-01-01): the live events follow the same rule.** The event stream still serialised with `json.dumps`, so an epoch with a non-finite metric was sent with a bare `NaN` and the page could not parse it. `_sse_generator` now writes with `dumps_strict`, and the value arrives as `null`.
+
 ## ADR-114 — Profiles are output folders; organisation, not access control
 
 **Date:** 2026-10-10
@@ -5008,6 +5028,8 @@ metric, and the `run.json` id (`<experiment>_<folder>`) where the History shows 
 folder name. A row whose field is absent is now left out (a custom task shows its
 label as architecture and task), the size is the one training used, the status goes
 through the catalog, `None` is `—`, and the id is the folder name.
+
+**Update (2027-01-01): an autoencoder has no pretrained line.** `AnomalyConfig` has `model.pretrained`, on by default, and only the PatchCore backbone reads it, so the card of every autoencoder run said it was pretrained. The line is left out for it, as for a field the task does not have.
 
 ## ADR-117 — "Primeiro treino" for every built-in task
 
@@ -5651,6 +5673,8 @@ already on disk are still listed as before.
 open from it; two K-folds with the same name stay apart. A fold that could not be
 tagged stays a loose run, as a seed does. The detail of a K-fold no longer shows the
 classification block's `cv_aggregate` keys; the same numbers are in `group.aggregates`.
+
+**Update (2027-01-01): a detection K-fold shows its means.** The list finds a K-fold's numbers under `val_<name>` by falling back from a `test_` key, and detection has no test split, so its keys (`map50`, `map50_95`) never fell back and the group was listed with no metric and no aggregate. A missing detection key now reads its `val_` form too. The record did not change, so groups already on disk show their means.
 
 ## ADR-124 — A sweep or a model comparison is a History group of its trials
 
@@ -7065,6 +7089,12 @@ The numbers and the code reading behind this ADR are in the design doc's
   reliable, but it creates and releases a VM per call, which breaks a job
   that uploads, trains and downloads on the same machine.
 
+**Update (2027-01-01): a provider's validation split keeps its name.** The runner set `val_dir` to `val` for every provider, while `download_huggingface` writes the Hub's own split names, `validation` in most datasets, so the job died after paying for the VM and the download. `prepare_config` now takes the first of `val`, `validation`, `valid` and `dev` that exists. A dataset that publishes none of them still fails: cutting one out of the training split is a choice the job does not make for the person.
+
+**Update (2027-01-01): two more local paths.** The refusal covered `model.weights_path` and `model.custom_model`. `classification.checkpoint_path` in evaluate mode and `cross_validation.group_manifest` also name files of this computer, and both failed on the VM after it was allocated. The first is refused the same way. The manifest belongs to the dataset, so one inside its folder (the one picked in the Drive browser, or `data.base_dir`) is sent relative to it, with `/`; one outside is refused.
+
+**Update (2027-01-01): a failed `whoami` is not an answer.** A timeout raised through `GET /api/colab/status` as a 500, and a non-zero exit was cached as "no e-mail reported" until the token changed, so the profile stayed in a queue apart from the others of its account after the network returned. `account` now returns None for both and caches only what the CLI answered.
+
 ## ADR-164 — Colab datasets from the user's Google Drive, with the consent in the GUI
 
 **Date:** 2026-11-06
@@ -8459,6 +8489,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Update (2027-01-01):** the regression and segmentation panels show the same note and the same Revisão row. Their forms keep an imported field they have no control for and send it back on every run, so a YAML with `model.custom_model`, or `model.timm_model` in regression, trained that model while the screen named the builtin one and offered no way to clear it. The segmentation config has no `timm_model`, so only `custom_model` is read there.
 
+**Update (2027-01-01): the exported model card too.** The card read `model.name` on its own, so a timm or custom run was exported as `resnet18` while the History named it right. Both now use one function, `model_architecture`. The card also leaves the pretrained line out for a custom model, which ignores that field.
+
 ## ADR-209 — The cu118, cu121 and cu124 extras are removed
 
 **Date:** 2026-11-17
@@ -9598,6 +9630,8 @@ ships with the next release.
 - *The tus protocol.* A standard for resumable uploads, with a client library; a dependency on each side for what five small routes do.
 - *A separate file per part, joined at the end.* Joining copies the whole archive once more and needs twice its size on disk at the end; writing at the offset needs neither.
 - *`ZipFile.extractall`.* It strips `..` and drive letters instead of refusing them and has no limit on size or ratio; checking every entry first keeps "nothing was unpacked" true.
+
+**Update (2027-01-01): a refused archive gives its room back at once.** The folder's size is remembered for a few seconds (ADR-225), and every deletion drops the figure except two: the archive refused with 422 and the expired upload. The corrected zip, sent right after, was refused with 507 for space already free. Both now drop it.
 ## ADR-245 — In server mode each person has at most `--max-queued` jobs in the queue, and the queue takes turns between people
 
 **Date:** 2026-11-25

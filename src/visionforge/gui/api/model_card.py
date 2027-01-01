@@ -89,6 +89,30 @@ def _identity_lines(run_dir: Path, data: dict[str, Any]) -> list[str]:
     return lines
 
 
+def model_architecture(model: dict[str, Any]) -> str | None:
+    """The architecture a run trained, by the name the researcher would use.
+
+    `custom_model` and `timm_model` replace the builtin when the model is built
+    (utils/config.py), while `model.name` stays in the config at its default: a
+    run of `my_net` used to be listed as resnet18.
+    """
+    for source in ("custom_model", "timm_model"):
+        chosen = model.get(source)
+        if isinstance(chosen, str) and chosen.strip():
+            return chosen.strip()
+    name = model.get("name")
+    return str(name) if name else None
+
+
+def _pretrained(config: dict[str, Any], model: dict[str, Any]) -> Any:
+    """``model.pretrained``, or None when the model built ignores the field."""
+    # In anomaly detection the field is of the PatchCore backbone.
+    autoencoder = config.get("task") == "anomaly" and model.get("name") == "autoencoder"
+    if autoencoder or model.get("custom_model"):
+        return None
+    return model.get("pretrained")
+
+
 def _configuration_lines(config: dict[str, Any], data: dict[str, Any]) -> list[str]:
     """Render only configuration fields recorded by the task."""
     lines: list[str] = []
@@ -107,11 +131,11 @@ def _configuration_lines(config: dict[str, Any], data: dict[str, Any]) -> list[s
     rows: list[tuple[str, Any]] = [
         (
             tr_artifact("card.architecture"),
-            model_cfg.get("name") or task_label,
+            model_architecture(model_cfg) or task_label,
         ),
         ("num_classes", model_cfg.get("num_classes")),
         ("num_targets", model_cfg.get("num_targets")),
-        (tr_artifact("card.pretrained"), model_cfg.get("pretrained")),
+        (tr_artifact("card.pretrained"), _pretrained(config, model_cfg)),
         (
             tr_artifact("card.task"),
             task_label or config.get("task") or data.get("task"),
@@ -224,9 +248,9 @@ def _metric_table_with_cis(metrics: dict[str, Any], cis: dict[str, Any]) -> list
         "|---|---|---|",
     ]
     for k, v in metrics.items():
-        # run.json keys the CIs by bare metric name; the metrics block
-        # prefixes the test-split ones with "test_".
-        ci = cis.get(k.removeprefix("test_"))
+        # run.json keys the CIs by bare metric name, and they are of the test
+        # split: the bare name in the metrics block is the validation's.
+        ci = cis.get(k.removeprefix("test_")) if k.startswith("test_") else None
         interval = f"[{ci['ci_low']:.4f}, {ci['ci_high']:.4f}]" if ci else "—"
         lines.append(f"| {k} | {_card_value(v)} | {interval} |")
     sample = next(iter(cis.values()))
@@ -313,6 +337,8 @@ def _test_lines(data: dict[str, Any]) -> list[str]:
                 lines.append(f"- {tr_artifact('card.test_before_resume')}")
             m = t.get("metrics", {})
             if m:
+                # Without the blank line the table is text of the list above it.
+                lines.append("")
                 lines.append(
                     f"| {tr_artifact('card.metric')} | {tr_artifact('card.value')} |"
                 )

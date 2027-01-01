@@ -12,6 +12,7 @@ the segmentation standard, not by val loss. Reuses ``resolve_device`` and
 from __future__ import annotations
 
 from collections.abc import Callable
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from functools import partial
 from pathlib import Path
@@ -28,6 +29,7 @@ from visionforge.core.cancellation import CancellationToken
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import (
     collapsed_segmentation,
+    frozen_backbone,
     stagnant_loss,
     summarize,
 )
@@ -231,6 +233,10 @@ class SegmentationTrainer(training_loop.GradientTrainerMethods):
     _epoch_result_type = SegmentationEpochResult
     _initial_best = -1.0
     _epoch_fields = ("val_miou", "val_dice", "val_pixel_acc")
+    _last_metrics: SegmentationMetricAccumulator | None = None
+    # The validation of the best checkpoint; None until an epoch of this fit
+    # improves (ADR-099).
+    _best_metrics: SegmentationMetricAccumulator | None = None
 
     def __init__(self, config: SegmentationConfig) -> None:
         self._config = config
@@ -249,6 +255,7 @@ class SegmentationTrainer(training_loop.GradientTrainerMethods):
         resume_dir: Path | None = None,
     ) -> SegmentationTrainResult:
         """Run the segmentation training loop (best checkpoint by val mIoU)."""
+        self._best_metrics = None
         return training_loop.fit_training(
             self,
             model,
@@ -257,7 +264,7 @@ class SegmentationTrainer(training_loop.GradientTrainerMethods):
                 optimizer, progress_callback, cancel_token, resume_dir
             ),
             training_loop.FitServices(
-                _seed_everything, TensorBoardLogger, save_best_checkpoint
+                _seed_everything, TensorBoardLogger, self._save_best
             ),
             training_loop.FitResultAdapter(
                 result_type=SegmentationTrainResult,
@@ -330,21 +337,49 @@ class SegmentationTrainer(training_loop.GradientTrainerMethods):
         )
     )
 
+    def _save_best(
+        self,
+        pool: ThreadPoolExecutor,
+        pending: Future[None] | None,
+        model: nn.Module,
+        path: Path,
+    ) -> Future[None]:
+        """Save the improved weights and keep the validation they had."""
+        self._best_metrics = self._last_metrics
+        return save_best_checkpoint(pool, pending, model, path)
+
+    def _score_best_checkpoint(
+        self,
+        model: nn.Module,
+        model_path: Path,
+        val_loader: Any,
+        criterion: nn.Module,
+    ) -> None:
+        """Validate the best checkpoint again when its epoch ran in another fit."""
+        if self._best_metrics is None:
+            training_loop.with_checkpoint(
+                model,
+                model_path,
+                lambda: self._eval_epoch(model, val_loader, criterion),
+            )
+            self._best_metrics = self._last_metrics
+
     def _training_warnings(
         self, history: list[SegmentationEpochResult]
     ) -> list[dict[str, str]]:
         """Summarize and log training health warnings for the completed run."""
+        # The checkpoint the run delivers, which the last epoch is often not.
+        metrics = self._best_metrics or self._last_metrics
         return training_loop.training_warnings(
             history,
             summarize,
             stagnant_loss,
             additional=lambda: [
                 collapsed_segmentation(
-                    getattr(getattr(self, "_last_metrics", None), "per_class_iou", []),
-                    present_classes=getattr(
-                        getattr(self, "_last_metrics", None), "present_classes", 0
-                    ),
-                )
+                    metrics.per_class_iou if metrics else [],
+                    present_classes=metrics.present_classes if metrics else 0,
+                ),
+                frozen_backbone(self._config, self._frozen_params),
             ],
         )
 
@@ -430,7 +465,7 @@ class SegmentationTrainer(training_loop.GradientTrainerMethods):
         model.eval()
         total_loss = 0.0
         metrics = SegmentationMetricAccumulator(self._num_classes, self._ignore_index)
-        # The collapse check at the end of the fit reads the last validation.
+        # Kept for the collapse check, which reads the best epoch's (_save_best).
         self._last_metrics = metrics
         with torch.no_grad():
             for inputs, targets in loader:

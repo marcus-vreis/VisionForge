@@ -24,7 +24,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -35,6 +34,7 @@ from loguru import logger
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.loader_lifecycle import describe_worker_spawn_failure
 from visionforge.core.run_trackers import TrackerFactory, export_run_record
+from visionforge.core.strict_json import dumps_strict
 from visionforge.gui.api import upload_cleanup
 from visionforge.gui.api.run_events import RunEventLog
 from visionforge.gui.api.run_queue import (
@@ -287,7 +287,8 @@ async def _sse_generator(  # type: ignore[return]
     log = state.log
 
     async for item in log.read(after):
-        yield f"data: {json.dumps(item)}\n\n"
+        # A metric can come back NaN, and a browser refuses the whole event for it.
+        yield f"data: {dumps_strict(item, indent=None)}\n\n"
 
 
 # ── the classification executor ─────────────────────────────────────────────
