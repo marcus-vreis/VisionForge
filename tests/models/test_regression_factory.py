@@ -66,3 +66,17 @@ class TestRegressionFactoryWeights:
         assert isinstance(loaded, nn.Module)
         out = loaded(torch.randn(1, 3, 64, 64))
         assert out.shape == (1, 1)
+
+    def test_weights_of_a_run_with_other_targets(self, tmp_path: Path) -> None:
+        base = RegressionModelFactory.create(make_model_config(num_targets=4))
+        torch.save(base.state_dict(), tmp_path / "reg.pth")
+
+        loaded = RegressionModelFactory.create(
+            make_model_config(num_targets=1, weights_path=tmp_path / "reg.pth")
+        )
+
+        theirs, ours = base.state_dict(), loaded.state_dict()
+        assert ours["fc.weight"].shape == (1, 512)
+        assert torch.equal(
+            ours["layer4.1.conv2.weight"], theirs["layer4.1.conv2.weight"]
+        )

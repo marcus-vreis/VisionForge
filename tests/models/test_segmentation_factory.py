@@ -110,3 +110,33 @@ class TestWeightsAndErrors:
         x = torch.randn(1, 3, 32, 32)
         with torch.no_grad():
             assert segmentation_logits(reloaded(x)).shape == (1, 3, 32, 32)
+
+    @pytest.mark.parametrize(
+        ("name", "heads"),
+        [
+            ("unet", 1),
+            ("deeplabv3_mobilenet_v3_large", 1),
+            ("lraspp_mobilenet_v3_large", 2),
+        ],
+    )
+    def test_weights_of_a_run_with_other_classes(
+        self, tmp_path: Path, name: str, heads: int
+    ) -> None:
+        """LR-ASPP ends in two convolutions, one per branch."""
+        base = _model(name, num_classes=5)
+        torch.save(base.state_dict(), tmp_path / "w.pth")
+        cfg = SegmentationModelConfig.model_validate(
+            {
+                "name": name,
+                "num_classes": 3,
+                "pretrained": False,
+                "weights_path": tmp_path / "w.pth",
+            }
+        )
+
+        loaded = SegmentationModelFactory.create(cfg)
+
+        theirs, ours = base.state_dict(), loaded.state_dict()
+        different = [k for k in ours if ours[k].shape != theirs[k].shape]
+        assert len(different) == 2 * heads
+        assert all(torch.equal(ours[k], theirs[k]) for k in ours if k not in different)

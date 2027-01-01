@@ -326,6 +326,8 @@ An accepted ADR is not rewritten. To change a decision, add a new ADR and move t
 
 **Update (2027-01-01): a file that loads nothing is refused.** The picker lists every `.pt`, and the load is non-strict, so a run's own `resume.pt` (its weights sit under `model`) or the checkpoint of another architecture matched no key and only the log said so. `weights_path` also turns the ImageNet weights off, so the run trained a random network while its config named a checkpoint. `load_local_weights` now raises when no key of the file exists in the model. A partial match still loads, with the missing keys in the log.
 
+**Update (2027-01-01): the output layer may have another size.** The loop this ADR was written for, train on a big dataset and fine-tune on a small one, only worked between datasets with the same number of classes: `strict=False` forgives a missing key, not a shape, and the old head raised torch's `size mismatch`. `load_local_weights` now leaves out a Linear or convolution that differs only in how many values it emits, and logs that the output layer starts untrained. An inner layer of another shape is still an error, now a translated one that names the tensors.
+
 ---
 
 ## ADR-028 — Cross-validation as the second GUI-exposed block

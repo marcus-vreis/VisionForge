@@ -1,12 +1,14 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
+from copy import copy
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import torch
 import torch.nn as nn
 import torchvision.models as tv_models
+from loguru import logger
 
 from visionforge.models.registry import build_custom_model
 from visionforge.models.timm_source import build_timm_model
@@ -101,20 +103,75 @@ def final_linear(model: nn.Module) -> nn.Module | None:
     return last
 
 
+def _without_other_outputs(
+    model: nn.Module, weights: dict[str, Any], weights_path: Path
+) -> dict[str, Any]:
+    """``weights`` without the output layers sized for another number of classes.
+
+    An output layer is told by its shape: a Linear or a convolution that differs
+    only in how many values it emits. Inside the network the next layer reads
+    those values, so its own shape differs elsewhere too.
+
+    Raises:
+        ValueError: a tensor inside the network has another shape.
+    """
+    own = model.state_dict()
+    other = [
+        name
+        for name, value in weights.items()
+        if name in own
+        and isinstance(value, torch.Tensor)
+        and value.shape != own[name].shape
+    ]
+    if not other:
+        return weights
+    modules = dict(model.named_modules())
+    inside = [
+        name
+        for name in other
+        if weights[name].shape[1:] != own[name].shape[1:]
+        or not isinstance(
+            modules.get(name.rpartition(".")[0]), nn.Linear | nn.modules.conv._ConvNd
+        )
+    ]
+    if inside:
+        raise ValueError(
+            tr(
+                "model.checkpoint_other_shapes",
+                path=weights_path,
+                names=", ".join(inside[:3]),
+                n=len(inside),
+            )
+        )
+    logger.warning(
+        "{}: the output layer starts untrained, its size is another ({}).",
+        weights_path,
+        other,
+    )
+    # A copy of the same type: torch keeps layer versions as an attribute of it.
+    fitting = copy(weights)
+    for name in other:
+        del fitting[name]
+    return fitting
+
+
 def load_local_weights(model: nn.Module, weights_path: Path) -> None:
     """Load weights from a local .pth file into the model (non-strict).
 
+    The output layer of a run with another number of classes or targets is left
+    out, so the rest can be fine-tuned (ADR-027).
+
     Raises:
         ValueError: the file holds no weight of this model, which would leave
-            the whole network random: a ``resume.pt``, or another architecture.
+            the whole network random (a ``resume.pt``, another architecture), or
+            a layer inside the network has another shape.
     """
-    from loguru import logger
-
     state_dict = torch.load(str(weights_path), map_location="cpu", weights_only=True)
-    if not isinstance(state_dict, Mapping):
+    if not isinstance(state_dict, dict):
         raise ValueError(tr("model.checkpoint_loads_nothing", path=weights_path))
-    result = model.load_state_dict(state_dict, strict=False)
-    if set(state_dict) <= set(result.unexpected_keys):
+    fitting = _without_other_outputs(model, state_dict, weights_path)
+    result = model.load_state_dict(fitting, strict=False)
+    if set(fitting) <= set(result.unexpected_keys):
         raise ValueError(tr("model.checkpoint_loads_nothing", path=weights_path))
     if result.missing_keys:
         logger.warning("Local weights missing keys: {}", result.missing_keys)

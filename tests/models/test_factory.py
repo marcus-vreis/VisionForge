@@ -6,7 +6,7 @@ import pytest
 import torch
 import torch.nn as nn
 
-from visionforge.models.factory import ModelFactory
+from visionforge.models.factory import ModelFactory, final_linear
 from visionforge.utils.config import ModelConfig
 from visionforge.utils.messages import using_lang
 
@@ -134,3 +134,38 @@ class TestModelFactoryWeights:
 
         loaded = model.state_dict()
         assert all(torch.equal(loaded[k], v) for k, v in partial.items())
+
+    @pytest.mark.parametrize("name", ["resnet18", "vgg16", "vit_b_16"])
+    def test_a_run_with_other_classes_gives_everything_but_its_head(
+        self, tmp_path: Path, name: str
+    ) -> None:
+        """Train on a big dataset, fine-tune on a small one (ADR-027)."""
+        big = ModelFactory.create(make_model_config(name=name, num_classes=5))
+        torch.save(big.state_dict(), tmp_path / "best_model.pth")
+        config = make_model_config(
+            name=name, num_classes=3, weights_path=tmp_path / "best_model.pth"
+        )
+
+        small = ModelFactory.create(config)
+
+        head = final_linear(small)
+        assert isinstance(head, nn.Linear)
+        assert head.out_features == 3
+        theirs, ours = big.state_dict(), small.state_dict()
+        different = [k for k in ours if ours[k].shape != theirs[k].shape]
+        assert len(different) == 2
+        assert all(torch.equal(ours[k], theirs[k]) for k in ours if k not in different)
+
+    def test_a_different_shape_inside_the_network_is_refused(
+        self, tmp_path: Path
+    ) -> None:
+        """resnet50 has layers of resnet18's names and other shapes."""
+        other = ModelFactory.create(make_model_config(name="resnet18"))
+        ckpt = tmp_path / "other.pth"
+        torch.save(other.state_dict(), ckpt)
+
+        with using_lang("pt"), pytest.raises(ValueError, match="outra forma") as error:
+            ModelFactory.create(make_model_config(name="resnet50", weights_path=ckpt))
+
+        assert str(ckpt) in str(error.value)
+        assert "layer1.0.conv1.weight" in str(error.value)

@@ -3874,6 +3874,18 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "resume.pt."
         ),
     },
+    "model.checkpoint_other_shapes": {
+        "pt": (
+            "O checkpoint {path} não serve para esta arquitetura: {n} tensor(es) "
+            "dentro da rede têm outra forma ({names}). Só a camada de saída pode "
+            "mudar de tamanho. Escolha um checkpoint da mesma arquitetura."
+        ),
+        "en": (
+            "The checkpoint {path} does not fit this architecture: {n} tensor(s) "
+            "inside the network have another shape ({names}). Only the output "
+            "layer may change size. Choose a checkpoint of the same architecture."
+        ),
+    },
     # ── config validation and loading (utils/*config.py) ─────────────────────
     # A field name is an identifier and stays as written in both languages.
     "config.path_missing": {
