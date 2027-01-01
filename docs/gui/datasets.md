@@ -15,11 +15,6 @@ formato YOLO), aponte a pasta e clique em **Abrir**. A janela mostra um
 resumo (imagens por divisão, número de classes, avisos) e o botão **Abrir
 laboratório**.
 
-Na detecção, um dos avisos do resumo é o das imagens em subpastas da divisão
-(`images/train/cam1`, por exemplo): ele diz quantas o treino com Ultralytics
-lerá a mais do que as contadas ali, e quantas há em cada divisão. Sem imagens
-em subpastas, o aviso não aparece.
-
 O laboratório abre o dataset em tela cheia, com um menu à esquerda e uma
 ferramenta por vez. **Visão geral** é somente leitura: totais, imagens por
 classe em barras divididas por divisão, uma galeria e os tamanhos das
@@ -27,10 +22,11 @@ imagens. **Voltar** ou Esc devolve à janela.
 
 Na detecção, o explorador conta as imagens que estão direto na pasta da divisão
 (`images/train`). O treino com Ultralytics lê também as subpastas
-(`images/train/cam1`); o resumo avisa quantas imagens ele lerá a mais. **Juntar
-com outro dataset** e **Exportar para COCO** deixam essas imagens de fora e as
-listam, com o motivo `in_subfolder`. Para que entrem, mova-as, com os rótulos,
-para a pasta da divisão.
+(`images/train/cam1`); quando há imagens assim, o resumo avisa quantas ele
+lerá a mais e quantas há em cada divisão. **Juntar com outro dataset** e
+**Exportar para COCO** deixam essas imagens de fora e as listam, com o motivo
+`in_subfolder`. Para que entrem, mova-as, com os rótulos, para a pasta da
+divisão.
 
 ![Laboratório de datasets na Visão geral](../images/vf-datasets-explorer.png)
 
