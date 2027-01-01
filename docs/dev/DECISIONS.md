@@ -4295,6 +4295,8 @@ from the epoch count. It is served now. The `end` event of a stopped run reports
 got, and the overlay reads the difference as the evidence of a stop
 (`lib/run-control.ts`). The trainer now says so where it emits the event.
 
+**Update (2027-01-01): a fold that fell is not continued alone either.** Since ADR-182 a fold whose fit raises leaves a failed `run.json` and its `resume.pt`, and History offered to continue it. The fold's config names the whole dataset, so a regression or segmentation fold went on over the complete training split, held-out images included, and ended as `completed` under the name `_foldN`; a detection fold names a folder the K-fold has removed. The K-fold now drops the resume state of a fold whose fit raised, as it does for one the stop cut. The record and the best checkpoint stay. Classification folds were never offered (their `block` is `cross_validation`).
+
 ---
 
 ## ADR-112 — The History comparison names no winner from a single seed

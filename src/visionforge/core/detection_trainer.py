@@ -369,6 +369,8 @@ class DetectionTrainer:
         self._device_label = self._resolve_device_label()
         # Set by fit() for the duration of a run when filters produced a copy.
         self._images_root: Path | None = None
+        # The folder a fit made, readable when it raised instead of returning it.
+        self.run_dir: Path | None = None
 
     def fit(
         self,
@@ -1221,9 +1223,10 @@ class DetectionTrainer:
 
     def _make_run_dir(self) -> Path:
         """Create the configured timestamped output directory."""
-        return training_loop.make_run_dir(
+        self.run_dir = training_loop.make_run_dir(
             self._config.output.models_dir, self._config.name
         )
+        return self.run_dir
 
     def _render_torchvision_plot(
         self,

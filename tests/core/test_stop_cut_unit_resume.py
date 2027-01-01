@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import torch
 
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.comparison import run_model_comparison
@@ -511,3 +512,154 @@ class TestRealStandaloneKFold:
         assert finished_data["metrics"]["total_epochs"] == EPOCHS
         assert (finished / "best_model.pth").is_file()
         assert _resume_status(finished, finished_data) == (False, EPOCHS)
+
+
+def _fall_in_second_fold(event: dict[str, Any]) -> None:
+    """Progress callback that raises in the second fold's second epoch."""
+    if (event.get("event"), event.get("trial_index"), event.get("epoch")) == (
+        "epoch_end",
+        1,
+        2,
+    ):
+        raise RuntimeError("CUDA out of memory")
+
+
+class TestFailedFold:
+    """A fold that fell is not continued alone either.
+
+    Its config names the whole dataset, not the fold's part, so continuing it
+    would train the later epochs on the images the fold held out.
+    """
+
+    def _assert_not_resumable(self, tmp_path: Path, name: str) -> None:
+        fallen = _fold_dir(tmp_path, name, 1)
+        data = json.loads((fallen / "run.json").read_text(encoding="utf-8"))
+        assert data["status"] == "failed"
+        assert data["error"] == "RuntimeError: CUDA out of memory"
+        assert _resume_status(fallen, data) == (False, EPOCHS)
+
+    def test_regression(self, tmp_path: Path) -> None:
+        from visionforge.blocks.regression_cv import run_regression_cross_validation
+        from visionforge.utils.regression_config import RegressionConfig
+        from visionforge.utils.selftest_data import build_regression_dataset
+
+        config = RegressionConfig.model_validate(
+            {
+                "name": "bad_reg_cv",
+                "model": {"name": "resnet18", "num_targets": 1, "pretrained": False},
+                "data": {
+                    "base_dir": str(build_regression_dataset(tmp_path / "ds")),
+                    "target_columns": ["target"],
+                    "image_size": 32,
+                    "num_workers": 0,
+                    "pin_memory": False,
+                },
+                "training": {"epochs": EPOCHS, "batch_size": 4, "seed": 0},
+                "output": _output_dirs(tmp_path),
+                "device": {"kind": "cpu"},
+            }
+        )
+
+        report = run_regression_cross_validation(
+            config, n_folds=2, progress_callback=_fall_in_second_fold
+        )
+
+        assert [f.status for f in report.folds] == ["success", "failed"]
+        self._assert_not_resumable(tmp_path, "bad_reg_cv")
+        # The best checkpoint of the epochs that ran stays.
+        assert (_fold_dir(tmp_path, "bad_reg_cv", 1) / "best_model.pth").is_file()
+
+    def test_segmentation(self, tmp_path: Path) -> None:
+        from visionforge.blocks.segmentation_cv import (
+            run_segmentation_cross_validation,
+        )
+        from visionforge.utils.segmentation_config import SegmentationConfig
+        from visionforge.utils.selftest_data import build_segmentation_dataset
+
+        config = SegmentationConfig.model_validate(
+            {
+                "name": "bad_seg_cv",
+                "model": {"name": "unet", "num_classes": 3, "pretrained": False},
+                "data": {
+                    "base_dir": str(build_segmentation_dataset(tmp_path / "ds")),
+                    "image_size": 64,
+                    "num_workers": 0,
+                    "pin_memory": False,
+                },
+                "training": {"epochs": EPOCHS, "batch_size": 2, "seed": 0},
+                "output": _output_dirs(tmp_path),
+                "device": {"kind": "cpu"},
+            }
+        )
+
+        report = run_segmentation_cross_validation(
+            config, n_folds=2, progress_callback=_fall_in_second_fold
+        )
+
+        assert [f.status for f in report.folds] == ["success", "failed"]
+        self._assert_not_resumable(tmp_path, "bad_seg_cv")
+
+    def test_detection(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Its fold's dataset is gone as well, so it could not be continued."""
+        from PIL import Image
+
+        from visionforge.blocks.detection_cv import run_detection_cross_validation
+        from visionforge.core import detection_trainer
+        from visionforge.utils.detection_config import DetectionConfig
+
+        class Detector(torch.nn.Module):
+            def __init__(self) -> None:
+                super().__init__()
+                self.weight = torch.nn.Parameter(torch.zeros(1))
+
+            def forward(self, images: Any, targets: Any = None) -> Any:
+                if self.training:
+                    return {"loss": self.weight.sum()}
+                return [
+                    {
+                        "boxes": torch.zeros((0, 4)),
+                        "labels": torch.zeros(0, dtype=torch.int64),
+                        "scores": torch.zeros(0),
+                    }
+                    for _ in images
+                ]
+
+        monkeypatch.setattr(
+            detection_trainer,
+            "build_torchvision_detector",
+            lambda *_a, **_k: Detector(),
+        )
+        for folder in ("images", "labels"):
+            (tmp_path / "ds" / folder / "train").mkdir(parents=True)
+        for i in range(4):
+            image = tmp_path / "ds" / "images" / "train" / f"{i}.png"
+            Image.new("RGB", (32, 32), (i * 40, 90, 120)).save(image)
+            label = tmp_path / "ds" / "labels" / "train" / f"{i}.txt"
+            label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        config = DetectionConfig.model_validate(
+            {
+                "name": "bad_det_cv",
+                "model": {
+                    "backend": "torchvision",
+                    "name": "fasterrcnn_mobilenet_v3_large_fpn",
+                    "num_classes": 1,
+                    "pretrained": False,
+                },
+                "data": {"base_dir": str(tmp_path / "ds")},
+                "training": {
+                    "epochs": EPOCHS,
+                    "batch_size": 2,
+                    "learning_rate": 0.005,
+                    "workers": 0,
+                },
+                "output": _output_dirs(tmp_path),
+                "device": {"kind": "cpu"},
+            }
+        )
+
+        report = run_detection_cross_validation(
+            config, n_folds=2, progress_callback=_fall_in_second_fold
+        )
+
+        assert [f.status for f in report.folds] == ["success", "failed"]
+        self._assert_not_resumable(tmp_path, "bad_det_cv")
