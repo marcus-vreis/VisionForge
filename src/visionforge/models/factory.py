@@ -155,11 +155,17 @@ def _without_other_outputs(
     return fitting
 
 
-def load_local_weights(model: nn.Module, weights_path: Path) -> None:
+def load_local_weights(
+    model: nn.Module, weights_path: Path, run_checkpoint: str = "best_model.pth"
+) -> None:
     """Load weights from a local .pth file into the model (non-strict).
 
     The output layer of a run with another number of classes or targets is left
     out, so the rest can be fine-tuned (ADR-027).
+
+    Args:
+        run_checkpoint: the file, inside a run of this task, that a refusal
+            tells the user to choose.
 
     Raises:
         ValueError: the file is not one ``torch.load`` reads as weights (damaged,
@@ -176,12 +182,17 @@ def load_local_weights(model: nn.Module, weights_path: Path) -> None:
         raise
     except Exception as exc:  # noqa: BLE001 - the damage decides what torch raises
         raise ValueError(tr("model.checkpoint_unreadable", path=weights_path)) from exc
+    loads_nothing = tr(
+        "model.checkpoint_loads_nothing",
+        path=weights_path,
+        run_checkpoint=run_checkpoint,
+    )
     if not isinstance(state_dict, dict):
-        raise ValueError(tr("model.checkpoint_loads_nothing", path=weights_path))
+        raise ValueError(loads_nothing)
     fitting = _without_other_outputs(model, state_dict, weights_path)
     result = model.load_state_dict(fitting, strict=False)
     if set(fitting) <= set(result.unexpected_keys):
-        raise ValueError(tr("model.checkpoint_loads_nothing", path=weights_path))
+        raise ValueError(loads_nothing)
     if result.missing_keys:
         logger.warning("Local weights missing keys: {}", result.missing_keys)
     if result.unexpected_keys:

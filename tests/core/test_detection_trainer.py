@@ -23,7 +23,7 @@ from visionforge.core.training_loop import NonFiniteMetricError
 from visionforge.models.detection_factory import build_torchvision_detector
 from visionforge.utils.config import PreprocessingConfig
 from visionforge.utils.detection_config import DetectionConfig
-from visionforge.utils.messages import using_lang
+from visionforge.utils.messages import Lang, using_lang
 
 
 def _layout(base: Path) -> None:
@@ -1281,6 +1281,30 @@ class TestTorchvisionWeightsPath:
 
         with using_lang("en"), pytest.raises(ValueError, match="could not be read"):
             trainer.fit()
+
+    @pytest.mark.parametrize("lang", ["pt", "en"])
+    def test_the_refusal_names_the_checkpoint_a_detection_run_saves(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, lang: Lang
+    ) -> None:
+        """It sent the user after a file no detection run has."""
+        monkeypatch.setattr(
+            dt_mod, "build_torchvision_detector", lambda *a, **k: _FakeDetector()
+        )
+        config = _tv_config(tmp_path)
+        run = DetectionTrainer(config).fit()
+        assert run.model_path.is_file()
+        saved = run.model_path.relative_to(run.run_dir).as_posix()
+        ckpt = tmp_path / RESUME_FILENAME
+        torch.save({"epoch": 1, "model": _FakeDetector().state_dict()}, ckpt)
+        raw = config.model_dump(mode="json")
+        raw["model"]["weights_path"] = str(ckpt)
+        trainer = DetectionTrainer(DetectionConfig.model_validate(raw))
+
+        with using_lang(lang), pytest.raises(ValueError) as error:
+            trainer.fit()
+
+        assert f" {saved}, " in str(error.value)
+        assert "best_model.pth" not in str(error.value)
 
     def _pretrained_config(self, tmp_path: Path, ckpt: Path | None) -> DetectionConfig:
         raw = _tv_config(tmp_path).model_dump(mode="json")

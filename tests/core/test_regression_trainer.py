@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from pathlib import Path
 from typing import cast
 
@@ -18,6 +19,7 @@ from visionforge.core.regression_trainer import (
     _MetricAccumulator,
 )
 from visionforge.core.training_loop import NonFiniteMetricError
+from visionforge.models.factory import load_local_weights
 from visionforge.utils.regression_config import RegressionConfig
 
 
@@ -135,6 +137,18 @@ class TestRegressionTrainer:
         assert result.total_epochs >= 1
         assert result.best_epoch >= 1
         assert result.model_path.is_file()
+
+    def test_a_refused_checkpoint_is_sent_to_the_file_fit_saves(
+        self, tmp_path: Path
+    ) -> None:
+        """Segmentation saves through the same loop (``fit_training``)."""
+        trainer = RegressionTrainer(_config(tmp_path))
+        result = trainer.fit(DummyRegressor(), FakeRegressionDataModule())
+        ckpt = tmp_path / "other.pth"
+        torch.save({"other": torch.zeros(1)}, ckpt)
+
+        with pytest.raises(ValueError, match=f" {re.escape(result.model_path.name)}, "):
+            load_local_weights(DummyRegressor(), ckpt)
 
     def test_writes_run_json_with_regression_metrics(self, tmp_path: Path) -> None:
         trainer = RegressionTrainer(_config(tmp_path))

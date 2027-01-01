@@ -3884,13 +3884,13 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": (
             "O arquivo {path} não tem nenhum peso desta arquitetura, e o treino "
             "partiria de uma rede aleatória. Escolha um checkpoint da mesma "
-            "arquitetura; numa execução do VisionForge é o best_model.pth, não o "
+            "arquitetura; numa execução do VisionForge é o {run_checkpoint}, não o "
             "resume.pt."
         ),
         "en": (
             "The file {path} has no weight of this architecture, and the training "
             "would start from a random network. Choose a checkpoint of the same "
-            "architecture; in a VisionForge run it is best_model.pth, not "
+            "architecture; in a VisionForge run it is {run_checkpoint}, not "
             "resume.pt."
         ),
     },
