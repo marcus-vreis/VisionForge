@@ -143,6 +143,10 @@ que você escolher.
 O outro dataset precisa ser do mesmo tipo e ter a mesma organização de pastas.
 Cada imagem continua na divisão em que estava. Nenhum dos dois muda.
 
+Na detecção, caixas e polígonos (YOLO-seg) recebem o id da classe no dataset
+novo. Uma imagem cujo rótulo tem uma linha que não é nem um nem outro fica de
+fora e aparece na lista de descartadas da prévia.
+
 ## COCO
 
 **Exportar para COCO** grava as imagens em `images/<divisão>` e um
