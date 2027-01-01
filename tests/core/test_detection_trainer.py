@@ -451,8 +451,10 @@ class TestTorchvisionPath:
         DetectionTrainer(cfg).fit()
 
         assert seen[True] and seen[False]
-        for image in seen[True] + seen[False]:
-            assert torch.equal(image[0], image[1])  # grey: the channels are equal
+        for seen_image in seen[True] + seen[False]:
+            assert torch.equal(
+                seen_image[0], seen_image[1]
+            )  # grey: the channels are equal
         assert list((tmp_path / "models" / "_filtered").iterdir()) == []
 
     def test_writes_results_plot(
