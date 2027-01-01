@@ -1,3 +1,4 @@
+import { decimalOf } from "../../lib/decimal";
 import { FieldLabel } from "./FieldLabel";
 import { FieldError } from "./FieldError";
 import { useFieldAccessibility } from "./useFieldAccessibility";
@@ -68,7 +69,7 @@ export function NumberField({
     // The decimal comma is how a Portuguese form is typed into. The whole text
     // must be a number: parseFloat stops at the first character it does not
     // read, and "0,0005" became 0 with nothing said.
-    let v = Number(raw.replace(",", "."));
+    let v = decimalOf(raw);
     if (!Number.isFinite(v)) v = value;
     if (typeof min === "number") v = Math.max(min, v);
     if (typeof max === "number") v = Math.min(max, v);
