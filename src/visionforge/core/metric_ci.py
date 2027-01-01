@@ -254,6 +254,10 @@ def bootstrap_anomaly_cis(
     ``threshold`` is held fixed rather than recomputed per resample: it is
     derived from the *normal training* score distribution, which makes it part
     of the trained detector, not of the test sample being resampled.
+
+    A resample without an anomalous image has no F1 (recall is 0/0) and is
+    dropped, as the AUROC drops the ones that lose a class; a split without one
+    gets no F1 interval, since the trainer reports no F1 for it either.
     """
     label_arr = np.asarray(labels, dtype=np.int64)
     score_arr = np.asarray(scores, dtype=float)
@@ -280,7 +284,7 @@ def bootstrap_anomaly_cis(
         chunk = min(_chunk_size(n), n_resamples - drawn)
         idx = rng.integers(0, n, size=(chunk, n))
         _, _, _, f1 = _confusion_metrics(label_arr, predicted, idx, 2, "binary")
-        f1_parts.append(f1)
+        f1_parts.append(f1[label_arr[idx].any(axis=1)])
         if both_classes:
             values, usable = _auc_batch(label_arr, positions, n_values, idx)
             auc_parts.append(values[usable])
@@ -288,11 +292,12 @@ def bootstrap_anomaly_cis(
 
     identity = np.arange(n, dtype=np.int64)[None, :]
     _, _, _, f1_point = _confusion_metrics(label_arr, predicted, identity, 2, "binary")
-    out = {
-        "image_f1": _interval(
-            "image_f1", float(f1_point[0]), np.concatenate(f1_parts), confidence, n
+    out: dict[str, MetricCI] = {}
+    f1_values = np.concatenate(f1_parts)
+    if bool(label_arr.any()) and f1_values.size >= 2:
+        out["image_f1"] = _interval(
+            "image_f1", float(f1_point[0]), f1_values, confidence, n
         )
-    }
     if auc_parts:
         merged = np.concatenate(auc_parts)
         auc_point, usable = _auc_batch(label_arr, positions, n_values, identity)

@@ -140,13 +140,32 @@ class TestAnomalyCis:
         for ci in bootstrap_anomaly_cis(labels, scores, 0.5).values():
             assert ci.ci_low <= ci.value <= ci.ci_high, ci
 
-    def test_single_class_split_still_reports_f1(self) -> None:
+    def test_a_split_without_a_defect_has_no_interval(self) -> None:
+        """The trainer reports F1 as None there (0/0), and the AUROC too."""
         labels = np.zeros(40, int)
 
         cis = bootstrap_anomaly_cis(labels, np.full(40, 0.1), 0.5, n_resamples=50)
 
         assert "auroc" not in cis  # undefined without both classes
-        assert "image_f1" in cis
+        assert "image_f1" not in cis
+
+    def test_a_split_of_defects_only_still_reports_f1(self) -> None:
+        labels = np.ones(40, int)
+
+        cis = bootstrap_anomaly_cis(labels, np.full(40, 0.9), 0.5, n_resamples=50)
+
+        assert "auroc" not in cis
+        assert (cis["image_f1"].value, cis["image_f1"].n_resamples) == (1.0, 50)
+
+    def test_a_resample_without_a_defect_is_dropped_from_the_f1(self) -> None:
+        """A perfect detector on 3 defects: F1 is 1 wherever it is defined."""
+        labels = np.array([1] * 3 + [0] * 57)
+        scores = np.where(labels == 1, 0.9, 0.1)
+
+        f1 = bootstrap_anomaly_cis(labels, scores, 0.5, seed=42)["image_f1"]
+
+        assert (f1.value, f1.ci_low, f1.ci_high) == (1.0, 1.0, 1.0)
+        assert 2 <= f1.n_resamples < 1000
 
     def test_length_mismatch_is_rejected(self) -> None:
         with pytest.raises(ValueError, match="same length"):

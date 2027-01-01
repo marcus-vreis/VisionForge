@@ -2182,6 +2182,8 @@ name, so a run written earlier lists as before. The bare names are no longer wri
 
 **Addendum (2026-11-25): a non-finite target is refused at reading, and R² is never invented.** `float()` accepts `nan` and `inf`, so one such cell in a regression CSV reached the metrics. The constant-target guard (`ss_tot > 1e-12`, else 0.0) read a NaN `ss_tot` as "no variance": the test R² came out `0.0` and its interval `[0.0, 1.0]` while MSE was NaN. Both `_regression_metrics` and `_MetricAccumulator` now return NaN R² when `ss_tot` is not finite (parity kept, and NaN predictions already gave NaN), and `RegressionCsvDataset` refuses a non-finite target naming the file, line and column (`regdata.non_finite_target`, PT and EN). Refusing inside `bootstrap_regression_cis` was rejected: it runs after training, so it would fail a finished run instead of reporting the NaN that the accumulator reports.
 
+**Update (2027-01-01): an anomaly resample without a defect has no F1.** The trainer reports `test_image_f1` as `null` when the split has no anomalous image (recall is 0/0), but the interval still scored such a resample 0. With few defects that pulled the lower bound to 0 for a detector that makes no mistake, and a normal-only split carried `image_f1: 0.0 [0.0, 0.0]` beside a `null` metric. Those resamples are now dropped, by the second guard of ADR-074, `n_resamples` counts the ones left, and a split without a defect gets no `image_f1` interval. Intervals already in a `run.json` are not rewritten.
+
 ## ADR-077 — The post-training surface stops being classification-shaped
 
 **Date:** 2026-08-02

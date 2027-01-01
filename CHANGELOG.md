@@ -158,6 +158,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Classificação em várias GPUs: continuar uma run parada falhava com "Missing key(s) in state_dict", porque o estado é gravado sem o prefixo do `DataParallel` e era lido com ele. Agora a run continua da época em que parou. Conferido na CPU com o modelo embrulhado, não em duas GPUs.
 - Comparação de arquiteturas (classificação): a arquitetura que o Parar cortou no meio aparecia no Histórico com "continuar", o que terminaria aquele treino sozinho, fora da comparação. Agora ela não é retomável, como já era nas outras tarefas; o melhor checkpoint dela continua na pasta ([ADR-111](docs/dev/DECISIONS.md)).
 - README dos pacotes do GitHub e do DVC: a tabela de métricas finais parava na oitava coluna sem avisar, e numa execução de regressão ficavam de fora `test_rmse`, `test_mae` e `test_r2`. Agora ela traz todas. A tabela por época continua com as 8 primeiras colunas e passa a dizer quantas havia ([ADR-175](docs/dev/DECISIONS.md)).
+- Detecção de anomalias: o intervalo de 95% do F1 contava como 0 toda reamostra sem imagem anômala, em que o F1 não existe. Com poucos defeitos no teste, um detector sem erros saía com F1 1,0 e intervalo de 0 a 1. Essas reamostras agora são descartadas, como já eram na AUROC, e um teste só de imagens normais, em que o F1 já saía vazio, deixa de trazer o intervalo `0.0 [0.0, 0.0]` ([ADR-076](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
