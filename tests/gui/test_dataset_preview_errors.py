@@ -13,6 +13,8 @@ import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from tests.quality_images import save_broken_png
+
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
@@ -53,6 +55,17 @@ def test_a_corrupt_first_image_is_named_not_a_server_error(
     tmp_path: Path, client: TestClient, route: str
 ) -> None:
     root = _imagefolder(tmp_path / "ds", corrupt_first=True)
+    resp = client.post(f"/api/dataset/{route}", json={"base_dir": str(root)})
+    assert resp.status_code == 400, resp.text
+    assert "a.png" in resp.json()["detail"]
+
+
+@pytest.mark.parametrize("route", ["preview_augment", "preview_preprocess"])
+def test_a_first_image_with_a_broken_chunk_is_named_not_a_server_error(
+    tmp_path: Path, client: TestClient, route: str
+) -> None:
+    root = _imagefolder(tmp_path / "ds")
+    save_broken_png(root / "train" / "good" / "a.png")
     resp = client.post(f"/api/dataset/{route}", json={"base_dir": str(root)})
     assert resp.status_code == 400, resp.text
     assert "a.png" in resp.json()["detail"]

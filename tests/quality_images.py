@@ -28,6 +28,21 @@ def _scene(seed: int) -> Image.Image:
     return image
 
 
+def save_broken_png(path: Path) -> None:
+    """A synthetic RGB PNG whose second data chunk lost its type.
+
+    The header is intact, so it opens and has a size; decoding it makes Pillow
+    raise ``SyntaxError``, not the ``OSError`` of a file cut short.
+    """
+    noise = np.random.default_rng(0).integers(0, 256, (600, 600, 3), dtype=np.uint8)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(noise).save(path)
+    raw = bytearray(path.read_bytes())
+    second = raw.index(b"IDAT", raw.index(b"IDAT") + 4)
+    raw[second : second + 4] = bytes(4)
+    path.write_bytes(raw)
+
+
 def planted_images() -> dict[str, Image.Image]:
     """Name -> image: the ordinary ones, then the three planted.
 

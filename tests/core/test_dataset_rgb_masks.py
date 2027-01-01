@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from tests.quality_images import save_broken_png
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.dataset_derived import REGISTRY_NAME
 from visionforge.core.dataset_rgb_masks import (
@@ -215,6 +216,22 @@ def test_analysis_reports_an_unreadable_mask(ds: Path) -> None:
         "val/masks/c.png",
     ]
     assert analysis.skipped[UNREADABLE_MASK] == 1
+
+
+def test_a_mask_with_a_broken_chunk_is_unreadable_and_the_rest_is_analyzed(
+    ds: Path,
+) -> None:
+    """Pillow raises SyntaxError for it, unlike for a file that is not an image."""
+    save_broken_png(ds / "train" / "masks" / "b.png")
+
+    analysis = _analyze(ds)
+
+    assert [p.mask_rel for p in analysis.pairs] == [
+        "train/masks/a.png",
+        "val/masks/c.png",
+    ]
+    assert analysis.skipped[UNREADABLE_MASK] == 1
+    assert describe_colors(analysis.colors) == FOUND
 
 
 def test_analysis_refuses_a_missing_folder_or_one_without_pairs(tmp_path: Path) -> None:
