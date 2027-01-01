@@ -63,6 +63,7 @@ Os intervalos são bootstrap percentílico sobre as 40 imagens de teste (1000 re
 ### ext
 - **diretório-base:** `d`
 - **data e hora:** t
+
 | Métrica | Valor |
 |---|---|
 | accuracy | 0.5000 |

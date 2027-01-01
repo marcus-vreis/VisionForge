@@ -213,3 +213,21 @@ def test_an_autoencoder_is_not_called_pretrained(name: str, shown: bool) -> None
     card = _card("en", _run(config))
 
     assert ("- **Pretrained:** True" in card) == shown
+
+
+def test_every_table_has_a_blank_line_before_it() -> None:
+    """Right below a list, Markdown reads the table as text of its last item."""
+    test = {
+        "test_id": "t1",
+        "label": "external",
+        "base_dir": "d",
+        "timestamp": "2026-01-01T00:00:00",
+        "metrics": {"accuracy": 0.8},
+    }
+    history = [{"epoch": 1, "val_r2": 0.5}]
+
+    lines = _card("en", _run(_REGRESSION, history=history, tests=[test])).split("\n")
+
+    headers = [i - 1 for i, line in enumerate(lines) if line.startswith("|---")]
+    assert len(headers) == 4  # augmentation, final metrics, history, test run
+    assert [lines[i - 1] for i in headers] == [""] * 4

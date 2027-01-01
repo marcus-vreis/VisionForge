@@ -337,6 +337,8 @@ def _test_lines(data: dict[str, Any]) -> list[str]:
                 lines.append(f"- {tr_artifact('card.test_before_resume')}")
             m = t.get("metrics", {})
             if m:
+                # Without the blank line the table is text of the list above it.
+                lines.append("")
                 lines.append(
                     f"| {tr_artifact('card.metric')} | {tr_artifact('card.value')} |"
                 )
