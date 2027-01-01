@@ -165,3 +165,38 @@ def test_an_unknown_split_is_a_bad_request(tmp_path: Path) -> None:
         )
     assert res.status_code == 400
     assert "holdout" in res.json()["detail"]
+
+
+def test_every_image_the_training_reads_is_predicted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With the real block: a format left out would shrink the split in silence."""
+    import torch
+    from PIL import Image
+    from torchvision.datasets import ImageFolder
+
+    import visionforge.blocks.batch_prediction as block_mod
+    from visionforge.gui.api.label_suspects_run import (
+        LabelSuspectsRequest,
+        execute_label_suspects,
+    )
+    from visionforge.models.factory import ModelFactory
+    from visionforge.utils.config import ModelConfig
+
+    no_gpu = type("Cuda", (), {"available": False})
+    monkeypatch.setattr(block_mod, "check_cuda", no_gpu)
+    dataset = tmp_path / "ds"
+    for name in ("cat", "dog"):
+        (dataset / "val" / name).mkdir(parents=True)
+        for ext in ("png", "webp", "tif", "ppm", "pgm"):
+            mode = "L" if ext == "pgm" else "RGB"
+            Image.new(mode, (32, 32)).save(dataset / "val" / name / f"1.{ext}")
+    run_dir = _run(tmp_path, dataset)
+    model = ModelConfig(name="resnet18", num_classes=2, pretrained=False)
+    torch.save(ModelFactory.create(model).state_dict(), run_dir / "best_model.pth")
+
+    report = execute_label_suspects(run_dir, LabelSuspectsRequest(splits=["val"]))
+
+    val = report["splits"]["val"]
+    assert val["images"] == len(ImageFolder(dataset / "val")) == 10
+    assert val["failed"] == 0
