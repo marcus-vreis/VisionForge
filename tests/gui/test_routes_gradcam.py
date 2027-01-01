@@ -107,6 +107,74 @@ class TestExecuteRunGradcam:
             _execute_run_gradcam(run_dir, request)
 
 
+class TestBinaryGradcam:
+    """A binary run has one logit: its sign, not an argmax, is the class."""
+
+    @staticmethod
+    def _run(tmp: Path, logit: float) -> tuple[Path, Path]:
+        """A one-logit run that always answers ``logit``, and a folder of 'pos'."""
+        run_dir = _make_run_dir(tmp, num_classes=1)
+        ckpt = run_dir / "best_model.pth"
+        state = torch.load(ckpt, weights_only=True)
+        # A small weight keeps a gradient to draw; the bias decides the class.
+        state["fc.weight"].fill_(1e-4)
+        state["fc.bias"].fill_(logit)
+        torch.save(state, ckpt)
+        record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        record["class_names"] = ["neg", "pos"]
+        (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+        (tmp / "in" / "pos").mkdir(parents=True)
+        Image.new("RGB", (40, 40), (90, 120, 30)).save(tmp / "in" / "pos" / "a.png")
+        return run_dir, tmp / "in"
+
+    @pytest.mark.parametrize(
+        ("logit", "expected"), [(5.0, (1, "pos", True)), (-5.0, (0, "neg", False))]
+    )
+    def test_the_sign_of_the_logit_is_the_predicted_class(
+        self, tmp_path: Path, logit: float, expected: tuple[int, str, bool]
+    ) -> None:
+        run_dir, images = self._run(tmp_path, logit)
+        item = _execute_run_gradcam(
+            run_dir, GradCamRequest(input_dir=str(images))
+        ).items[0]
+        assert (item.predicted_class, item.predicted_label, item.correct) == expected
+
+    @pytest.mark.parametrize(
+        ("target", "logit", "score"),
+        [(1, 2.0, 2.0), (0, 2.0, -2.0), (None, 2.0, 2.0), (None, -2.0, 2.0)],
+    )
+    def test_the_map_explains_the_asked_or_the_predicted_class(
+        self, tmp_path: Path, target: int | None, logit: float, score: float
+    ) -> None:
+        from visionforge.gui.api.torch_gradcam import build_gradcam
+
+        run_dir = _make_run_dir(tmp_path, num_classes=1)
+        record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        setup = build_gradcam(
+            record, target_index=target, checkpoint=record["artifacts"]["model"]
+        )
+        assert setup.target_fn(torch.tensor([[logit]])).item() == score
+
+    def test_the_positive_class_can_be_asked_for(self, tmp_path: Path) -> None:
+        run_dir, images = self._run(tmp_path, 5.0)
+        resp = _execute_run_gradcam(
+            run_dir, GradCamRequest(input_dir=str(images), target_class=1)
+        )
+        assert resp.count == 1
+
+
+@pytest.mark.parametrize("target", [-1, 2])
+@pytest.mark.parametrize("num_classes", [1, 2])
+def test_a_class_the_model_does_not_have_is_refused(
+    tmp_path: Path, num_classes: int, target: int
+) -> None:
+    run_dir = _make_run_dir(tmp_path, num_classes=num_classes)
+    input_dir = _make_input_dir(tmp_path, n=1)
+    request = GradCamRequest(input_dir=str(input_dir), target_class=target)
+    with pytest.raises(ValueError, match="de 0 a 1"):
+        _execute_run_gradcam(run_dir, request)
+
+
 def _make_regression_run_dir(tmp: Path) -> Path:
     from visionforge.models.regression_factory import RegressionModelFactory
     from visionforge.utils.regression_config import RegressionModelConfig

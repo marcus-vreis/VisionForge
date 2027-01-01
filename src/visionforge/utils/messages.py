@@ -883,6 +883,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "classification, regression, segmentation)."
         ),
     },
+    "gradcam.target_out_of_range": {
+        "pt": "O modelo não tem a saída {target} para o Grad-CAM: use de 0 a {last}.",
+        "en": "The model has no output {target} for Grad-CAM: use 0 to {last}.",
+    },
     "gradcam.no_conv_layer": {
         "pt": "O modelo não tem uma camada nn.Conv2d para o Grad-CAM usar.",
         "en": "Model has no nn.Conv2d layer to target for Grad-CAM.",
