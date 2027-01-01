@@ -4,6 +4,7 @@
 import { runReplicatedComparison } from "../api/client";
 import type { RunResponse } from "../types/run";
 import type { ReplicatedComparisonPayload } from "./replicated-comparison-form";
+import { withOneTrainingBlock } from "./replicates-launch";
 
 export interface ReplicatedComparisonLaunch {
   body: Record<string, unknown>;
@@ -21,14 +22,13 @@ export function comparisonUnits(payload: ReplicatedComparisonPayload): number {
 /** The body and the submit call for `task`'s replicated-comparison route.
  *
  *  Classification's comparison is a strategy of the GUI, not a block: each
- *  (variant, seed) trains as a single run, so the config goes with
- *  `block: "classification"`, as Réplicas does. */
+ *  (variant, seed) is a single run, so the block goes as Réplicas sends it. */
 export function replicatedComparisonLaunch(
   task: string,
   config: Record<string, unknown>,
   payload: ReplicatedComparisonPayload,
 ): ReplicatedComparisonLaunch {
-  const base = task === "classification" ? { ...config, block: "classification" } : config;
+  const base = task === "classification" ? withOneTrainingBlock(config) : config;
   return {
     body: { config: base, ...payload },
     run: (p) => runReplicatedComparison(task, p),

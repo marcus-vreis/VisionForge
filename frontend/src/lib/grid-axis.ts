@@ -10,6 +10,7 @@
 import type { ControlKind } from "../components/field-renderer";
 import type { Dict } from "../i18n/pt";
 import type { JsonSchema } from "../types/schema";
+import { decimalOf } from "./decimal";
 
 /** Field names never offered as a grid axis even though their control qualifies. */
 export const GRID_EXCLUDED_FIELDS = new Set(["task", "num_classes", "seed"]);
@@ -24,9 +25,8 @@ export function isGridableField(name: string, kind: ControlKind): boolean {
  * inline validation can flag it. Enum values stay as strings. */
 export function coerceGridValue(raw: string, isEnum: boolean): unknown {
   if (isEnum) return raw;
-  const trimmed = raw.trim();
-  const n = Number(trimmed);
-  return trimmed === "" || Number.isNaN(n) ? raw : n;
+  const n = decimalOf(raw);
+  return raw.trim() === "" || Number.isNaN(n) ? raw : n;
 }
 
 /** Validate one candidate grid value against the field schema + known rules.

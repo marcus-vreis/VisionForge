@@ -1937,6 +1937,9 @@ export const en: Dict = {
       needFolder: "Enter the test folder or .csv manifest.",
       starting: "Evaluating the model on the new dataset…",
       recorded: (id: string) => `Test recorded: ${id}`,
+      beforeResume: "before the resume",
+      beforeResumeTitle:
+        "Test recorded before the training was resumed: the checkpoint may have changed since.",
       failed: "Failed to run the test.",
     },
     cv: {

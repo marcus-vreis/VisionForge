@@ -48,10 +48,12 @@ normalização recalibrada", e não "backbone inalterado".
 
 ### Com as estratégias
 
-Transfer learning é um treino simples. Enquanto K-fold, busca, réplicas ou
-comparação replicada está escolhida na etapa [Estratégia](estrategias.md), o
-interruptor fica travado, com o motivo ao lado; volte para **Treino simples**
-para ligá-lo.
+Transfer learning é um treino só. Enquanto K-fold, busca ou comparação de
+modelos está escolhida na etapa [Estratégia](estrategias.md), o interruptor
+fica travado, com o motivo ao lado; volte para **Treino simples** para ligá-lo.
+
+Com **Réplicas** e **Comparação replicada** ele continua disponível: cada seed
+treina com a mesma estratégia de congelamento que está escolhida aqui.
 
 ## Em YAML
 

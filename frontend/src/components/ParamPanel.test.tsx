@@ -258,9 +258,13 @@ describe("classification Réplicas (ADR-056)", () => {
     expect(strategy).toContain(pt.runDetail.metrics.labels.accuracy);
   });
 
-  it("locks transfer learning while Réplicas is picked", () => {
-    const model = section(renderWithReplicates(baseForm, "replicates"), "model");
-    expect(model).toMatch(/<fieldset disabled=""/);
+  it("leaves transfer learning open while Réplicas is picked, and locked by a multi-run block", () => {
+    const model = (data: Record<string, unknown>) =>
+      section(renderWithReplicates(data, "replicates"), "model");
+    expect(model(baseForm)).toContain("<fieldset");
+    expect(model(baseForm)).not.toMatch(/<fieldset disabled=""/);
+    const kfold = { ...baseForm, block: "cross_validation", cross_validation: { n_folds: 5 } };
+    expect(model(kfold)).toMatch(/<fieldset disabled=""/);
   });
 
   it("offers no Réplicas when nothing can launch it", () => {
@@ -300,9 +304,10 @@ describe("classification replicated comparison (ADR-193)", () => {
     expect(on).toContain(pt.replicatedComparisonCard.title);
   });
 
-  it("locks transfer learning while the comparison is picked", () => {
+  it("leaves transfer learning open while the comparison is picked", () => {
     const model = section(renderWithComparison("replicatedComparison"), "model");
-    expect(model).toMatch(/<fieldset disabled=""/);
+    expect(model).toContain("<fieldset");
+    expect(model).not.toMatch(/<fieldset disabled=""/);
   });
 
   it("offers no comparison when nothing can launch it", () => {

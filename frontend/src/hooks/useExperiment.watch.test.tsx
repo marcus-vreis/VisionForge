@@ -3,6 +3,7 @@ import { act, useLayoutEffect } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { json, mount, type Screen } from "../test/dom";
+import { pt } from "../i18n/pt";
 import { useExperiment } from "./useExperiment";
 
 let hook: ReturnType<typeof useExperiment>;
@@ -52,6 +53,23 @@ describe("a submission the server refuses", () => {
     answer = () => json({ detail: why }, 409);
     await act(async () => hook.submit({}));
     expect(hook.error).toBe(why);
+  });
+
+  it("lists every reason of a 422, with the field of those that name one", async () => {
+    answer = () => json({ detail: [
+      { msg: "Value error, escolha um modelo." },
+      { loc: null, msg: "falta o dataset" },
+      { loc: ["body", "training", "epochs"], msg: "deve ser maior que 0" },
+      { loc: ["body", "data"] },
+    ] }, 422);
+    await act(async () => hook.submit({}));
+    expect(hook.validationErrors).toEqual([
+      { field: [], message: "escolha um modelo." },
+      { field: [], message: "falta o dataset" },
+      { field: ["training", "epochs"], message: "deve ser maior que 0" },
+      { field: ["data"], message: pt.errors.validation },
+    ]);
+    expect(hook.error).toBe(pt.experiment.validationFailed(4));
   });
 });
 
