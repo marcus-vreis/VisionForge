@@ -162,11 +162,20 @@ def load_local_weights(model: nn.Module, weights_path: Path) -> None:
     out, so the rest can be fine-tuned (ADR-027).
 
     Raises:
-        ValueError: the file holds no weight of this model, which would leave
+        ValueError: the file is not one ``torch.load`` reads as weights (damaged,
+            or a pickled module), holds no weight of this model, which would leave
             the whole network random (a ``resume.pt``, another architecture), or
             a layer inside the network has another shape.
+        OSError: the system does not open the file.
     """
-    state_dict = torch.load(str(weights_path), map_location="cpu", weights_only=True)
+    try:
+        state_dict = torch.load(
+            str(weights_path), map_location="cpu", weights_only=True
+        )
+    except (OSError, MemoryError):
+        raise
+    except Exception as exc:  # noqa: BLE001 - the damage decides what torch raises
+        raise ValueError(tr("model.checkpoint_unreadable", path=weights_path)) from exc
     if not isinstance(state_dict, dict):
         raise ValueError(tr("model.checkpoint_loads_nothing", path=weights_path))
     fitting = _without_other_outputs(model, state_dict, weights_path)

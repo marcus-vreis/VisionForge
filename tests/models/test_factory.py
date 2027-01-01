@@ -1,3 +1,4 @@
+import random
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -6,9 +7,9 @@ import pytest
 import torch
 import torch.nn as nn
 
-from visionforge.models.factory import ModelFactory, final_linear
+from visionforge.models.factory import ModelFactory, final_linear, load_local_weights
 from visionforge.utils.config import ModelConfig
-from visionforge.utils.messages import using_lang
+from visionforge.utils.messages import Lang, using_lang
 
 
 def make_model_config(**overrides: Any) -> ModelConfig:
@@ -122,6 +123,38 @@ class TestModelFactoryWeights:
 
         assert str(ckpt) in str(error.value)
         assert "best_model.pth" in str(error.value)
+
+    @pytest.mark.parametrize("case", ["empty", "random bytes", "cut", "whole model"])
+    def test_a_file_that_is_no_checkpoint_is_refused(
+        self, tmp_path: Path, case: str
+    ) -> None:
+        """torch answers each with another exception, none of them for the user."""
+        ckpt = tmp_path / "mine.pth"
+        torch.save(nn.Linear(1, 1) if case == "whole model" else {}, ckpt)
+        if case == "empty":
+            ckpt.write_bytes(b"")
+        elif case == "random bytes":
+            ckpt.write_bytes(random.Random(0).randbytes(512))
+        elif case == "cut":
+            ckpt.write_bytes(ckpt.read_bytes()[:-100])
+
+        texts: dict[Lang, str] = {
+            "pt": "não pôde ser lido",
+            "en": "could not be read",
+        }
+        for lang, text in texts.items():
+            with using_lang(lang), pytest.raises(ValueError, match=text) as error:
+                load_local_weights(nn.Linear(1, 1), ckpt)
+            assert str(ckpt) in str(error.value)
+            assert "state_dict" in str(error.value)
+            assert error.value.__cause__ is not None
+
+    def test_a_file_the_system_does_not_open_keeps_its_own_error(
+        self, tmp_path: Path
+    ) -> None:
+        """It may be a good checkpoint, locked or gone."""
+        with pytest.raises(FileNotFoundError):
+            load_local_weights(nn.Linear(1, 1), tmp_path / "gone.pth")
 
     def test_a_partial_checkpoint_still_loads(self, tmp_path: Path) -> None:
         trained = ModelFactory.create(make_model_config())

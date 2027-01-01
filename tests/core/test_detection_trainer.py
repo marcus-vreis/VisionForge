@@ -23,6 +23,7 @@ from visionforge.core.training_loop import NonFiniteMetricError
 from visionforge.models.detection_factory import build_torchvision_detector
 from visionforge.utils.config import PreprocessingConfig
 from visionforge.utils.detection_config import DetectionConfig
+from visionforge.utils.messages import using_lang
 
 
 def _layout(base: Path) -> None:
@@ -1265,6 +1266,21 @@ class TestTorchvisionWeightsPath:
         )
 
         self._start(tmp_path, monkeypatch, 2, resume_dir=run_dir)
+
+    def test_a_file_that_is_no_checkpoint_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ckpt = tmp_path / "mine.pt"
+        torch.save(nn.Linear(1, 1), ckpt)
+        monkeypatch.setattr(
+            dt_mod, "build_torchvision_detector", lambda *a, **k: nn.Linear(1, 1)
+        )
+        raw = _tv_config(tmp_path).model_dump(mode="json")
+        raw["model"] |= {"pretrained": False, "weights_path": str(ckpt)}
+        trainer = DetectionTrainer(DetectionConfig.model_validate(raw))
+
+        with using_lang("en"), pytest.raises(ValueError, match="could not be read"):
+            trainer.fit()
 
     def _pretrained_config(self, tmp_path: Path, ckpt: Path | None) -> DetectionConfig:
         raw = _tv_config(tmp_path).model_dump(mode="json")

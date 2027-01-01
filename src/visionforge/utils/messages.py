@@ -3868,6 +3868,18 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "enlarges the image without adding detail."
         ),
     },
+    "model.checkpoint_unreadable": {
+        "pt": (
+            "O checkpoint {path} não pôde ser lido: o arquivo está danificado ou "
+            "guarda o modelo inteiro, e não só os pesos. Escolha um arquivo gravado "
+            "com torch.save(model.state_dict(), ...)."
+        ),
+        "en": (
+            "The checkpoint {path} could not be read: the file is damaged or holds "
+            "the whole model instead of its weights only. Choose a file saved with "
+            "torch.save(model.state_dict(), ...)."
+        ),
+    },
     "model.checkpoint_loads_nothing": {
         "pt": (
             "O arquivo {path} não tem nenhum peso desta arquitetura, e o treino "
