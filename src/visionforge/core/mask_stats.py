@@ -34,7 +34,7 @@ from PIL import Image
 from scipy import ndimage
 
 from visionforge.core.cancellation import CancellationToken, is_cancelled
-from visionforge.core.image_quality import QualityTally
+from visionforge.core.image_quality import DECODE_ERRORS, QualityTally
 
 # Same lists as the trainer's reader (core/segmentation_data.py), kept here so
 # the analysis does not import torch.
@@ -140,7 +140,7 @@ class MaskTally:
             with Image.open(pair.mask) as mk:
                 mode, mask_size = mk.mode, mk.size
                 values = None if mode in ("RGB", "RGBA") else np.asarray(mk)
-        except (OSError, ValueError, Image.DecompressionBombError):
+        except DECODE_ERRORS:
             self.unreadable += 1
             self._example("unreadable", pair)
             return
