@@ -2000,6 +2000,9 @@ export const pt = {
       needFolder: "Informe a pasta de teste ou o manifesto .csv.",
       starting: "Avaliando modelo no novo dataset…",
       recorded: (id: string) => `Teste registrado: ${id}`,
+      beforeResume: "antes da retomada",
+      beforeResumeTitle:
+        "Teste anterior à retomada do treino: o checkpoint pode ter mudado depois.",
       failed: "Falha no teste.",
     },
     cv: {

@@ -42,15 +42,29 @@ describe("replicatesLaunch (ADR-056)", () => {
     expect((sent["config"] as Record<string, unknown>)["block"]).toBe("classification");
   });
 
-  it("keeps the classification block even when the form still names another", () => {
+  it.each(["cross_validation", "grid_search", "random_search", "model_comparison", undefined])(
+    "trains the classification block when the form still names %s, which is not one training",
+    (block) => {
+      const { body } = replicatesLaunch(
+        "classification",
+        { ...classificationForm, block },
+        { metric: "accuracy", n_replicates: 5 },
+      );
+
+      expect((body["config"] as Record<string, unknown>)["block"]).toBe("classification");
+      expect(body["n_replicates"]).toBe(5);
+    },
+  );
+
+  it("sends the transfer learning the form asks for", () => {
+    const transfer_learning = { mode: "fine_tuning", backbone_lr_multiplier: 0.1 };
     const { body } = replicatesLaunch(
       "classification",
-      { ...classificationForm, block: "transfer_learning" },
+      { ...classificationForm, block: "transfer_learning", transfer_learning },
       { metric: "accuracy", n_replicates: 5 },
     );
 
-    expect((body["config"] as Record<string, unknown>)["block"]).toBe("classification");
-    expect(body["n_replicates"]).toBe(5);
+    expect(body["config"]).toMatchObject({ block: "transfer_learning", transfer_learning });
   });
 
   it("leaves a standalone task's config as it came", () => {

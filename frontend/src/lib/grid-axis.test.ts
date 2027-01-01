@@ -41,8 +41,15 @@ describe("coerceGridValue", () => {
     expect(coerceGridValue(" 32 ", false)).toBe(32);
   });
 
+  it("reads the decimal comma, like the number fields", () => {
+    expect(coerceGridValue("0,5", false)).toBe(0.5);
+    expect(coerceGridValue(" 0,0005 ", false)).toBe(0.0005);
+  });
+
   it("keeps non-numeric text as string for inline validation", () => {
     expect(coerceGridValue("abc", false)).toBe("abc");
+    // One field holds one value: a list is not read as a number.
+    expect(coerceGridValue("0,5, 0,7", false)).toBe("0,5, 0,7");
   });
 
   it("never coerces enum values", () => {
