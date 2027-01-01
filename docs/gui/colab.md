@@ -107,7 +107,9 @@ Respostas de erro que o código define:
     validação e teste da config dentro;
   - `provider`: um dataset público que a VM baixa sozinha (`torchvision` ou
     `huggingface`), com `dataset` e `limit` opcional; nenhuma credencial sai
-    deste computador;
+    deste computador. As divisões são as que o dataset publica: `train`, `test`
+    e, para a validação, `val`, `validation`, `valid` ou `dev`. Sem nenhuma
+    dessas quatro, o job falha ao preparar os dados;
   - `drive`: uma pasta dentro do Google Drive para desktop (ADR-164): a
     escolhida no painel (`path`) ou, com `path` vazio, a pasta do dataset da
     própria config.

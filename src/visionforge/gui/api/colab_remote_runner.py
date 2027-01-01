@@ -34,6 +34,8 @@ BUNDLE_NAME = "run-bundle.zip"
 # Mounted by `colab drivemount` before this script runs (ADR-164).
 DRIVE_ROOT = Path("/content/drive/MyDrive")
 DRIVE_RUNS = DRIVE_ROOT / "VisionForge" / "runs"
+# What a downloaded dataset may call its validation split, in order of preference.
+VALIDATION_NAMES = ("val", "validation", "valid", "dev")
 
 
 def emit(event: dict[str, Any]) -> None:
@@ -149,8 +151,10 @@ def prepare_config(
     data = cfg.setdefault("data", {})
     data["base_dir"] = str(base_dir)
     if source_kind == "provider":
-        # The provider download writes train/val/test, whatever the local names were.
-        data.update(train_dir="train", val_dir="val", test_dir="test")
+        # The download writes the source's own splits, whatever the local names
+        # were, and the sources do not agree on what the validation one is called.
+        val = next((n for n in VALIDATION_NAMES if (base_dir / n).is_dir()), "val")
+        data.update(train_dir="train", val_dir=val, test_dir="test")
     data["num_workers"] = min(int(data.get("num_workers") or 0), os.cpu_count() or 1)
     outputs = REMOTE_ROOT / "outputs"
     cfg["output"] = {

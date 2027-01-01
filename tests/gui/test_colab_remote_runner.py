@@ -14,11 +14,13 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image as PilImage
 
 import visionforge.core.experiment_bundle as experiment_bundle
 import visionforge.gui.api.colab_jobs as cj
 import visionforge.gui.api.dataset_download as dataset_download
 import visionforge.utils.config as vf_config
+from visionforge.core.data import DataModule
 from visionforge.gui.api import colab_remote_runner as runner
 
 
@@ -143,6 +145,62 @@ class TestFetchDataset:
         )
 
         assert received[0]["limit"] is None
+
+
+class TestValidationSplitOfAProvider:
+    """The providers keep the split names of the source; "val" was assumed."""
+
+    @pytest.mark.parametrize("name", ["val", "validation", "valid", "dev"])
+    def test_a_hub_dataset_trains_whatever_it_calls_validation(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+    ) -> None:
+        image = type("Image", (), {})()
+        label = SimpleNamespace(names=["cat", "dog"])
+        rows = [
+            {"image": PilImage.new("RGB", (8, 8)), "label": i % 2} for i in range(4)
+        ]
+
+        class Split(list[dict[str, Any]]):
+            features = {"image": image, "label": label}
+
+        monkeypatch.setattr(
+            "visionforge.gui.api.dataset_download._resolve_hf_revision",
+            lambda *a: "sha",
+        )
+        monkeypatch.setitem(
+            sys.modules,
+            "datasets",
+            SimpleNamespace(
+                load_dataset=lambda *a, **k: {
+                    split: Split(rows) for split in ("train", name, "test")
+                }
+            ),
+        )
+        base = runner.fetch_dataset(
+            {"kind": "provider", "provider": "huggingface", "dataset": "owner/ds"},
+            tmp_path,
+        )
+
+        cfg = runner.prepare_config(
+            {
+                "name": "r",
+                "task": "multiclass",
+                "model": {"num_classes": 2, "pretrained": False},
+                "data": {"base_dir": "C:/datasets/x", "val_dir": "va"},
+            },
+            base,
+            "provider",
+        )
+
+        data = DataModule(vf_config.ExperimentConfig.model_validate(cfg))
+        assert len(data.val_loader().dataset) == 4  # type: ignore[arg-type]
+
+    def test_other_sources_keep_the_name_of_the_config(self, tmp_path: Path) -> None:
+        (tmp_path / "validation").mkdir()
+
+        cfg = runner.prepare_config({"data": {"val_dir": "va"}}, tmp_path, "drive")
+
+        assert cfg["data"]["val_dir"] == "va"
 
 
 class FakeBlock:

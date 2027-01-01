@@ -7081,6 +7081,8 @@ The numbers and the code reading behind this ADR are in the design doc's
   reliable, but it creates and releases a VM per call, which breaks a job
   that uploads, trains and downloads on the same machine.
 
+**Update (2027-01-01): a provider's validation split keeps its name.** The runner set `val_dir` to `val` for every provider, while `download_huggingface` writes the Hub's own split names, `validation` in most datasets, so the job died after paying for the VM and the download. `prepare_config` now takes the first of `val`, `validation`, `valid` and `dev` that exists. A dataset that publishes none of them still fails: cutting one out of the training split is a choice the job does not make for the person.
+
 ## ADR-164 — Colab datasets from the user's Google Drive, with the consent in the GUI
 
 **Date:** 2026-11-06
