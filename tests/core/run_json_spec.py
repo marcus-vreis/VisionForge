@@ -135,6 +135,13 @@ FIELDS: dict[str, Field] = {
     "group_id": _f(
         str, (), "`core/run_groups`, on each child run of a group", "v0.13.0"
     ),
+    # Only a fold carries these two: alone it is no whole training (ADR-268).
+    "group_kind": _f(
+        str, (), "`core/run_groups`, on each fold's run of a K-fold", UNRELEASED
+    ),
+    "fold": _f(
+        int, (), "`core/run_groups`, on each fold's run of a K-fold", UNRELEASED
+    ),
     "origin": _f(
         dict, (), "`core/experiment_bundle.import_experiment_bundle`", "v0.21.0"
     ),
@@ -319,7 +326,8 @@ READS: dict[str, frozenset[str]] = {
     "zenodo": frozenset("* artifacts experiment record_version".split()),
     "trackers": frozenset("config history record_version status stopped task".split()),
     "bundle and reproduce": frozenset(
-        "artifacts block config group record_version run_dir stopped task".split()
+        "artifacts block config experiment group group_id group_kind record_version "
+        "run_dir stopped task".split()
     ),
 }
 # Readers the spy cannot observe (they open the file inside a request or a trainer);
@@ -334,7 +342,7 @@ STATIC_READERS: dict[str, tuple[str, ...]] = {
     ),
     "artifacts": ("evaluation routes", "detection export and test"),
     "class_names": ("evaluation routes",),
-    "dataset_fingerprint": ("resume", "dataset badge"),
+    "dataset_fingerprint": ("resume", "dataset badge", "reproduce (dataset report)"),
     "history": ("MLflow, W&B, Comet",),
     "stopped": ("MLflow, W&B, Comet",),
     "id": ("run lookup",),
@@ -347,6 +355,7 @@ STATIC_READERS: dict[str, tuple[str, ...]] = {
     "environment": ("reproduce (environment diff)",),
     "device_used": ("reproduce (environment diff)",),
     "user_code": ("reproduce (user-code report)",),
+    "fold": ("reproduce (the refusal of a fold)",),
     # Checked where the file is opened, before the record is handed on (ADR-275).
     "record_version": (
         "history list and detail (file read)",

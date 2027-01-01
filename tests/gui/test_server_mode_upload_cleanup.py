@@ -13,6 +13,7 @@ import importlib
 import io
 import json
 import os
+import shutil
 import textwrap
 import threading
 import time
@@ -323,6 +324,104 @@ def test_the_dataset_stays_while_another_job_of_theirs_uses_it(
     assert not (own / "beans").exists()
     entries = _run_json(tmp_path, ANA, "second")["dataset_cleanup"]
     assert [e["status"] for e in entries] == ["deleted"]
+
+
+def _cancel(client: TestClient, run_id: str) -> None:
+    answer = client.delete(f"/api/queue/{run_id}", headers=ANA)
+    assert answer.status_code == 200, answer.text
+
+
+def _keep_for_two(
+    client: TestClient, tmp_path: Path, trainer: _Trainer
+) -> tuple[Path, str, str]:
+    """A marked dataset already trained on and kept for two jobs that wait.
+
+    Another run, on a dataset of its own, holds the queue: (own, job 1, job 2).
+    """
+    own = _own(client, tmp_path, ANA)
+    _upload(client, ANA, "beans", delete_after_run=True)
+    _upload(client, ANA, "other", delete_after_run=False)
+    first = _submit(client, ANA, "first", own / "beans")
+    _submit(client, ANA, "between", own / "other")
+    trainer.wait_for(1)
+    waiting = _submit(client, ANA, "second", own / "beans")
+    trainer.release("first")
+    _wait_ended(first)
+    trainer.wait_for(2)
+    assert trainer.started == ["first", "between"]
+    last = _submit(client, ANA, "third", own / "beans")
+    assert (own / "beans").is_dir()
+    return own, waiting, last
+
+
+def test_cancelling_the_last_job_that_kept_it_lets_the_dataset_go(
+    client: TestClient, tmp_path: Path, trainer: _Trainer
+) -> None:
+    own, second, third = _keep_for_two(client, tmp_path, trainer)
+
+    _cancel(client, second)
+    assert (own / "beans").is_dir()  # the third job still names it
+    assert upload_cleanup.is_marked(own, "beans")
+
+    _cancel(client, third)
+    _wait(lambda: not (own / "beans").exists(), "no job uses it: it should go")
+    assert _listed(client, ANA) == {"other": False}
+    # The run that trained on it says what became of it, as if it had been alone.
+    _wait(
+        lambda: "dataset_cleanup" in _run_json(tmp_path, ANA, "first"),
+        "the deletion is in no run.json",
+    )
+    (entry,) = _run_json(tmp_path, ANA, "first")["dataset_cleanup"]
+    assert (entry["dataset"], entry["status"]) == ("beans", "deleted")
+
+
+def test_cancelling_a_job_before_any_training_keeps_its_dataset(
+    client: TestClient, tmp_path: Path, trainer: _Trainer
+) -> None:
+    own = _own(client, tmp_path, ANA)
+    _upload(client, ANA, "beans", delete_after_run=True)
+    _upload(client, ANA, "other", delete_after_run=False)
+    _submit(client, ANA, "busy", own / "other")
+    trainer.wait_for(1)
+    _cancel(client, _submit(client, ANA, "only", own / "beans"))
+    assert _listed(client, ANA) == {"beans": True, "other": False}
+    assert (own / "beans" / "train").is_dir()
+
+
+def test_a_new_dataset_of_a_kept_ones_name_is_not_taken_for_it(
+    client: TestClient, tmp_path: Path, trainer: _Trainer
+) -> None:
+    own, second, third = _keep_for_two(client, tmp_path, trainer)
+    # By hand in the folder, as an administrator would; then sent again.
+    shutil.rmtree(own / "beans")
+    _upload(client, ANA, "beans", delete_after_run=True)
+    _cancel(client, second)
+    _cancel(client, third)
+    # No training has read this one yet.
+    assert _listed(client, ANA) == {"beans": True, "other": False}
+
+
+def test_a_cancelled_jobs_dataset_the_system_refuses_to_delete_stays_marked(
+    client: TestClient,
+    tmp_path: Path,
+    trainer: _Trainer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    own, second, third = _keep_for_two(client, tmp_path, trainer)
+    _cancel(client, second)
+
+    def refuse(src: Any, dst: Any) -> None:
+        raise PermissionError(13, "in use")
+
+    monkeypatch.setattr(upload_cleanup.os, "rename", refuse)
+    _cancel(client, third)
+    _wait(
+        lambda: "dataset_cleanup" in _run_json(tmp_path, ANA, "first"),
+        "the refusal is in no run.json",
+    )
+    (entry,) = _run_json(tmp_path, ANA, "first")["dataset_cleanup"]
+    assert (entry["status"], entry["error"]) == ("failed", "in use")
+    assert _listed(client, ANA) == {"beans": True, "other": False}
 
 
 def test_no_run_is_accepted_on_a_dataset_that_is_going(

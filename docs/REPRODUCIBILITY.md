@@ -205,6 +205,18 @@ regressão, segmentação ou detecção (seções abaixo).
   campo reproduz como antes e o log diz que não há hash para comparar. Só o
   arquivo que define a tarefa ou o modelo entra no hash; um módulo que ele
   importa não entra (ADR-266).
+- **Dataset usado:** o `run.json` guarda um fingerprint da pasta do dataset
+  (caminhos e tamanhos dos arquivos), e o JSON do `reproduce` traz em `dataset` a
+  comparação dele com o do treino novo: `status` `same`, `different` ou `unknown`
+  (com `reason`), e de cada lado `digest`, `method`, `n_files` e `total_bytes`. Com
+  `different`, o log avisa: o `delta` e o veredito medem também a troca de dados.
+  É só informação, como `user_code`: nada é recusado, e o veredito e o código de
+  saída não mudam. Sai `unknown` numa comparação pareada, num K-fold de detecção e
+  num sweep que varia o dataset, porque o registro do grupo guarda só o
+  fingerprint do primeiro treino; num registro sem fingerprint; quando a saída
+  fica dentro da pasta do dataset; e num YOLO do Ultralytics cujas pastas diferem
+  em até 3 arquivos, porque ele grava um cache de rótulos dentro do dataset e o
+  tamanho desse cache muda com o caminho da pasta (ADR-210).
 
 - **Semente:** num run único, a semente registrada (ou `--seed`). Num conjunto
   de réplicas, `--seed` precisa ser uma das sementes do conjunto; sem ela, vale
@@ -223,7 +235,7 @@ regressão, segmentação ou detecção (seções abaixo).
 
 A saída padrão é um único JSON com `bundle`, `kind`, `seed`, `run_dir`,
 `environment_diff` (versões de Python, torch, torchvision e VisionForge e o
-dispositivo, registrados e atuais) e, por métrica, `recorded`, `reproduced`,
+dispositivo, registrados e atuais), `user_code`, `dataset` e, por métrica, `recorded`, `reproduced`,
 `delta`, `ci95`, `pi95` e `inside`. As métricas são as finais do teste (ou da
 validação, quando a tarefa não tem teste). Nas réplicas, `recorded` é o valor
 da mesma semente. Um run ou uma réplica que foi parado antes do fim não serve de
@@ -352,6 +364,12 @@ desta seção.
 - **Bundle antigo:** um K-fold gravado antes desses campos sai com código 2,
   antes de procurar o dataset, com uma mensagem que nomeia os campos que
   faltam. Rodar o K-fold de novo com esta versão gera um bundle reproduzível.
+- **Um fold sozinho:** o bundle da execução de um só fold sai com código 2, com o
+  id do K-fold a que ele pertence: um treino comum leria a divisão de treino
+  inteira, não a parte daquele fold. O `run.json` do fold guarda `group_kind` e
+  `fold` para isso. Um fold de regressão, segmentação ou detecção gravado antes
+  desses campos só tem o nome (`<nome>_fold0`); ele é treinado como um run único,
+  com um aviso no log e em `possible_fold` no JSON.
 - **Classificação:** o K-fold de classificação (bloco `cross_validation`) segue
   a mesma regra (ADR-271). Ele também sorteia os folds por `stratified`
   (`StratifiedKFold` ou `KFold`) e, quando há, pelo CSV de grupos

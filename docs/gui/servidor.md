@@ -628,7 +628,10 @@ o próximo treino" (ADR-249).
 - Uma estratégia (K-fold, busca, comparação, réplicas) conta como um treino só:
   o dataset sai quando ela inteira termina.
 - Se outro treino seu que usa o mesmo dataset ainda estiver rodando ou na
-  fila, ele fica até o último desses terminar.
+  fila, ele fica até o último desses terminar. Se o último for cancelado antes
+  de começar, o dataset é apagado no cancelamento, e o registro vai para o
+  treino que já o usou. Cancelar um treino cujo dataset nenhum treino usou ainda
+  não apaga nada.
 - O treino diz o que foi apagado: uma linha no resultado e no Histórico
   ("O dataset beans (3,0 GB) foi apagado depois deste treino…"), e a chave
   `dataset_cleanup` no `run.json`, com a pasta relativa ao perfil

@@ -283,6 +283,7 @@ def test_the_report_gives_the_validation_delta_and_no_verdict(tmp_path: Path) ->
         "run_dir",
         "environment_diff",
         "user_code",
+        "dataset",
         "mode",
         "ranked_by",
         "metric_direction",

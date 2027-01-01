@@ -19,6 +19,11 @@ Rules worth knowing:
 * An image whose bytes are in both datasets is kept once, from A. If A's copy does
   not survive the mapping, B's copy is kept instead, so nothing is lost to a
   duplicate of something the user discarded.
+* A label row is a box or a YOLO-seg polygon, which the training turns into a box;
+  both get the new class id. An image whose label has any other row stays out and
+  is listed: copying the file would keep the ids of its old dataset.
+* A YOLO image in a subfolder of its split is not merged; it is listed as dropped
+  (``in_subfolder``), because the training on the source does read it.
 * The class order is A's surviving targets in A's order, then the new targets of
   B in B's order, ids renumbered from 0.
 * Only dataset content is carried (images, YOLO labels, the class list and the
@@ -58,6 +63,7 @@ from visionforge.core.dataset_explorer import (
     DatasetIndex,
     ExplorerImage,
     ExplorerTask,
+    LeftOut,
     build_index,
 )
 from visionforge.core.dataset_fingerprint import fingerprint_dataset
@@ -75,6 +81,7 @@ SIDES = ("a", "b")
 # Why an image of a source stays out. The codes are the keys the page translates.
 DISCARDED_CLASS = "discarded_class"
 ALL_BOXES_DISCARDED = "all_boxes_discarded"
+BAD_LABEL = "bad_label"
 
 # ``{"a": {class: target or None}, "b": {...}}``; ``None`` discards the class.
 MappingInput = Mapping[str, Mapping[str, str | None]]
@@ -106,8 +113,11 @@ class MergeImage:
     # Classification: ``(folder,)``. Detection: the class name of every box.
     classes: tuple[str, ...]
     label_rel: str | None = None
-    # Detection only: ``(id in its own dataset, "cx cy w h")`` per valid row.
+    # Detection only: ``(id in its own dataset, the rest of the row)`` per object,
+    # a box or a polygon.
     rows: tuple[tuple[int, str], ...] = ()
+    # Detection only: every row of the label was understood.
+    label_ok: bool = True
     # Images of B only: indices (in A's list) of the A images with the same bytes.
     dup_of: tuple[int, ...] = ()
 
@@ -137,6 +147,8 @@ class MergeAnalysis:
     repeated_within: dict[str, int] = field(default_factory=dict)
     # Groups of class names that differ only by case or spacing.
     similar_names: list[list[str]] = field(default_factory=list)
+    # Images of each source that the index does not read (counted in ``found``).
+    left_out: dict[str, list[LeftOut]] = field(default_factory=dict)
 
 
 # ── reading ───────────────────────────────────────────────────────────────────
@@ -156,28 +168,38 @@ def check_sources(a_root: Path, b_root: Path) -> None:
         raise MergeError("merge.datasets_overlap")
 
 
-def _read_rows(path: Path) -> tuple[tuple[int, str], ...]:
-    """The valid ``id cx cy w h`` rows of a YOLO label (others are ignored)."""
+def _read_row(line: str) -> tuple[int, str] | None:
+    """``(class id, rest)`` of a box or polygon row; None for anything else.
+
+    A polygon is a class id and three points or more, as in YOLO-seg; its
+    coordinates are kept as they were written.
+    """
+    parts = line.split()
+    coordinates = len(parts) - 1
+    if coordinates != 4 and (coordinates < 6 or coordinates % 2):
+        return None
+    try:
+        values = [float(p) for p in parts]
+    except ValueError:
+        return None
+    class_id = values[0]
+    if not all(math.isfinite(v) for v in values) or class_id < 0:
+        return None
+    if class_id != int(class_id):
+        return None
+    rest = " ".join(parts[1:]) if coordinates == 4 else line.split(maxsplit=1)[1]
+    return int(class_id), rest
+
+
+def _read_rows(path: Path) -> tuple[tuple[int, str], ...] | None:
+    """The objects of a YOLO label, or None if any row of it is something else."""
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeDecodeError):
-        return ()
-    rows: list[tuple[int, str]] = []
-    for line in text.splitlines():
-        parts = line.split()
-        if len(parts) != 5:
-            continue
-        try:
-            values = [float(p) for p in parts]
-        except ValueError:
-            continue
-        class_id = values[0]
-        if not all(math.isfinite(v) for v in values) or class_id < 0:
-            continue
-        if class_id != int(class_id):
-            continue
-        rows.append((int(class_id), " ".join(parts[1:])))
-    return tuple(rows)
+        return None
+    rows = [_read_row(line) for line in text.splitlines() if line.strip()]
+    understood = [row for row in rows if row is not None]
+    return tuple(understood) if len(understood) == len(rows) else None
 
 
 def _make_image(
@@ -190,12 +212,14 @@ def _make_image(
     path = index.root / image.rel
     stat = path.stat()
     classes = image.classes
-    rows: tuple[tuple[int, str], ...] = ()
+    rows: tuple[tuple[int, str], ...] | None = ()
     if index.task == _DETECTION:
         names = index.class_names
         if image.label_rel is not None:
             rows = _read_rows(index.root / image.label_rel)
-        classes = tuple(names[i] if i < len(names) else f"class_{i}" for i, _ in rows)
+        classes = tuple(
+            names[i] if i < len(names) else f"class_{i}" for i, _ in rows or ()
+        )
     return MergeImage(
         side=side,
         split=image.split,
@@ -205,7 +229,8 @@ def _make_image(
         mtime_ns=stat.st_mtime_ns,
         classes=classes,
         label_rel=image.label_rel,
-        rows=rows,
+        rows=rows or (),
+        label_ok=rows is not None,
         dup_of=dup_of,
     )
 
@@ -251,6 +276,9 @@ def _source_classes(
         if not image.dup_of:
             counts.update(set(image.classes))
     names = list(index.class_names)
+    # The index numbers classes by the box rows; a polygon may have a higher id.
+    last = max((i for image in images for i, _ in image.rows), default=-1)
+    names += [f"class_{i}" for i in range(len(names), last + 1)]
     names += sorted(n for n in counts if n not in set(names))
     return [SourceClass(side, name, counts.get(name, 0)) for name in names]
 
@@ -269,7 +297,8 @@ def _open_side(
 ) -> DatasetIndex:
     index = build_index(root, task, dirs)
     if not index.images:
-        raise MergeError("merge.empty", side=side.upper())
+        code = "merge.only_subfolders" if index.left_out else "merge.empty"
+        raise MergeError(code, side=side.upper())
     return index
 
 
@@ -313,9 +342,10 @@ def analyze_merge(
         images=images,
         classes=classes,
         present={s: dict(indexes[s].present) for s in SIDES},
-        found={s: len(images[s]) for s in SIDES},
+        found={s: len(images[s]) + len(indexes[s].left_out) for s in SIDES},
         repeated_within={"a": read_a[2], "b": read_b[2]},
         similar_names=_similar_names(classes),
+        left_out={s: indexes[s].left_out for s in SIDES},
     )
 
 
@@ -527,6 +557,8 @@ def _project(
     if task == _CLASSIFICATION:
         target = targets[image.classes[0]]
         return DISCARDED_CLASS if target is None else Placement(image, (target,))
+    if not image.label_ok:
+        return BAD_LABEL
     names: list[str] = []
     rows: list[tuple[int, str]] = []
     for (_, rest), name in zip(image.rows, image.classes, strict=True):
@@ -582,6 +614,10 @@ def plan_merge(analysis: MergeAnalysis, mapping: MappingInput | None) -> MergePl
             placements.append(outcome)
             if side == "a":
                 survivors.add(position)
+        dropped += [
+            Dropped(side, entry.rel, entry.reason)
+            for entry in analysis.left_out.get(side, [])
+        ]
     if not placements:
         raise MergeError("merge.nothing_left")
     present = {
@@ -847,6 +883,7 @@ def suggest_merge_name(a_root: Path, b_root: Path) -> str:
 
 __all__ = [
     "ALL_BOXES_DISCARDED",
+    "BAD_LABEL",
     "DISCARDED_CLASS",
     "SIDES",
     "Dropped",
