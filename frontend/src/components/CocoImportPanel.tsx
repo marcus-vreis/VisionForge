@@ -62,7 +62,8 @@ const selectStyle = {
   color: "var(--vf-text)",
 } as const;
 
-function SourceCard({
+/** One annotation file of the folder: its split, its counts and what to look at. */
+export function SourceCard({
   source,
   choice,
   onChoice,
