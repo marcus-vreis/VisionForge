@@ -1468,6 +1468,9 @@ export interface TestRecord {
   timestamp: string;
   metrics: Record<string, number | null>;
   artifacts: Record<string, string>;
+  /** Recorded before the training was continued: the checkpoint it scored may
+   *  have been replaced since (ADR-092). Absent from every other entry. */
+  before_resume?: boolean;
 }
 
 /** A run as saved, its history under today's names (`lib/history-keys.ts`). */
