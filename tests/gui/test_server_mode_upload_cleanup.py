@@ -325,6 +325,77 @@ def test_the_dataset_stays_while_another_job_of_theirs_uses_it(
     assert [e["status"] for e in entries] == ["deleted"]
 
 
+def test_no_run_is_accepted_on_a_dataset_that_is_going(
+    client: TestClient,
+    tmp_path: Path,
+    trainer: _Trainer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Measuring a big dataset takes a while; a run sent meanwhile is refused."""
+    own = _own(client, tmp_path, ANA)
+    size = _upload(client, ANA, "beans", delete_after_run=True)["size_bytes"]
+    measuring, go_on = threading.Event(), threading.Event()
+    real = upload_cleanup.folder_bytes
+
+    def slow(folder: Path) -> int:
+        measuring.set()
+        assert go_on.wait(WAIT_S)
+        return real(folder)
+
+    monkeypatch.setattr(upload_cleanup, "folder_bytes", slow)
+    first = _submit(client, ANA, "first", own / "beans")
+    trainer.wait_for(1)
+    trainer.release("first")
+    try:
+        assert measuring.wait(WAIT_S)
+        body = {
+            "name": "second",
+            "model": {"name": "resnet18", "num_classes": 2, "pretrained": False},
+            "data": {"base_dir": str(own / "beans")},
+        }
+        second = client.post("/api/experiment/run", json=body, headers=ANA)
+    finally:
+        go_on.set()
+    _wait_ended(first)
+
+    # Accepted, it would wait in the queue for a dataset that is gone.
+    assert second.status_code == 422, second.text
+    assert not (own / "beans").exists()
+    [entry] = _run_json(tmp_path, ANA, "first")["dataset_cleanup"]
+    assert (entry["status"], entry["size_bytes"]) == ("deleted", size)
+
+
+def test_a_job_queued_during_a_deletion_keeps_the_next_dataset(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The jobs are read again for each dataset, not once for all of them."""
+    own = tmp_path / "datasets"
+    folders = (own / "beans", own / "rice")
+    for folder in folders:
+        folder.mkdir(parents=True)
+        upload_cleanup.set_mark(own, folder.name, True)
+
+    def job(run_id: str, *datasets: Path) -> QueuedJob:
+        return QueuedJob(
+            run_id, run_id, "detection", "simple", _nothing, datasets=datasets
+        )
+
+    jobs: list[QueuedJob] = []
+
+    def measured(folder: Path) -> int:
+        jobs.append(job("second", own / "rice"))  # sent while "beans" goes
+        return 0
+
+    monkeypatch.setattr(upload_cleanup, "folder_bytes", measured)
+    entries = asyncio.run(
+        upload_cleanup.clean_after(job("first", *folders), lambda: jobs, None)
+    )
+
+    assert [e["dataset"] for e in entries] == ["beans"]
+    assert (own / "rice").is_dir()
+    assert upload_cleanup.is_marked(own, "rice")
+
+
 def test_a_dataset_sent_without_the_choice_stays(
     client: TestClient, tmp_path: Path, trainer: _Trainer
 ) -> None:

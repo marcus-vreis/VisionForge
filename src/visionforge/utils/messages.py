@@ -2083,6 +2083,10 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "Não é possível excluir um run que está em execução.",
         "en": "Cannot delete a run that is currently executing.",
     },
+    "run.resume_busy": {
+        "pt": "Este run já está em execução ou na fila para continuar.",
+        "en": "This run is already executing or queued for continuation.",
+    },
     "run.delete_busy": {
         "pt": "Este run está em execução, na fila para retomar ou sendo exportado. Exclua após o término.",
         "en": "This run is executing, queued for continuation or being exported. Delete it after it finishes.",
@@ -3615,6 +3619,14 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "colab.drive_mount_failed": {
         "pt": "O Google Drive não montou na VM: {detail}. A VM foi liberada.",
         "en": "Google Drive did not mount on the VM: {detail}. The VM was released.",
+    },
+    "colab.local_weights_path": {
+        "pt": "O checkpoint {value} está neste computador e não vai para a VM do Colab. Deixe weights_path vazio ou treine neste computador.",
+        "en": "The checkpoint {value} is on this computer and is not sent to the Colab VM. Leave weights_path empty or train on this computer.",
+    },
+    "colab.local_custom_model": {
+        "pt": "O modelo {value} vem de user_models/ neste computador, e esse código não vai para a VM do Colab. Escolha outro modelo ou treine neste computador.",
+        "en": "The model {value} comes from user_models/ on this computer, and that code is not sent to the Colab VM. Choose another model or train on this computer.",
     },
     "colab.drive_not_in_drive": {
         "pt": 'A pasta do dataset ({path}) não está dentro do Google Drive para desktop. Informe a pasta "Meu Drive" deste computador ou escolha outra origem.',

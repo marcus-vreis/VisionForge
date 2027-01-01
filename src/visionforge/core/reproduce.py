@@ -255,8 +255,8 @@ class ReproductionPlan:
     # base config; the variants train their own.
     config: dict[str, Any]
     # False when the bundle's recorded scores belong to another seed (a single
-    # run re-trained with --seed) or to a replicate that did not finish: then
-    # there is no recorded value or delta to report.
+    # run re-trained with --seed) or to a single run or replicate that did not
+    # finish: then there is no recorded value or delta to report.
     recorded_is_this_seed: bool = True
     # A paired comparison's variants, in the group's order (empty otherwise).
     variants: tuple[VariantPlan, ...] = ()
@@ -899,6 +899,12 @@ def plan_reproduction(
     else:
         # A K-fold's folds are named ``<name>_repro_fold<i>`` by its runner.
         name = base if kind in ("single", KFOLD) else f"{base}_s{chosen}"
+    if data is None and _is_public(bundle.record):
+        # A folder here with the recorded final name is not the recorded dataset.
+        raise ReproduceError(
+            "a public bundle records only the dataset's final name, not where "
+            "it is; pass --data DATASET_DIR"
+        )
     data_section = dataset_section(trained, task, data)
     if fold_split is not None and trained.get("block") == CLASSIFICATION_KFOLD_BLOCK:
         check_classification_kfold(trained, fold_split, data_section)
@@ -923,10 +929,50 @@ def plan_reproduction(
         record=bundle.record,
         child=child,
         config=config,
-        recorded_is_this_seed=_recorded_is_this_seed(kind, trained, chosen, child),
+        recorded_is_this_seed=_recorded_is_this_seed(
+            kind, bundle.record, trained, chosen, child
+        ),
         variants=variants,
         fold_split=fold_split,
     )
+
+
+def _is_public(record: Mapping[str, Any]) -> bool:
+    """Whether the record was written for a public bundle (ADR-174).
+
+    Its paths are reduced to their final names, so they locate nothing here.
+    """
+    return record.get("run_dir") == "."
+
+
+def _check_one_dataset(
+    record: Mapping[str, Any], variants: Mapping[str, Mapping[str, Any]]
+) -> None:
+    """Refuse one ``--data`` for variants that were trained on different datasets.
+
+    ``variants`` maps each label to its config with the overrides applied. In a
+    public record two folders may share the final name that is left of them, so
+    there an override of the dataset is enough.
+
+    Raises:
+        ReproduceError: the variants do not share one dataset.
+    """
+    datasets = {
+        tuple(Path(str(section[f])) if section.get(f) else None for f in DATASET_FIELDS)
+        for section in (_section(v, "data") for v in variants.values())
+    }
+    overridden = any(
+        str(path) == "data" or str(path) in {f"data.{f}" for f in DATASET_FIELDS}
+        for entry in record["group"]["variants"].values()
+        for path in entry.get("overrides") or {}
+    )
+    if len(datasets) > 1 or (_is_public(record) and overridden):
+        raise ReproduceError(
+            "the comparison's variants were trained on different datasets, and "
+            "one --data would train them all on the same one; only a bundle "
+            "that is not public and whose recorded dataset paths exist on this "
+            "machine can be reproduced, without --data"
+        )
 
 
 def _variant_plans(
@@ -945,11 +991,12 @@ def _variant_plans(
 
     Raises:
         ReproduceError: an override names a path the recorded config does not
-            have, or the variant records no overrides mapping.
+            have, the variant records no overrides mapping, or ``data`` was
+            given and the variants do not share one dataset.
     """
     group = bundle.record["group"]
     children = variant_children(group)
-    plans: list[VariantPlan] = []
+    configs: dict[str, dict[str, Any]] = {}
     for label, entry in group["variants"].items():
         overrides = entry.get("overrides") or {}
         if not isinstance(overrides, Mapping):
@@ -962,6 +1009,11 @@ def _variant_plans(
                 _set_nested(variant, str(path), value)
             except ValueError as exc:
                 raise ReproduceError(f"variant '{label}': {exc}") from exc
+        configs[str(label)] = variant
+    if data is not None:
+        _check_one_dataset(bundle.record, configs)
+    plans: list[VariantPlan] = []
+    for label, variant in configs.items():
         config = reproduction_config(
             variant,
             name=f"{base}_{label}_s{seed}{REPRO_SUFFIX}",
@@ -972,21 +1024,27 @@ def _variant_plans(
         # pick_seed chose a seed every variant finished, so this child exists.
         child = next(
             c
-            for c in children[str(label)]
+            for c in children[label]
             if c.get("seed") == seed and c.get("status") == _SUCCESS
         )
-        plans.append(VariantPlan(label=str(label), config=config, child=child))
+        plans.append(VariantPlan(label=label, config=config, child=child))
     return tuple(plans)
 
 
 def _recorded_is_this_seed(
-    kind: Kind, config: Mapping[str, Any], seed: int, child: Mapping[str, Any] | None
+    kind: Kind,
+    record: Mapping[str, Any],
+    config: Mapping[str, Any],
+    seed: int,
+    child: Mapping[str, Any] | None,
 ) -> bool:
     """Whether the bundle's recorded scores come from ``seed``'s finished run.
 
     ``config`` is the config that trained the record: a sweep's is the winning
     trial's, whose own seed may be an override.
     """
+    if kind == "single" and record.get("stopped") is True:
+        return False  # cut before its last epoch; the reproduction trains them all
     if kind in ("single", SWEEP, KFOLD):
         return _section(config, "training").get("seed") == seed
     if kind == COMPARISON:

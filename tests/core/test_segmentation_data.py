@@ -60,6 +60,44 @@ def _config(base: Path, overrides: dict | None = None) -> SegmentationConfig:
 # ── dataset ───────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("ignore_index", [255, -1, -100])
+@pytest.mark.parametrize("mode", ["L", "1", "P"])
+def test_the_corners_a_rotation_opens_are_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, ignore_index: int
+) -> None:
+    """A 1-bit mask turned 255 into class 1, and an 8-bit one -1 into class 0."""
+    for split in ("train", "val"):
+        for sub in ("images", "masks"):
+            (tmp_path / split / sub).mkdir(parents=True)
+        Image.new("RGB", (64, 64)).save(tmp_path / split / "images" / "a.png")
+        ids = np.zeros((64, 64), dtype=np.uint8)
+        ids[28:36, 28:36] = 1  # a small object, far from the corners
+        mask = Image.fromarray(ids * 255 if mode == "1" else ids)
+        if mode == "P":
+            mask.putpalette([0, 0, 0, 128, 0, 0])
+        elif mode == "1":
+            mask = mask.convert("1")
+        assert mask.mode == mode
+        mask.save(tmp_path / split / "masks" / "a.png")
+    monkeypatch.setattr(random, "uniform", lambda a, b: 10.0)
+    cfg = _config(
+        tmp_path,
+        {
+            "data": {
+                "image_size": 64,
+                "ignore_index": ignore_index,
+                "transforms": {"horizontal_flip": False},
+            }
+        },
+    )
+
+    _, target = next(iter(SegmentationDataModule(cfg).train_loader()))
+
+    assert int(target[0, 0, 0]) == ignore_index
+    assert set(target.unique().tolist()) == {0, 1, ignore_index}
+    assert int((target == 1).sum()) < 100  # the 64-pixel object only
+
+
 class TestSegmentationDataset:
     def test_pairs_by_stem_and_len(self, tmp_path: Path) -> None:
         _make_split(tmp_path, "train", 5)

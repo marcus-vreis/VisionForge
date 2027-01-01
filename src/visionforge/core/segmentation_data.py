@@ -135,6 +135,10 @@ class SegmentationDataset(Dataset):  # type: ignore[type-arg]
                 f"visionforge.core.dataset_rgb_masks (ADR-285)."
             )
 
+        # 32-bit ids, so the rotation can fill its corners with any ignore_index:
+        # in the file's own mode 255 became class 1 (1-bit) and -1 class 0 (8-bit).
+        mask = Image.fromarray(np.array(mask).astype(np.int32))
+
         size = [self._image_size, self._image_size]
         image = TF.resize(image, size, interpolation=InterpolationMode.BILINEAR)
         mask = TF.resize(mask, size, interpolation=InterpolationMode.NEAREST)

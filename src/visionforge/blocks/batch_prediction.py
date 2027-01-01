@@ -11,6 +11,7 @@ from loguru import logger
 from PIL import Image
 
 from visionforge.blocks.base import ExperimentBlock
+from visionforge.core.data import _build_transforms
 from visionforge.models.factory import ModelFactory
 from visionforge.utils.config import ExperimentConfig
 from visionforge.utils.cuda import check_cuda
@@ -84,15 +85,11 @@ class BatchPredictionBlock(ExperimentBlock):
     # ── private ────────────────────────────────────────────────────────────────
 
     def _build_inference_transform(self) -> T.Compose:
-        """Centre-crop + normalise transform — no augmentation for inference."""
-        tc = self._config.data.transforms
-        return T.Compose(
-            [
-                T.Resize(tc.image_size),
-                T.CenterCrop(tc.image_size),
-                T.ToTensor(),
-                T.Normalize(mean=tc.normalize_mean, std=tc.normalize_std),
-            ]
+        """The data module's eval transform: filters, crop, normalise."""
+        return _build_transforms(
+            self._config.data.transforms,
+            is_train=False,
+            preprocessing=self._config.data.preprocessing,
         )
 
     def _collect_image_paths(self) -> list[Path]:

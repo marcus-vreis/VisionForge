@@ -23,7 +23,7 @@ import random
 import shutil
 import uuid
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -197,6 +197,21 @@ def allocate_largest_remainder(
 # ── the destination ───────────────────────────────────────────────────────────
 
 
+def path_key(root: Path, files: Collection[str]) -> Callable[[str], str]:
+    """How two relative paths of ``root`` compare: case counts only if it does on disk.
+
+    ``files`` is :func:`list_files` of ``root``, with the names as stored. A split
+    or a class file is opened by its lowercase name, which on a disk that ignores
+    case (Windows, macOS by default) also finds ``Train`` or ``Data.yaml``.
+    """
+    listed = set(files)
+    for rel in files:
+        other = rel.swapcase()
+        if rel.isascii() and other != rel and other not in listed:
+            return str.lower if (root / other).exists() else str
+    return str
+
+
 def prepare_destination(
     parent: Path,
     dest_name: str,
@@ -267,11 +282,15 @@ def publish[T](
 # ── registry and class files ──────────────────────────────────────────────────
 
 
+def _write_fresh(path: Path, text: str) -> None:
+    """Write a new file, never through a hardlink that may already be there."""
+    path.unlink(missing_ok=True)
+    path.write_text(text, encoding=_UTF8, newline="\n")
+
+
 def write_registry(tmp: Path, registry: Mapping[str, Any]) -> None:
-    (tmp / REGISTRY_NAME).write_text(
-        json.dumps(registry, indent=2, ensure_ascii=False) + "\n",
-        encoding=_UTF8,
-        newline="\n",
+    _write_fresh(
+        tmp / REGISTRY_NAME, json.dumps(registry, indent=2, ensure_ascii=False) + "\n"
     )
 
 
@@ -290,9 +309,7 @@ def write_class_files(
     wrote = False
     for name in (CLASSES_TXT, NAMES_TXT):
         if (base / name).is_file():
-            (tmp / name).write_text(
-                "\n".join(classes) + "\n", encoding=_UTF8, newline="\n"
-            )
+            _write_fresh(tmp / name, "\n".join(classes) + "\n")
             wrote = True
     for name in YAML_NAMES:
         if (base / name).is_file():
@@ -301,9 +318,7 @@ def write_class_files(
             )
             wrote = True
     if not wrote:
-        (tmp / CLASSES_TXT).write_text(
-            "\n".join(classes) + "\n", encoding=_UTF8, newline="\n"
-        )
+        _write_fresh(tmp / CLASSES_TXT, "\n".join(classes) + "\n")
 
 
 def write_yaml(
@@ -344,11 +359,7 @@ def write_yaml(
                 data["path"] = str(dest)
         except OSError:
             pass
-    out.write_text(
-        yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
-        encoding=_UTF8,
-        newline="\n",
-    )
+    _write_fresh(out, yaml.safe_dump(data, sort_keys=False, allow_unicode=True))
 
 
 __all__ = [
@@ -369,6 +380,7 @@ __all__ = [
     "link_or_copy",
     "list_files",
     "occupied_names",
+    "path_key",
     "prepare_destination",
     "publish",
     "remove_tree",

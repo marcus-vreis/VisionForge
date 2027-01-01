@@ -35,23 +35,10 @@ from visionforge.models.segmentation_factory import (
     segmentation_logits,
 )
 from visionforge.utils.anomaly_config import AnomalyConfig
-from visionforge.utils.config import TransformConfig
 from visionforge.utils.cuda import check_cuda
 from visionforge.utils.messages import tr
 from visionforge.utils.regression_config import RegressionConfig
 from visionforge.utils.segmentation_config import SegmentationConfig
-
-
-def _inference_transform(tc: TransformConfig) -> T.Compose:
-    """Resize + centre-crop + normalise — no augmentation for inference."""
-    return T.Compose(
-        [
-            T.Resize(tc.image_size),
-            T.CenterCrop(tc.image_size),
-            T.ToTensor(),
-            T.Normalize(mean=tc.normalize_mean, std=tc.normalize_std),
-        ]
-    )
 
 
 def batch_predict_regression_run(
@@ -95,7 +82,12 @@ def batch_predict_regression_run(
     return predict_folder_to_csv(
         input_dir=input_dir,
         output_csv=output_csv,
-        transform=_inference_transform(config.data.transforms),
+        # The data module's eval transform, filters included.
+        transform=_build_transforms(
+            config.data.transforms,
+            is_train=False,
+            preprocessing=config.data.preprocessing,
+        ),
         infer=infer,
         fieldnames=["filename", *targets],
         device=device,

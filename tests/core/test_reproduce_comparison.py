@@ -240,6 +240,47 @@ def test_overrides_that_are_not_a_mapping_are_refused(tmp_path: Path) -> None:
         plan_reproduction(_bundle(tmp_path, record), output=tmp_path / "out")
 
 
+@pytest.mark.parametrize("public", [False, True])
+def test_one_data_cannot_stand_for_variants_of_two_datasets(
+    tmp_path: Path, public: bool
+) -> None:
+    clean = tmp_path / "clean" / "data"  # the same final name as the base's
+    clean.mkdir(parents=True)
+    variants = [
+        _variant("raw", A_R2),
+        _variant("clean", B_R2, overrides={"data.base_dir": str(clean)}),
+    ]
+    run_dir = tmp_path / "bundled"
+    run_dir.mkdir()
+    record = _record(tmp_path, variants)
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    bundle = export_experiment_bundle(run_dir, tmp_path / "cmp.zip", public=public)
+    with pytest.raises(ReproduceError, match="different datasets.*--data"):
+        plan_reproduction(bundle, data=tmp_path / "data")
+
+
+def test_variants_of_two_datasets_keep_the_recorded_ones(tmp_path: Path) -> None:
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    overrides = {"data.base_dir": str(clean)}
+    record = _record(
+        tmp_path, [_variant("A", A_R2), _variant("B", B_R2, overrides=overrides)]
+    )
+    plan = plan_reproduction(_bundle(tmp_path, record))
+    assert [v.config["data"]["base_dir"] for v in plan.variants] == [
+        str(tmp_path / "data"),
+        str(clean),
+    ]
+
+
+def test_data_replaces_the_one_dataset_every_variant_shares(tmp_path: Path) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    bundle = _bundle(tmp_path, _record(tmp_path, _two_variants()))
+    plan = plan_reproduction(bundle, data=other)
+    assert {v.config["data"]["base_dir"] for v in plan.variants} == {str(other)}
+
+
 # ---------------------------------------------------------------- the interval
 
 
