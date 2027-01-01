@@ -1026,7 +1026,11 @@ def _segmentation_split_stats(
 
 
 def _sample_mask_class_ids(mask_dir: Path) -> list[int]:
-    """Read class IDs from at most 20 decodable train masks."""
+    """Read class IDs from at most 20 decodable train masks.
+
+    The values are read as stored, like training does: a palette mask keeps its
+    ids, and a colour mask, which training refuses, has none.
+    """
     if not mask_dir.is_dir():
         return []
     import numpy as np
@@ -1041,9 +1045,9 @@ def _sample_mask_class_ids(mask_dir: Path) -> list[int]:
             continue
         try:
             with Image.open(path) as image:
-                class_ids.update(
-                    int(value) for value in np.unique(np.asarray(image.convert("L")))
-                )
+                values = np.asarray(image)
+                if values.ndim == 2:
+                    class_ids.update(int(value) for value in np.unique(values))
             sampled += 1
         except OSError:
             continue
