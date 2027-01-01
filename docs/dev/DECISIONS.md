@@ -1213,6 +1213,8 @@ manager silently destroys genuinely-async background training (learned in
 ADR-058 brick 3), so a fidelity gap there would hide precisely the class of bug
 this exists to catch.
 
+**Update (2027-01-01): the cases run outside the profiles of the current folder.** They are ordinary requests, so they ran under the default profile of the folder the command was started in. Once a profile could turn on MLflow, W&B or Comet (ADR-170, ADR-172, ADR-200), the synthetic trainings were exported to the researcher's own projects, and `outputs/mlflow` and `outputs/wandb` were written outside the scratch dir, against this decision. `run_selftest` now points the app's models and profiles folders into the scratch dir while it runs.
+
 ## ADR-061 — Paper outputs: significance testing, bootstrap intervals, LaTeX
 
 **Date:** 2026-07

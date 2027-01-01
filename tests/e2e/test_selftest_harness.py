@@ -14,10 +14,15 @@ Two layers:
 from __future__ import annotations
 
 import csv
+import json
 from pathlib import Path
 
 import pytest
 
+from tests.fake_mlflow import install_fake_mlflow
+from tests.fake_wandb import install_fake_wandb
+from visionforge.core import wandb_tracking
+from visionforge.gui.api import profile_tokens, profiles
 from visionforge.utils.selftest import (
     STRATEGIES,
     TASKS,
@@ -180,3 +185,34 @@ class TestLiveEndToEnd:
         assert outcomes[0].status == "passed", outcomes[0].detail
         assert outcomes[0].events.get("trial_start", 0) == 2
         assert outcomes[0].events.get("trial_end", 0) == 2
+
+    def test_the_trackers_of_the_profile_receive_nothing(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A default profile with MLflow and W&B on, in the current folder."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("VISIONFORGE_HOME", str(tmp_path / "home"))
+        sdk, graphql = install_fake_wandb(monkeypatch)
+        client = install_fake_mlflow(monkeypatch)
+        monkeypatch.setattr(wandb_tracking, "http_graphql", lambda *_: graphql)
+        root = Path("outputs/profiles")
+        root.mkdir(parents=True)
+        settings = {
+            "mlflow": {"enabled": True},
+            "wandb": {"enabled": True, "project": "thesis", "entity": ""},
+        }
+        (root / profiles.DEFAULT_IDENTITY_FILE).write_text(
+            json.dumps({"name": "Ana", "settings": settings}), encoding="utf-8"
+        )
+        profile = profiles.default_profile(Path("outputs/models"), root)
+        profile_tokens.write_token("wandb", profile, "a" * 40)
+
+        (outcome,) = run_selftest(
+            tmp_path / "scratch", tasks=("classification",), strategies=("simple",)
+        )
+
+        assert outcome.status == "passed", outcome.detail
+        assert sdk.inits == []
+        assert client.runs == {}
+        # Nothing but the profile itself was there before, or is there after.
+        assert [path.name for path in Path("outputs").iterdir()] == ["profiles"]

@@ -9,13 +9,15 @@ from __future__ import annotations
 import json
 import threading
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from visionforge.gui.api import profiles, routes
+from visionforge.gui.api.profiles import Profile
 from visionforge.utils import selftest
 from visionforge.utils.selftest import (
     SelfTestCase,
@@ -323,6 +325,46 @@ def test_run_selftest_runs_every_case_in_order(
         ("http://stub", "classification", "cv"),
     ]
     assert [o.status for o in outcomes] == ["passed", "failed"]
+
+
+@pytest.mark.parametrize("breaks", [False, True])
+def test_run_selftest_works_outside_the_profiles_of_the_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, breaks: bool
+) -> None:
+    """A profile with MLflow on must not receive the synthetic trainings."""
+    monkeypatch.chdir(tmp_path)
+    identity = tmp_path / "outputs" / "profiles" / profiles.DEFAULT_IDENTITY_FILE
+    identity.parent.mkdir(parents=True)
+    identity.write_text(
+        json.dumps({"name": "Ana", "settings": {"mlflow": {"enabled": True}}}),
+        encoding="utf-8",
+    )
+    workdir = tmp_path / "scratch"
+    before = (routes._MODELS_DIR, routes._PROFILES_DIR)
+    assert routes.current_profile(None).settings.mlflow.enabled is True
+    seen: list[Profile] = []
+
+    @contextmanager
+    def fake_serve() -> Iterator[str]:
+        yield "http://stub"
+
+    def fake_run_case(_base: str, case: SelfTestCase) -> SelfTestOutcome:
+        seen.append(routes.current_profile(None))
+        # The trackers' folders go beside the profiles'.
+        assert routes._PROFILES_DIR.parent == workdir
+        if breaks:
+            raise KeyboardInterrupt
+        return SelfTestOutcome(case.task, case.strategy, status="passed")
+
+    monkeypatch.setattr(selftest, "serve_app", fake_serve)
+    monkeypatch.setattr(selftest, "run_case", fake_run_case)
+    with pytest.raises(KeyboardInterrupt) if breaks else nullcontext():
+        run_selftest(workdir, tasks=("classification",), strategies=("simple",))
+
+    (profile,) = seen
+    assert profile.settings.mlflow.enabled is False
+    assert profile.models_dir == workdir / "models"
+    assert (routes._MODELS_DIR, routes._PROFILES_DIR) == before
 
 
 # ── report table ──────────────────────────────────────────────────────────────
