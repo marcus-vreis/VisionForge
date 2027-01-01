@@ -9996,6 +9996,8 @@ Two small fixes ship with it. `POST /api/custom/{key}/unhide` on a server now an
 - *An equivalence test (TOST) between the recorded and the reproduced effect.* It needs a margin Δ that the record does not hold, so it would change the contract, and with five seeds it almost never passes.
 - *Judge each variant alone by ADR-210 and call that the verdict.* It judges numbers the comparison does not claim and fails a repeated difference under a uniform shift.
 
+**Update (2026-12-31):** `--data` is refused with exit 2 when the variants were trained on different datasets (an override of `data.base_dir` or `data.data_yaml`). It was applied to every variant after its overrides, so raw against clean became the same dataset twice and the verdict judged a difference nobody recorded. Such a comparison is reproduced only where its recorded paths exist, without `--data`. In a public bundle, where two folders may share the name left of them, any override of the dataset is refused. One `--data` per variant would be a new option and is not decided here.
+
 ## ADR-261 — CI installs `uv.lock`; a weekly workflow tests the newest releases
 
 **Date:** 2026-12-03

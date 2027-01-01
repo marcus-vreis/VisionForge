@@ -215,6 +215,8 @@ regressão, segmentação ou detecção (seções abaixo).
   vira `data_yaml` e uma pasta vira `base_dir`). Sem `--data`, o caminho
   registrado é usado se existir nesta máquina; um bundle público guarda só o
   nome final da pasta, então nesse caso o comando pede `--data`. Nada é baixado.
+  Numa comparação pareada cujas variantes treinaram em datasets diferentes,
+  `--data` é recusado com código 2: uma pasta só igualaria as variantes.
 - **Saída:** um run novo chamado `<nome>_repro` (`<nome>_s<semente>_repro` nas
   réplicas), em `--output` ou na pasta `outputs` de sempre. O run original não
   é tocado.

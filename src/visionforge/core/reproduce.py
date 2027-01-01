@@ -929,6 +929,44 @@ def plan_reproduction(
     )
 
 
+def _is_public(record: Mapping[str, Any]) -> bool:
+    """Whether the record was written for a public bundle (ADR-174).
+
+    Its paths are reduced to their final names, so they locate nothing here.
+    """
+    return record.get("run_dir") == "."
+
+
+def _check_one_dataset(
+    record: Mapping[str, Any], variants: Mapping[str, Mapping[str, Any]]
+) -> None:
+    """Refuse one ``--data`` for variants that were trained on different datasets.
+
+    ``variants`` maps each label to its config with the overrides applied. In a
+    public record two folders may share the final name that is left of them, so
+    there an override of the dataset is enough.
+
+    Raises:
+        ReproduceError: the variants do not share one dataset.
+    """
+    datasets = {
+        tuple(Path(str(section[f])) if section.get(f) else None for f in DATASET_FIELDS)
+        for section in (_section(v, "data") for v in variants.values())
+    }
+    overridden = any(
+        str(path) == "data" or str(path) in {f"data.{f}" for f in DATASET_FIELDS}
+        for entry in record["group"]["variants"].values()
+        for path in entry.get("overrides") or {}
+    )
+    if len(datasets) > 1 or (_is_public(record) and overridden):
+        raise ReproduceError(
+            "the comparison's variants were trained on different datasets, and "
+            "one --data would train them all on the same one; only a bundle "
+            "whose recorded dataset paths exist on this machine can be "
+            "reproduced, without --data"
+        )
+
+
 def _variant_plans(
     bundle: BundleRecord,
     task: str,
@@ -945,11 +983,12 @@ def _variant_plans(
 
     Raises:
         ReproduceError: an override names a path the recorded config does not
-            have, or the variant records no overrides mapping.
+            have, the variant records no overrides mapping, or ``data`` was
+            given and the variants do not share one dataset.
     """
     group = bundle.record["group"]
     children = variant_children(group)
-    plans: list[VariantPlan] = []
+    configs: dict[str, dict[str, Any]] = {}
     for label, entry in group["variants"].items():
         overrides = entry.get("overrides") or {}
         if not isinstance(overrides, Mapping):
@@ -962,6 +1001,11 @@ def _variant_plans(
                 _set_nested(variant, str(path), value)
             except ValueError as exc:
                 raise ReproduceError(f"variant '{label}': {exc}") from exc
+        configs[str(label)] = variant
+    if data is not None:
+        _check_one_dataset(bundle.record, configs)
+    plans: list[VariantPlan] = []
+    for label, variant in configs.items():
         config = reproduction_config(
             variant,
             name=f"{base}_{label}_s{seed}{REPRO_SUFFIX}",
@@ -972,10 +1016,10 @@ def _variant_plans(
         # pick_seed chose a seed every variant finished, so this child exists.
         child = next(
             c
-            for c in children[str(label)]
+            for c in children[label]
             if c.get("seed") == seed and c.get("status") == _SUCCESS
         )
-        plans.append(VariantPlan(label=str(label), config=config, child=child))
+        plans.append(VariantPlan(label=label, config=config, child=child))
     return tuple(plans)
 
 
