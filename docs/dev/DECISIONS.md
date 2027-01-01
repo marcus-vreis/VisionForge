@@ -3288,9 +3288,9 @@ skip everywhere but this machine, and a skipped test in CI is indistinguishable
 from a passing one. Without a checkpoint it builds `yolo11n.yaml` from scratch,
 which needs no download and exercises the same integration.
 
----
-
 **Update (2027-01-01): early stopping is a third way for the loop to end.** The guard closed on the configured last epoch and on a cancellation, and a run Ultralytics ended by its own `patience` still recorded the `final_eval` pass: with `patience=1` and the best epoch first, `results.csv` had 2 rows and the history 3. `trainer.stop` is already set when the callback fires, so the guard now closes on it as well. A test runs the real loop with a falling validation score, since the fake had no early stopping to show this.
+
+---
 
 ## ADR-098 — Four findings from training the tool like a researcher would
 
