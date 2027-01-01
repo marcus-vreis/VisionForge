@@ -8390,6 +8390,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 - *Rename the backend's `val_auroc`.* It is in every anomaly `run.json` already written and in the event stream; the name is wrong, and changing it breaks reading old runs for a label the interface can fix.
 - *A field for `custom_model` in the Modelo step.* Useful, and a larger change: it needs the list of registered builders from the server. The note covers the case that exists today, a YAML that names one.
 
+**Update (2027-01-01):** the regression and segmentation panels show the same note and the same Revisão row. Their forms keep an imported field they have no control for and send it back on every run, so a YAML with `model.custom_model`, or `model.timm_model` in regression, trained that model while the screen named the builtin one and offered no way to clear it. The segmentation config has no `timm_model`, so only `custom_model` is read there.
+
 ## ADR-209 — The cu118, cu121 and cu124 extras are removed
 
 **Date:** 2026-11-17

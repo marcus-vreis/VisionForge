@@ -41,10 +41,10 @@ import { ReplicatedComparisonCard } from "./ReplicatedComparisonCard";
 import type { PanelStrategy } from "./ExperimentHeader";
 import type { ReplicatesPayload } from "../lib/replicates-form";
 import type { ReplicatedComparisonPayload } from "../lib/replicated-comparison-form";
+import { OtherModelNote } from "./OtherModelNote";
 import { Rich } from "./Rich";
 import { alternateModel, customModelChoice, withCustomModel } from "../lib/model-source";
 import { CustomModelField } from "./CustomModelField";
-import { ActionButton } from "./ui/ActionButton";
 import { StepShell, type StepDef } from "./StepShell";
 import {
   coerceGridValue,
@@ -2609,33 +2609,10 @@ export function ParamPanel({
       content: (
         <div style={stepStack}>
           {otherModel && (
-            <div
-              data-other-model={otherModel.source}
-              role="note"
-              style={{
-                display: "flex",
-                flexWrap: "wrap",
-                alignItems: "center",
-                gap: 12,
-                padding: "12px 14px",
-                borderLeft: "2px solid var(--accent-vf)",
-                borderRadius: "0 10px 10px 0",
-                background: "var(--accent-soft)",
-                fontSize: 13,
-                lineHeight: 1.55,
-                color: "var(--vf-text)",
-              }}
-            >
-              <span style={{ flex: "1 1 320px", minWidth: 0 }}>
-                <Rich text={t.paramPanel.otherModel.note[otherModel.source](otherModel.name)} />
-              </span>
-              <ActionButton
-                size="sm"
-                onClick={() => setField("model", otherModel.source, null)}
-              >
-                {t.paramPanel.otherModel.useBuiltin}
-              </ActionButton>
-            </div>
+            <OtherModelNote
+              model={otherModel}
+              onUseBuiltin={() => setField("model", otherModel.source, null)}
+            />
           )}
           <div style={card}>
             <div style={sectionLabel}>{t.paramPanel.kickers.model}</div>

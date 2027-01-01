@@ -18,6 +18,7 @@ import {
   regressionFormFromPayload,
   type RegressionForm,
 } from "../lib/regression-models";
+import { importedAlternateModel, withoutImportedModel } from "../lib/model-source";
 import { exportConfigToYaml, importIntoForm } from "../lib/yaml-config";
 import { usePendingImport, type PendingImportProps } from "../hooks/usePendingImport";
 import type { ValidationError } from "../hooks/useExperiment";
@@ -27,6 +28,7 @@ import { StrategyCard, type PanelStrategy } from "./ExperimentHeader";
 import { ReplicatesCard } from "./ReplicatesCard";
 import { ReplicatedComparisonCard } from "./ReplicatedComparisonCard";
 import type { ReplicatedComparisonPayload } from "../lib/replicated-comparison-form";
+import { OtherModelNote } from "./OtherModelNote";
 import { ReviewStep } from "./ReviewStep";
 import { StepShell } from "./StepShell";
 import { RegressionDatasetStats } from "./TaskDatasetStats";
@@ -197,6 +199,8 @@ export function RegressionPanel({
 
   const f = formData;
   const d = defaults;
+  // A model that replaces the backbone, from an imported YAML (lib/model-source.ts).
+  const otherModel = importedAlternateModel(f.imported);
   const row = (label: string, value: string, differs?: boolean) => ({
     label,
     value,
@@ -372,6 +376,12 @@ export function RegressionPanel({
 
   const modelStep = (
     <div style={stack}>
+      {otherModel && (
+        <OtherModelNote
+          model={otherModel}
+          onUseBuiltin={() => setFormData((p) => withoutImportedModel(p, otherModel.source))}
+        />
+      )}
       <div style={card}>
         <div style={sectionLabel}>{t.regressionPanel.model.title}</div>
         <div style={grid}>
@@ -402,12 +412,15 @@ export function RegressionPanel({
               {numTargets}
             </div>
           </div>
-          <Toggle
-            label={t.taskPanel.pretrained}
-            value={formData.model.pretrained}
-            onChange={(v) => setModel({ pretrained: v })}
-            hint={t.taskPanel.imageNet}
-          />
+          {/* A model of the researcher's own ignores `pretrained`. */}
+          {otherModel?.source !== "custom_model" && (
+            <Toggle
+              label={t.taskPanel.pretrained}
+              value={formData.model.pretrained}
+              onChange={(v) => setModel({ pretrained: v })}
+              hint={t.taskPanel.imageNet}
+            />
+          )}
         </div>
       </div>
 
@@ -603,13 +616,19 @@ export function RegressionPanel({
         {
           step: "model",
           rows: [
-            row(t.taskPanel.backbone, f.model.name, f.model.name !== d.model.name),
+            otherModel
+              ? row(t.paramPanel.otherModel.label[otherModel.source], otherModel.name, true)
+              : row(t.taskPanel.backbone, f.model.name, f.model.name !== d.model.name),
             row(t.regressionPanel.model.numTargets, String(numTargets)),
-            row(
-              t.taskPanel.pretrained,
-              f.model.pretrained ? t.taskPanel.imageNet : "—",
-              f.model.pretrained !== d.model.pretrained,
-            ),
+            ...(otherModel?.source === "custom_model"
+              ? []
+              : [
+                  row(
+                    t.taskPanel.pretrained,
+                    f.model.pretrained ? t.taskPanel.imageNet : "—",
+                    f.model.pretrained !== d.model.pretrained,
+                  ),
+                ]),
             row(t.taskPanel.transfer.mode, f.transfer, f.transfer !== d.transfer),
           ],
         },
@@ -669,13 +688,14 @@ export function RegressionPanel({
         { id: "strategy", summary: strategyLabel, content: strategyStep },
         {
           id: "model",
-          summary: f.model.name,
-          changes: countChanged(f, d, [
-            "model.name",
-            "model.pretrained",
-            "transfer",
-            "backbone_lr_multiplier",
-          ]),
+          summary: otherModel?.name ?? f.model.name,
+          changes:
+            countChanged(f, d, [
+              "model.name",
+              "model.pretrained",
+              "transfer",
+              "backbone_lr_multiplier",
+            ]) + (otherModel ? 1 : 0),
           errors: errorsUnder(validationErrors, ["model", "transfer_learning"]),
           content: modelStep,
         },
