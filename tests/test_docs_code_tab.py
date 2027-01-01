@@ -10,9 +10,11 @@ from fastapi import FastAPI
 
 from visionforge.core import code_tour
 from visionforge.core.code_tour import TOURS
+from visionforge.core.detection_trainer import _BEST_CHECKPOINT
 from visionforge.gui.api import colab_connection
 from visionforge.gui.api.profiles import PROFILE_HEADER
 from visionforge.gui.api.routes import router
+from visionforge.utils.messages import Lang, tr, using_lang
 
 _ROOT = Path(__file__).resolve().parent.parent
 _CODE_GUIDE = _ROOT / "docs" / "gui" / "codigo.md"
@@ -122,3 +124,24 @@ def test_colab_guide_cites_the_variables_of_the_code(colab_guide: str):
 def test_colab_guide_cites_adrs_that_exist(colab_guide: str, adr: str):
     assert adr in colab_guide
     assert f"## {adr} " in _DECISIONS.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("lang", ["pt", "en"])
+def test_the_detection_tour_names_the_checkpoint_a_detection_run_saves(lang: Lang):
+    """The note on the validation mAP named the file the other tasks save."""
+    with using_lang(lang):
+        note = tr("code.detection.map.best")
+
+    assert f"{_BEST_CHECKPOINT}." in note
+    assert "best_model.pth" not in note
+
+
+def test_the_code_guide_names_the_checkpoint_a_detection_run_saves():
+    line = next(
+        text
+        for text in _CODE_GUIDE.read_text(encoding="utf-8").splitlines()
+        if "_eval_torchvision_map" in text
+    )
+
+    assert f"`{_BEST_CHECKPOINT}`" in line
+    assert "best_model.pth" not in line

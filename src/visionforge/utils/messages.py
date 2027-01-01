@@ -1955,8 +1955,8 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "en": "Keeps the predictions and the true boxes of every validation image to compare at the end.",
     },
     "code.detection.map.best": {
-        "pt": "O mAP@0.5 da validação. A época com o maior mAP@0.5 é a que fica salva em best_model.pth.",
-        "en": "The validation mAP@0.5. The epoch with the highest mAP@0.5 is the one saved in best_model.pth.",
+        "pt": "O mAP@0.5 da validação. A época com o maior mAP@0.5 é a que fica salva em weights/best.pt.",
+        "en": "The validation mAP@0.5. The epoch with the highest mAP@0.5 is the one saved in weights/best.pt.",
     },
     "code.detection.metric.sort": {
         "pt": "AP de uma classe: as detecções dela são ordenadas da mais confiante para a menos confiante.",

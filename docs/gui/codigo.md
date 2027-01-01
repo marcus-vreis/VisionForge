@@ -156,7 +156,7 @@ do VisionForge para mostrar.
 - `_build_retinanet`: monta a RetinaNet, um estágio com focal loss, e troca a cabeça de classificação.
 - `DetectionTrainer._run_torchvision_epoch` ([`core/detection_trainer.py`](https://github.com/marcus-vreis/VisionForge/blob/development/src/visionforge/core/detection_trainer.py)): uma época de treino em que o detector devolve um dicionário de perdas e o lote usa a soma delas.
 - `DetectionTrainer._eval_torchvision_loss`: a `val_loss` da validação, calculada sem gradientes, sem passo do otimizador e com o BatchNorm em avaliação.
-- `DetectionTrainer._eval_torchvision_map`: o mAP@0.5 da validação; a época de maior mAP@0.5 fica no `best_model.pth`.
+- `DetectionTrainer._eval_torchvision_map`: o mAP@0.5 da validação; a época de maior mAP@0.5 fica no `weights/best.pt`.
 - `_ap_for_class` ([`core/detection_metrics.py`](https://github.com/marcus-vreis/VisionForge/blob/development/src/visionforge/core/detection_metrics.py)): a precisão média de uma classe, a partir da curva precisão-revocação das detecções ordenadas por confiança.
 
 ## O que não foi verificado
