@@ -7369,6 +7369,8 @@ therefore reconciles the stored epoch values before writing missing metrics.
 
 **Amended 2026-12-31 (a database of another MLflow version):** MLflow refuses a database whose schema is not the one it expects, and History showed only `MlflowException`. The tracker now records `DatabaseSchemaMismatch` in `tracking.json`, and History and the log say to copy the file and run `mlflow db upgrade`, or to update MLflow. VisionForge runs no migration: MLflow asks for a backup first, and that is the user's call. The case is told by the text of the exception (`out-of-date database schema`), because MLflow raises its general class with no code of its own; if the text changes, the class name is shown again. Checked against MLflow 3.18.0, which gives the same text for a database newer than itself, where the upgrade command fails; so the message covers both directions. MLflow migrates by itself, without this error, an older database that lacks one of its tables.
 
+**Update (2027-01-01): the axes of a search are not parameters.** A key with a dot is refused, because two keys could flatten to one name, and the axes of `grid_search.hyperparameters` and `random_search.search_space` are dotted names of other fields. The form keeps that section when the researcher goes back to one training, so the run exported nothing to MLflow, W&B or Comet, and repeating the export read the same config. The two fields are now left out of the projection: the run has one value of each axis, sent under its own name. Any other name with a dot is still refused.
+
 ## ADR-171 — Explicit private Hugging Face Hub export from History
 
 **Date:** 2026-11

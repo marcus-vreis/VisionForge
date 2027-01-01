@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from visionforge.core.tracking_privacy import public_parameters
+from visionforge.utils.config import ExperimentConfig
 from visionforge.utils.detection_config import DetectionConfig
 
 
@@ -129,3 +130,49 @@ def test_a_credential_does_not_bring_back_a_text_with_a_path() -> None:
 )
 def test_a_text_that_is_not_a_local_path_is_kept(value: str) -> None:
     assert public_parameters({"name": value}) == {"name": value}
+
+
+@pytest.mark.parametrize(
+    ("section", "axes"),
+    [
+        (
+            "random_search",
+            {
+                "n_trials": 10,
+                "search_space": {
+                    "training.learning_rate": {
+                        "type": "log_uniform",
+                        "low": 1e-5,
+                        "high": 1e-2,
+                    }
+                },
+            },
+        ),
+        (
+            "grid_search",
+            {"hyperparameters": {"training.learning_rate": [0.1, 0.01]}},
+        ),
+    ],
+)
+def test_the_axes_of_a_search_left_in_the_config_are_no_parameters(
+    tmp_path: Path, section: str, axes: dict[str, object]
+) -> None:
+    """The form keeps the section when the researcher goes back to one training.
+
+    Its keys are dotted names of other fields, and the run has one value of each.
+    """
+    base = {"block": "classification", "data": {"base_dir": str(tmp_path)}}
+    plain = ExperimentConfig.model_validate(base).model_dump(mode="json")
+    config = ExperimentConfig.model_validate({**base, section: axes})
+
+    sent = public_parameters(config.model_dump(mode="json"))
+
+    assert not any("search_space" in key or "hyperparameters" in key for key in sent)
+    expected = public_parameters(plain)
+    del expected[section]  # null there, a section here
+    assert expected.items() <= sent.items()
+
+
+def test_an_ambiguous_name_elsewhere_is_still_refused() -> None:
+    with pytest.raises(ValueError, match="Ambiguous"):
+        public_parameters({"search_space": {"training.epochs": 2}})

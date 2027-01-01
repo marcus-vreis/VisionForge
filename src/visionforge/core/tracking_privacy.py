@@ -38,6 +38,9 @@ _OTHER_LOCAL_PATH = re.compile(
     r"|(?<![\w.\\/)\]}%+*])\\[\w$-][\w $-]+[\\/]"
 )
 _PARAMETER_NAME = re.compile(r"[\w-]+", re.ASCII)
+# The axes of a search, keyed by the dotted names of other fields. The form keeps
+# them when the researcher goes back to one training, where they set nothing.
+_SEARCH_AXES = frozenset({"grid_search.hyperparameters", "random_search.search_space"})
 _METRIC_NAMES = {
     "accuracy",
     "precision",
@@ -86,6 +89,9 @@ TRACKER_METRIC_KEYS = {
 def public_parameters(config: dict[str, Any]) -> dict[str, Scalar]:
     """Flatten the config to ``{"a.b": scalar}``, leaving private keys out.
 
+    The axes of a grid or random search are left out too: the exported run has
+    one value of each, under its own name.
+
     Raises:
         ValueError: a key that is not ``[A-Za-z0-9_-]``, which could make two
             keys flatten to the same name.
@@ -106,6 +112,8 @@ def _collect(data: dict[str, Any], prefix: str, result: dict[str, Scalar]) -> No
         if not _PARAMETER_NAME.fullmatch(name):
             raise ValueError(f"Ambiguous parameter name: {name!r}")
         key = f"{prefix}.{name}" if prefix else name
+        if key in _SEARCH_AXES:
+            continue
         if isinstance(value, dict):
             _collect(value, key, result)
         elif isinstance(value, str):
