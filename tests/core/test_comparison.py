@@ -7,7 +7,11 @@ import pytest
 import torch.nn as nn
 from pydantic import BaseModel, Field, model_validator
 
-from visionforge.core.comparison import run_model_comparison, validate_model_names
+from visionforge.core.comparison import (
+    run_model_comparison,
+    validate_model_names,
+    validate_name_axis,
+)
 from visionforge.core.task_runner import RunResult
 from visionforge.models.registry import clear_registry, register_model
 from visionforge.models.regression_factory import RegressionModelFactory
@@ -229,3 +233,40 @@ class TestComparisonRefusesAFixedModelSource:
         # Nothing trained and no model was built: the comparison was refused.
         assert runner.seen == []
         assert probe_builds == []
+
+
+class TestNameAxisNeedsItsTrialsToReadTheName:
+    """A search over `model.name` with the source fixed in some trial (ADR-265)."""
+
+    @pytest.mark.parametrize("field", ["custom_model", "timm_model"])
+    @pytest.mark.parametrize(
+        "axis", [["a", "b"], {"type": "choice", "options": ["a", "b"]}]
+    )
+    def test_a_fixed_source_is_refused_by_name(self, field: str, axis: Any) -> None:
+        base = {"model": {"name": "a", field: "mine"}}
+        with pytest.raises(ValueError) as exc_info:
+            validate_name_axis(base, {"model.name": axis})
+        assert str(exc_info.value) == tr(
+            "sweep.model_source_fixed", field=f"model.{field}"
+        )
+
+    @pytest.mark.parametrize("source", [None, "", "  "])
+    def test_the_name_axis_alone_passes(self, source: str | None) -> None:
+        base = {"model": {"name": "a", "timm_model": source}}
+        validate_name_axis(base, {"model.name": ["a", "b"]})
+
+    def test_other_axes_may_keep_the_source_or_vary_it(self) -> None:
+        base = {"model": {"name": "a", "timm_model": "x"}}
+        validate_name_axis(base, {"training.learning_rate": [0.1, 0.2]})
+        validate_name_axis(base, {"model.timm_model": ["x", "y"]})
+
+    def test_an_axis_that_empties_the_source_frees_the_name(self) -> None:
+        base = {"model": {"name": "a", "timm_model": "x"}}
+        space = {"model.timm_model": [None], "model.name": ["a", "b"]}
+        validate_name_axis(base, space)
+
+    def test_an_axis_that_fills_the_source_in_some_trial_is_refused(self) -> None:
+        base = {"model": {"name": "a", "timm_model": None}}
+        space = {"model.timm_model": [None, "x"], "model.name": ["a", "b"]}
+        with pytest.raises(ValueError, match=r"model\.timm_model"):
+            validate_name_axis(base, space)

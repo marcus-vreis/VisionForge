@@ -94,6 +94,12 @@ do Colab fica desligado, com o motivo, enquanto a estratégia está escolhida.
 Atalho: no detalhe de uma execução do Histórico, **Repetir com 3 seeds**
 monta as réplicas daquela configuração.
 
+Na interface, transfer learning fica travado enquanto Réplicas está
+escolhida. Num YAML com `strategy` ou pela API, uma config de classificação
+com `block: transfer_learning` congela em cada seed o que ela pede, também na
+comparação replicada. Os outros blocos (`grid_search`, `cross_validation`...)
+não são um treino só, e o pedido é recusado antes de treinar.
+
 ## Comparação replicada
 
 Responde se uma mudança é melhor que a sua configuração. O formulário é a
@@ -127,3 +133,5 @@ Os outros formatos (`replicated_comparison`, `sweep`, `cv`, `model_comparison`)
 e as tarefas que cada um aceita estão em [`../QUICKSTART.md`](../QUICKSTART.md), seção 5.
 
 A comparação de modelos de uma seed (`model_comparison`) só troca `model.name` a cada tentativa. Se a config base tiver `model.custom_model` ou `model.timm_model`, esses campos valem no lugar do nome e todas as tentativas treinariam o mesmo modelo; por isso o pedido é recusado antes de treinar (422 na API, código de saída 2 na CLI). Tire o campo da config base, ou compare com a comparação replicada, com uma variante por modelo (ADR-265).
+
+A mesma regra vale para um sweep, um grid ou random search e uma comparação replicada que variem `model.name`: com `model.custom_model` ou `model.timm_model` preenchido na tentativa, o nome não é lido, e o pedido é recusado antes de treinar. Deixe o campo vazio, ou varie o próprio campo em vez de `model.name`. Uma variante pode esvaziá-lo (`model.timm_model: null`) para usar o nome.

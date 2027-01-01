@@ -29,8 +29,13 @@ def recipe(tmp_path: Path) -> tuple[Path, Path]:
                     100 * split_index + 10 * class_index + index
                 ).integers(0, 256, (36, 40, 3), dtype=np.uint8)
                 Image.fromarray(pixels).save(folder / f"{index}.png")
-    model = models.resnet18(weights=None)
-    model.fc = nn.Linear(model.fc.in_features, 2)
+    # Unseeded, these weights followed whatever the tests before left in the global
+    # generator, and some of them give a NaN validation loss here (seed 362, for one),
+    # which the report refuses to write.
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(27)
+        model = models.resnet18(weights=None)
+        model.fc = nn.Linear(model.fc.in_features, 2)
     weights = tmp_path / "initial.pth"
     torch.save(model.state_dict(), weights)
     return dataset, weights

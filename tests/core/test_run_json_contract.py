@@ -45,7 +45,7 @@ from visionforge.core.run_record_version import (
 )
 from visionforge.core.training_loop import (
     NonFiniteMetricError,
-    record_non_finite_failure,
+    record_fit_failure,
 )
 from visionforge.gui.api import model_card, run_history, runs_routes
 from visionforge.utils.config import CURRENT_SCHEMA_VERSION
@@ -249,9 +249,7 @@ class TestSingleRunRecord:
     ) -> None:
         run_dir = tmp_path / "exp" / "20261204_000000_000000"
         shutil.copytree(run_json_corpus.runs["regression"], run_dir)
-        record_non_finite_failure(
-            run_dir, NonFiniteMetricError("val_loss", 1, float("nan"))
-        )
+        record_fit_failure(run_dir, NonFiniteMetricError("val_loss", 1, float("nan")))
         failed = _read(run_dir / "run.json")
         assert failed["status"] == "failed"
         assert isinstance(failed["error"], str)

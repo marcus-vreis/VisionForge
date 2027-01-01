@@ -10,8 +10,11 @@ from __future__ import annotations
 import contextlib
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+from loguru import logger
 
 from visionforge.core.run_record_version import load_run_record
 from visionforge.core.strict_json import dumps_strict
@@ -47,12 +50,12 @@ def write_run_record(path: Path, record: dict[str, Any]) -> None:
             raise
 
 
-def append_run_tests(path: Path, entries: list[dict[str, Any]]) -> None:
-    """Add ``entries`` to the ``tests`` of the run.json at ``path``.
+def update_run_record(path: Path, change: Callable[[dict[str, Any]], None]) -> None:
+    """Apply ``change`` to the run.json at ``path``, read and replaced as one step.
 
-    The record is read here, not taken from the caller: an evaluation lasts
-    minutes, and what another test or a continued training wrote meanwhile must
-    not be lost. The lock keeps two appends of this process apart.
+    The record is read here, not taken from the caller: what another job wrote
+    since the caller read it must not be lost. The lock keeps two updates of
+    this process apart.
 
     Raises:
         OSError: the file could not be read or written.
@@ -60,8 +63,46 @@ def append_run_tests(path: Path, entries: list[dict[str, Any]]) -> None:
     """
     with _lock:
         record = load_run_record(path)
-        record.setdefault("tests", []).extend(entries)
+        change(record)
         write_run_record(path, record)
+
+
+def append_run_tests(path: Path, entries: list[dict[str, Any]]) -> None:
+    """Add ``entries`` to the ``tests`` of the run.json at ``path``.
+
+    An evaluation lasts minutes, so the record is read again when it ends
+    (``update_run_record``, whose errors it raises).
+    """
+    update_run_record(path, lambda run: run.setdefault("tests", []).extend(entries))
+
+
+def write_fit_record(path: Path, record: dict[str, Any]) -> None:
+    """Write the run.json a fit ended with, keeping the ``tests`` already there.
+
+    Only a continued run has any (ADR-092). It may have replaced the best
+    checkpoint since, so each one is marked ``before_resume``: it describes the
+    checkpoint of that moment. The errors are those of ``write_run_record``.
+    """
+    with _lock:
+        earlier = [{**test, "before_resume": True} for test in _recorded_tests(path)]
+        write_run_record(path, {**record, "tests": [*earlier, *record["tests"]]})
+
+
+def _recorded_tests(path: Path) -> list[dict[str, Any]]:
+    """The ``tests`` of the run.json at ``path``; none when it cannot be read.
+
+    The training that just ended matters more than a record already lost.
+    """
+    if not path.is_file():
+        return []
+    try:
+        tests = load_run_record(path).get("tests")
+    except (OSError, ValueError) as error:
+        logger.warning("Could not keep the tests recorded in {}: {}", path, error)
+        return []
+    if not isinstance(tests, list):
+        return []
+    return [test for test in tests if isinstance(test, dict)]
 
 
 def _replace(tmp: Path, path: Path) -> None:
@@ -74,4 +115,9 @@ def _replace(tmp: Path, path: Path) -> None:
     tmp.replace(path)
 
 
-__all__ = ["append_run_tests", "write_run_record"]
+__all__ = [
+    "append_run_tests",
+    "update_run_record",
+    "write_fit_record",
+    "write_run_record",
+]

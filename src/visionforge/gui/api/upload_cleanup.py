@@ -19,7 +19,6 @@ error of the job.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import os
 import secrets
 import shutil
@@ -31,8 +30,7 @@ from typing import Any
 from loguru import logger
 
 from visionforge.core.experiment_bundle import RUN_FILENAME
-from visionforge.core.run_record_version import load_run_record
-from visionforge.core.strict_json import dumps_strict
+from visionforge.core.run_record_file import update_run_record
 from visionforge.gui.api.run_queue import QueuedJob
 from visionforge.gui.disk_quota import folder_bytes
 from visionforge.gui.server_mode import USAGE
@@ -142,24 +140,15 @@ def _run_json(job: QueuedJob, run_dir: str | None) -> Path | None:
 
 def _record(path: Path, entries: list[dict[str, Any]]) -> None:
     """Add ``entries`` to the ``dataset_cleanup`` list of the run.json ``path``."""
+
+    def add(record: dict[str, Any]) -> None:
+        before = record.get(RUN_KEY)
+        record[RUN_KEY] = [*(before if isinstance(before, list) else []), *entries]
+
     try:
-        # Not an object, or a newer contract (ADR-275): logged, left as it is.
-        data = load_run_record(path)
+        update_run_record(path, add)
     except (OSError, ValueError) as exc:
-        logger.warning("GUI: could not read {} to record a deletion: {}", path, exc)
-        return
-    before = data.get(RUN_KEY)
-    data[RUN_KEY] = [*(before if isinstance(before, list) else []), *entries]
-    tmp = path.with_name(path.name + ".tmp")
-    try:
-        # The path is a run.json found inside the job's own models folder
-        # (`_run_json`); what the file held reaches the content, not the path.
-        text = dumps_strict(data)
-        tmp.write_text(text, encoding="utf-8")  # NOSONAR pythonsecurity:S2083
-        tmp.replace(path)
-    except OSError as exc:
-        with contextlib.suppress(OSError):
-            tmp.unlink(missing_ok=True)
+        # Not an object, or a newer contract (ADR-275): logged, left as it is.
         logger.warning("GUI: could not record a deletion in {}: {}", path, exc)
 
 

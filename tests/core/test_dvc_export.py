@@ -13,10 +13,12 @@ import shutil
 import stat
 import subprocess
 import sys
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import pytest
+import torch
 import yaml
 
 from visionforge.core import dvc_export
@@ -424,6 +426,67 @@ def test_new_weights_never_go_through_the_link_into_the_dvc_cache(
         _WEIGHTS,
         b"continued",
     }
+
+
+def _ultralytics_run(tmp_path: Path) -> Path:
+    """A run whose ``.pt`` holds the keys Ultralytics 8.4.60 pickles in it (ADR-288)."""
+    run_dir = _run(tmp_path, model="best.pt")
+    torch.save(
+        {
+            "train_args": {"data": "/home/ana/dados/data.yaml"},
+            "git": {"origin": "https://ana:canary@github.com/lab/x"},
+            "names": {0: "/m/01g317"},
+            "weights": torch.arange(4.0),
+        },
+        run_dir / "best.pt",
+    )
+    return run_dir
+
+
+def test_the_weights_go_without_local_paths_or_credentials(tmp_path: Path) -> None:
+    fake = FakeDvc()
+    repo = _ready_repo(tmp_path, fake)
+    run_dir = _ultralytics_run(tmp_path)
+    saved = (run_dir / "best.pt").read_bytes()
+    preview = preview_run(run_dir, str(repo), _tools(fake))
+
+    export_run(run_dir, str(repo), preview["digest"], _tools(fake))
+
+    sent = repo / _FOLDER / "model.pt"
+    content = torch.load(sent, weights_only=True)
+    assert torch.equal(content.pop("weights"), torch.arange(4.0))
+    assert content == {
+        "train_args": {"data": "data.yaml"},
+        "git": {"origin": "https://github.com/lab/x"},
+        "names": {0: "/m/01g317"},
+    }
+    # The preview described the copy that went, and the run keeps its own file.
+    sizes = {item["path"]: item["size"] for item in preview["files"]}
+    assert sizes["model.pt"] == sent.stat().st_size
+    assert (run_dir / "best.pt").read_bytes() == saved
+
+
+def test_exporting_the_reduced_weights_again_makes_no_commit(tmp_path: Path) -> None:
+    fake = FakeDvc()
+    repo = _ready_repo(tmp_path, fake)
+    run_dir = _ultralytics_run(tmp_path)
+    digest = preview_run(run_dir, str(repo), _tools(fake))["digest"]
+    export_run(run_dir, str(repo), digest, _tools(fake))
+
+    again = export_run(run_dir, str(repo), digest, _tools(fake))
+
+    assert again["commit"] is None
+
+
+def test_weights_whose_pickle_cannot_be_read_are_refused(tmp_path: Path) -> None:
+    run_dir = _run(tmp_path, model="best.pt")
+    with zipfile.ZipFile(run_dir / "best.pt", "w") as archive:
+        archive.writestr("best/data.pkl", b"0.")
+    repo = str(tmp_path / "experimentos")
+    tools = _tools(FakeDvc())
+
+    with pytest.raises(ValueError, match="Checkpoint cannot be read"):
+        preview_run(run_dir, repo, tools)
 
 
 def test_the_weights_are_pushed_to_the_default_remote(tmp_path: Path) -> None:
