@@ -79,7 +79,14 @@ class _MetricAccumulator:
         self.sum_y_sq = 0.0
 
     def update(self, preds: torch.Tensor, targets: torch.Tensor) -> None:
-        """Accumulate pooled regression errors and target moments."""
+        """Accumulate pooled regression errors and target moments.
+
+        In float64, like the interval of ADR-076: R² subtracts two sums of
+        squares, which cancel in float32 when the targets' mean is much larger
+        than their spread. On the CPU, because MPS has no float64.
+        """
+        preds = preds.detach().cpu().double()
+        targets = targets.detach().cpu().double()
         diff = preds - targets
         self.n += targets.numel()
         self.sum_sq_err += float((diff * diff).sum().item())

@@ -2184,6 +2184,8 @@ name, so a run written earlier lists as before. The bare names are no longer wri
 
 **Update (2027-01-01): an anomaly resample without a defect has no F1.** The trainer reports `test_image_f1` as `null` when the split has no anomalous image (recall is 0/0), but the interval still scored such a resample 0. With few defects that pulled the lower bound to 0 for a detector that makes no mistake, and a normal-only split carried `image_f1: 0.0 [0.0, 0.0]` beside a `null` metric. Those resamples are now dropped, by the second guard of ADR-074, `n_resamples` counts the ones left, and a split without a defect gets no `image_f1` interval. Intervals already in a `run.json` are not rewritten.
 
+**Update (2027-01-01): the regression accumulator sums in float64.** `_MetricAccumulator` added `y` and `y²` in float32 and subtracted them for R², so a target whose mean is much larger than its spread lost digits to cancellation and the reported R² was not the value its own interval is built around. The batch now goes to the CPU as float64 before the sums (MPS has no float64), for the validation metrics of each epoch too. Runs already recorded keep their numbers.
+
 ## ADR-077 — The post-training surface stops being classification-shaped
 
 **Date:** 2026-08-02
