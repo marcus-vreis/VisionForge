@@ -15,6 +15,11 @@ formato YOLO), aponte a pasta e clique em **Abrir**. A janela mostra um
 resumo (imagens por divisão, número de classes, avisos) e o botão **Abrir
 laboratório**.
 
+Na detecção, um dos avisos do resumo é o das imagens em subpastas da divisão
+(`images/train/cam1`, por exemplo): ele diz quantas o treino com Ultralytics
+lerá a mais do que as contadas ali, e quantas há em cada divisão. Sem imagens
+em subpastas, o aviso não aparece.
+
 O laboratório abre o dataset em tela cheia, com um menu à esquerda e uma
 ferramenta por vez. **Visão geral** é somente leitura: totais, imagens por
 classe em barras divididas por divisão, uma galeria e os tamanhos das
@@ -149,9 +154,17 @@ Cada imagem continua na divisão em que estava. Nenhum dos dois muda.
 `annotations/instances_<divisão>.json` por divisão. O explorador não lê COCO,
 então o resultado não é aberto ali.
 
+Na prévia da exportação, e no resultado de **Juntar com outro dataset**,
+**Ficam de fora** conta e lista as imagens que não entram, cada uma com o
+motivo: por exemplo, a que está em subpasta da divisão ou, na união, a que tem
+rótulo ilegível ou com uma linha que não é caixa nem polígono.
+
 **Importar COCO** lê os `.json` de anotações e as imagens e cria um dataset
 YOLO ao lado da pasta. A divisão de cada arquivo é detectada pelo nome; quando
-o nome não diz, você escolhe uma ou ignora o arquivo. Só as caixas são
+o nome não diz, você escolhe uma ou ignora o arquivo. Se a prévia mostrar
+**Fotos para conferir**, há fotos guardadas deitadas (marca EXIF) cujas caixas
+podem estar no quadro errado: confira algumas, com as caixas desenhadas, antes
+de treinar. Só as caixas são
 importadas: polígonos de segmentação são ignorados.
 
 ## Auditar antes de treinar
