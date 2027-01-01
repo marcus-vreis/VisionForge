@@ -2010,6 +2010,8 @@ errors).
 
 **Addendum (2026-11-25): binary keeps class 1 as the positive class without probabilities.** With `y_proba_full` absent, `n_classes` came from the largest label, so a binary split with only class 0 gave `n_classes = 1` and precision/recall/F1 scored class 0 (`1.0 [1.0, 1.0]`) where the Evaluator (sklearn `average="binary"`) reports `0.0`. `bootstrap_classification_cis` now takes at least 2 classes for `task="binary"`, as `bootstrap_anomaly_cis` already did.
 
+**Update (2027-01-01):** a `multiclass` run with two classes built its AUC interval from the mean of both probability columns, while the Evaluator scores column 1 alone. A very confident softmax rounds column 0 to 1.0 in float32 and creates ties column 1 does not have, so the interval was of another number than `test_auc_roc`. Both now read column 1.
+
 ---
 
 ## ADR-075 — Submissions queue instead of being refused

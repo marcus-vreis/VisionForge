@@ -567,7 +567,9 @@ def _prepare_auc(
     if len(np.unique(true)) < 2:
         return None
 
-    if task == "binary":
+    if task == "binary" or proba.shape[1] == 2:
+        # Two classes are scored on column 1 alone, as in the Evaluator: a
+        # saturated softmax ties column 0 where column 1 still tells rows apart.
         columns = [(np.asarray(true == 1, dtype=np.int64), proba[:, 1])]
     else:
         columns = [
