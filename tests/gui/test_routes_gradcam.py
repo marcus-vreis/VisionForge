@@ -107,6 +107,38 @@ class TestExecuteRunGradcam:
             _execute_run_gradcam(run_dir, request)
 
 
+class TestOverlayFiles:
+    """Each image of one call keeps its own overlay file."""
+
+    @pytest.mark.parametrize(
+        ("red", "blue"),
+        [("cat/001.png", "dog/001.png"), ("a.bmp", "a.png"), ("x/y.png", "x_y.png")],
+    )
+    def test_same_name_images_do_not_share_an_overlay(
+        self, tmp_path: Path, red: str, blue: str
+    ) -> None:
+        run_dir = _make_run_dir(tmp_path)
+        folder = tmp_path / "s"
+        for name, color in ((red, (255, 0, 0)), (blue, (0, 0, 255))):
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (40, 40), color).save(folder / name)
+
+        # alpha=0: the overlay is the source image, so its color tells which one.
+        items = _execute_run_gradcam(
+            run_dir, GradCamRequest(input_dir=str(folder), alpha=0.0)
+        ).items
+
+        got = {}
+        for item in items:
+            pixel = np.array(Image.open(item.overlay))[16, 16]
+            got[Path(item.source).relative_to(folder).as_posix()] = (
+                "red" if pixel[0] > pixel[2] else "blue"
+            )
+            assert Path(item.overlay).is_relative_to(run_dir / "gradcam")
+        assert got == {red: "red", blue: "blue"}
+        assert len({item.overlay for item in items}) == 2
+
+
 class TestBinaryGradcam:
     """A binary run has one logit: its sign, not an argmax, is the class."""
 

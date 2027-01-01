@@ -1044,7 +1044,11 @@ def _execute_run_gradcam(run_dir: Path, req: GradCamRequest) -> GradCamResponse:
                 output = setup.model(tensor)
             predicted_class, prediction = setup.describe(output)
             overlay = overlay_cam(tensor[0], heat, alpha=req.alpha)
-            overlay_path = out_dir / f"{img_path.stem}_gradcam.png"
+            # The input folders and the extension stay in the path, so images that
+            # share a name (cat/001.png, dog/001.png) keep one overlay each.
+            relative = img_path.relative_to(input_dir)
+            overlay_path = out_dir / relative.parent / f"{relative.name}_gradcam.png"
+            overlay_path.parent.mkdir(parents=True, exist_ok=True)
             overlay.save(overlay_path)
 
             predicted_label = (
