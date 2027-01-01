@@ -8451,6 +8451,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Update (2026-12-31):** a public bundle always needs `--data` (exit 2 without it). Its dataset path is only a final name, which was looked up in the current folder, so an unrelated folder of the same name there was trained on without a word.
 
+**Update (2026-12-31):** the 2026-11-18 rule (recorded value and delta only for the seed's own finished run) also covers a single run the person stopped (`stopped: true`): it gets `recorded: null` and the warning, as a stopped replicate does. The reproduction trains every epoch of the config, so the delta compared trainings of different lengths.
+
 ## ADR-211 — Colab is chosen where the GPU is chosen, and its dataset is asked on the Dados step
 
 **Date:** 2026-11-18

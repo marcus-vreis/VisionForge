@@ -979,6 +979,20 @@ def test_a_single_run_with_another_seed_has_no_recorded_value(
     assert recorded_value(same, R2, "test") == pytest.approx(0.8)
 
 
+def test_a_stopped_single_run_is_not_a_recorded_baseline(tmp_path: Path) -> None:
+    run_dir = _single_run(tmp_path)
+    record = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+    # What a run stopped at epoch 1 of 3 records; the reproduction trains all 3.
+    record["stopped"] = True
+    record["config"]["training"]["epochs"] = 3
+    (run_dir / "run.json").write_text(json.dumps(record), encoding="utf-8")
+    plan = plan_reproduction(_bundle(tmp_path, run_dir))
+    report = run_reproduction(plan, lambda task: FakeRunner({R2: 0.75}))
+    row = report["metrics"][0]
+    assert (row["recorded"], row["delta"]) == (None, None)
+    assert any("no finished run of seed 7" in m for m in _warnings_of(plan))
+
+
 def test_a_stopped_replicate_is_not_a_recorded_baseline() -> None:
     child = {"seed": 0, "status": "stopped", "metrics": {R2: 0.4}}
     plan = _plan("replicates", {"group": {}}, child=child)

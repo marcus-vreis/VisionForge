@@ -226,7 +226,8 @@ A saída padrão é um único JSON com `bundle`, `kind`, `seed`, `run_dir`,
 dispositivo, registrados e atuais) e, por métrica, `recorded`, `reproduced`,
 `delta`, `ci95`, `pi95` e `inside`. As métricas são as finais do teste (ou da
 validação, quando a tarefa não tem teste). Nas réplicas, `recorded` é o valor
-da mesma semente.
+da mesma semente. Um run ou uma réplica que foi parado antes do fim não serve de
+referência: `recorded` e `delta` saem `null`, com um aviso no log.
 
 `ci95` é o intervalo t de 95% registrado para a **média** das sementes
 (meia-largura t·s/√n) e aparece só como contexto: uma semente sozinha cai fora

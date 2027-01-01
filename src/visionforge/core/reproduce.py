@@ -929,7 +929,9 @@ def plan_reproduction(
         record=bundle.record,
         child=child,
         config=config,
-        recorded_is_this_seed=_recorded_is_this_seed(kind, trained, chosen, child),
+        recorded_is_this_seed=_recorded_is_this_seed(
+            kind, bundle.record, trained, chosen, child
+        ),
         variants=variants,
         fold_split=fold_split,
     )
@@ -1030,13 +1032,19 @@ def _variant_plans(
 
 
 def _recorded_is_this_seed(
-    kind: Kind, config: Mapping[str, Any], seed: int, child: Mapping[str, Any] | None
+    kind: Kind,
+    record: Mapping[str, Any],
+    config: Mapping[str, Any],
+    seed: int,
+    child: Mapping[str, Any] | None,
 ) -> bool:
     """Whether the bundle's recorded scores come from ``seed``'s finished run.
 
     ``config`` is the config that trained the record: a sweep's is the winning
     trial's, whose own seed may be an override.
     """
+    if kind == "single" and record.get("stopped") is True:
+        return False  # cut before its last epoch; the reproduction trains them all
     if kind in ("single", SWEEP, KFOLD):
         return _section(config, "training").get("seed") == seed
     if kind == COMPARISON:

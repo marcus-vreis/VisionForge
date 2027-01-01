@@ -66,6 +66,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Painel do Hugging Face Hub: o aviso dizia que os caminhos e endereços do checkpoint são reduzidos também quando o arquivo era `.onnx` ou `.safetensors`, que vão como foram gravados e podem trazer metadados em texto (o ONNX do Ultralytics cita o `data.yaml` do treino). Para esses dois formatos o aviso agora diz isso ([ADR-288](docs/dev/DECISIONS.md)).
 - `visionforge reproduce`: numa comparação pareada cujas variantes treinaram em datasets diferentes (override de `data.base_dir`, como bruto contra limpo), `--data` punha todas no mesmo dataset, e o veredito julgava uma diferença que não é a publicada, sem aviso. Agora o comando recusa com código 2. Sem `--data`, com os caminhos registrados presentes na máquina, segue como antes ([ADR-260](docs/dev/DECISIONS.md)).
 - `visionforge reproduce`: um bundle público guarda só o nome final da pasta do dataset, e o comando aceitava, sem avisar, uma pasta com esse nome na pasta atual. Agora um bundle público sempre pede `--data`, como a documentação já dizia ([ADR-210](docs/dev/DECISIONS.md)).
+- `visionforge reproduce`: um run único parado antes do fim servia de referência, e o `delta` comparava, por exemplo, 1 época registrada com as 3 do config. Agora `recorded` e `delta` saem `null`, com um aviso no log, como já acontecia com uma réplica parada ([ADR-210](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
