@@ -71,6 +71,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Histórico: um segundo clique em **Continuar** punha na fila outro treino sobre a mesma pasta, porque o estado de retomada fica no disco até o run terminar. Agora a resposta é 409 enquanto o run está em execução ou já espera para continuar ([ADR-092](docs/dev/DECISIONS.md)).
 - Histórico: um run aparece como concluído assim que o treino acaba, antes da avaliação no teste e dos gráficos, e nesse intervalo podia ser excluído: o checkpoint sumia e o job terminava como falho. Agora a exclusão e o pacote de evidência respondem 409 para toda pasta criada pelo job em andamento, inclusive folds e trials, até ele terminar.
 - GUI: um `sys.exit()` no código de uma tarefa própria (ou de um modelo de `user_models/`) encerrava o servidor inteiro, com os jobs que esperavam na fila. Agora só aquela execução termina como falha, com a mensagem do `sys.exit`, e a fila segue ([ADR-075](docs/dev/DECISIONS.md)).
+- GUI: com a memória da GPU cheia (pelo treino em andamento ou por outro programa), pôr outro treino na fila, mesmo em CPU ou no Colab, podia responder 500. Agora ele entra na fila; só um contexto CUDA quebrado recusa o envio ([ADR-122](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
