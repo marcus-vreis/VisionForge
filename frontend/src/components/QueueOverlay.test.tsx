@@ -7,6 +7,7 @@ import { pt } from "../i18n/pt";
 import { LanguageContext } from "../i18n/context";
 import { BottomBar } from "./BottomBar";
 import { GuidedTour } from "./GuidedTour";
+import { LOCAL_SESSION, setSession } from "../lib/session";
 import { JobRow, QueueLaneList, QueueOverlay } from "./QueueOverlay";
 
 const lang = { lang: "pt" as const, t: pt, locale: "pt-BR", setLang: () => {} };
@@ -67,6 +68,22 @@ describe("queue from the same tab (ADR-159)", () => {
       /<button[^>]*data-tour="train"[^>]*>/,
     )?.[0];
     expect(train).toContain("disabled");
+  });
+});
+
+describe("removing a waiting run on a shared server", () => {
+  afterEach(() => setSession(LOCAL_SESSION));
+  const { removeTitle, removeDeletesDataset, stopTitle } = pt.queueOverlay;
+
+  it("says that a dataset marked to be deleted may go at once", () => {
+    setSession({ ...LOCAL_SESSION, server_mode: true });
+    expect(row(false)).toContain(`title="${removeTitle}. ${removeDeletesDataset}"`);
+    expect(row(true)).toContain(`title="${stopTitle}"`);
+    expect(en.queueOverlay.removeDeletesDataset).toBeTruthy();
+  });
+
+  it("says nothing of it on a local install, where no dataset is marked", () => {
+    expect(row(false)).toContain(`title="${removeTitle}"`);
   });
 });
 

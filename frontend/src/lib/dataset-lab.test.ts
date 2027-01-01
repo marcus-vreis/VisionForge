@@ -172,4 +172,22 @@ describe("summary notes", () => {
     s.splits.test = { ...split(0, {}, false), unlabeled: 9 };
     expect(summaryNotes(s)).toEqual([{ kind: "unlabeled", count: 3 }]);
   });
+
+  it("counts the images in subfolders, by split, and keeps a warning it does not know", () => {
+    const left = { by_reason: { in_subfolder: 3 }, listed: [] };
+    const known = { code: "images_in_subfolders", message: "from the server" };
+    const s = summary({ task: "detection", left_out: { count: 3, ...left }, warnings: [known] });
+    s.splits.train.in_subfolders = 2;
+    s.splits.val.in_subfolders = 1;
+    s.splits.test.in_subfolders = 0;
+    const note = { kind: "in_subfolders", count: 3, bySplit: [["train", 2], ["val", 1]] };
+    expect(summaryNotes(s)).toEqual([note]);
+
+    s.total_images = 0;
+    expect(summaryNotes(s)).toEqual([{ kind: "empty" }, note]);
+
+    const other = { code: "from_the_future", message: "Something else." };
+    const later = summary({ left_out: { count: 0, by_reason: {}, listed: [] }, warnings: [other] });
+    expect(summaryNotes(later)).toEqual([{ kind: "server", ...other }]);
+  });
 });

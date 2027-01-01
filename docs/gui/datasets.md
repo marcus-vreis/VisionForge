@@ -22,10 +22,11 @@ imagens. **Voltar** ou Esc devolve à janela.
 
 Na detecção, o explorador conta as imagens que estão direto na pasta da divisão
 (`images/train`). O treino com Ultralytics lê também as subpastas
-(`images/train/cam1`); o resumo avisa quantas imagens ele lerá a mais. **Juntar
-com outro dataset** e **Exportar para COCO** deixam essas imagens de fora e as
-listam, com o motivo `in_subfolder`. Para que entrem, mova-as, com os rótulos,
-para a pasta da divisão.
+(`images/train/cam1`); quando há imagens assim, o resumo avisa quantas ele
+lerá a mais e quantas há em cada divisão. **Juntar com outro dataset** e
+**Exportar para COCO** deixam essas imagens de fora e as listam, com o motivo
+`in_subfolder`. Para que entrem, mova-as, com os rótulos, para a pasta da
+divisão.
 
 ![Laboratório de datasets na Visão geral](../images/vf-datasets-explorer.png)
 
@@ -160,9 +161,17 @@ fora e aparece na lista de descartadas da prévia.
 `annotations/instances_<divisão>.json` por divisão. O explorador não lê COCO,
 então o resultado não é aberto ali.
 
+Na prévia da exportação, e no resultado de **Juntar com outro dataset**,
+**Ficam de fora** conta e lista as imagens que não entram, cada uma com o
+motivo: por exemplo, a que está em subpasta da divisão ou, na união, a que tem
+rótulo ilegível ou com uma linha que não é caixa nem polígono.
+
 **Importar COCO** lê os `.json` de anotações e as imagens e cria um dataset
 YOLO ao lado da pasta. A divisão de cada arquivo é detectada pelo nome; quando
-o nome não diz, você escolhe uma ou ignora o arquivo. Só as caixas são
+o nome não diz, você escolhe uma ou ignora o arquivo. Se a prévia mostrar
+**Fotos para conferir**, há fotos guardadas deitadas (marca EXIF) cujas caixas
+podem estar no quadro errado: confira algumas, com as caixas desenhadas, antes
+de treinar. Só as caixas são
 importadas: polígonos de segmentação são ignorados.
 
 Uma foto de celular pode estar guardada deitada, com uma marca EXIF que manda

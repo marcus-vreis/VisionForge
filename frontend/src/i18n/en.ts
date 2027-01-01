@@ -937,6 +937,9 @@ export const en: Dict = {
     noteMissing: (split: string) => `${split} folder not found.`,
     noteUnlabeled: (n: number) =>
       n === 1 ? "1 image without boxes." : `${n} images without boxes.`,
+    // `where` is the count per split, e.g. "Train: 2, Validation: 1".
+    noteSubfolders: (n: number, where: string) =>
+      `Training with Ultralytics will read ${n} more ${n === 1 ? "image" : "images"} than the ones counted here (${where}), in subfolders of images/<split>, which the explorer, the merge and the COCO export do not read. To include ${n === 1 ? "it, move it, with its label," : "them, move them, with their labels,"} to the folder of the split.`,
     cardTotal: "Images",
     cardClasses: "Classes",
     cardBoxes: "Boxes",
@@ -1223,6 +1226,8 @@ export const en: Dict = {
     reasons: {
       discarded_class: "discarded class",
       all_boxes_discarded: "lost all its boxes",
+      bad_label: "label unreadable, or with a line that is neither a box nor a polygon",
+      in_subfolder: "in a subfolder of the split, which the merge does not read",
     } as Record<string, string>,
     reasonCount: (reason: string, n: number) => `${reason}: ${n}`,
     droppedItem: (side: string, path: string, reason: string) =>
@@ -1365,6 +1370,7 @@ export const en: Dict = {
     exportReasons: {
       unreadable_image: "the image does not open",
       malformed_label: "malformed line in the label file",
+      in_subfolder: "in a subfolder of the split, which the export does not read",
     } as Record<string, string>,
     reasonCount: (reason: string, n: number) => `${reason}: ${n}`,
     moreNotShown: (n: number) => `${n} more not shown`,
@@ -1381,6 +1387,10 @@ export const en: Dict = {
       `${listed} ${listed === 1 ? "image" : "images"} listed, ${kept} kept; ${annotations} ${annotations === 1 ? "annotation" : "annotations"}, ${boxes} ${boxes === 1 ? "box" : "boxes"}`,
     skippedTitle: "Left out",
     adjustedTitle: "Kept, but changed",
+    // Photos shown on their side by EXIF; the counts are in `importReasons`.
+    orientationTitle: "Photos to check",
+    orientationHelp:
+      "These photos are stored on their side, with an EXIF tag that says to turn them. Their boxes may be in the wrong frame: before training, open a few with the boxes drawn and check that they fall on the objects.",
     importReasons: {
       missing_image: "image not found on disk",
       unreadable_image: "the image does not open",
@@ -1395,6 +1405,8 @@ export const en: Dict = {
       bad_category: "malformed category entry",
       size_mismatch: "the real image size differs from the JSON (the real one is used)",
       clipped_box: "box clipped to the image",
+      ambiguous_orientation: "the JSON does not tell which orientation of the photo the boxes were drawn on",
+      orientation_mismatch: "the boxes follow one orientation and the YOLO training opens the photo in the other",
     } as Record<string, string>,
     ignoredTitle: "JSON files that are not COCO annotations (ignored)",
     ignoredReasons: {
@@ -3128,6 +3140,9 @@ export const en: Dict = {
     waiting: (waited: string) => `waiting ${waited}`,
     watch: "🔬 view training",
     removeTitle: "Remove from the queue (does not affect runs already started)",
+    // After `removeTitle`, on a shared server only (ADR-249).
+    removeDeletesDataset:
+      "A dataset marked to be deleted, already used by another run and kept only for this one, is deleted at once.",
     stopTitle: "Stop this run (the work done so far is kept)",
     stopUnavailable:
       "This run does not accept a stop request (a custom task that owns its training loop, for example): it goes on to the end.",

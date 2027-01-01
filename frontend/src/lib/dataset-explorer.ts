@@ -77,6 +77,17 @@ export interface SplitSummary {
   per_class: Record<string, number>;
   boxes: Record<string, number>;
   unlabeled: number;
+  /** Detection: images below the split's folder, which the counts leave out
+   *  (ADR-165). Absent from older servers, as `left_out` and `warnings` are. */
+  in_subfolders?: number;
+}
+
+/** The images the training reads and the explorer does not count (ADR-165). */
+export interface ExplorerLeftOut {
+  count: number;
+  by_reason: Record<string, number>;
+  /** The first ones only. */
+  listed: { path: string; split: SplitName; reason: string }[];
 }
 
 export interface ExplorerSummary {
@@ -87,6 +98,9 @@ export interface ExplorerSummary {
   splits: Record<SplitName, SplitSummary>;
   /** Whether the splits share the class mix (ADR-232); absent from older servers. */
   balance?: SplitBalance;
+  left_out?: ExplorerLeftOut;
+  /** `message` is the server's, in the language of the page. */
+  warnings?: { code: string; message: string }[];
 }
 
 export type BalanceVerdict = "stratified" | "close" | "uneven" | "missing_class" | "one_split";

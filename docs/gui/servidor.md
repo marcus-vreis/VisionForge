@@ -646,6 +646,9 @@ o próximo treino" (ADR-249).
   tira a marca.
 - Um run treinado com o dataset continua no Histórico, mas as ações que releem
   o dataset (como retomar o treino) deixam de funcionar para ele.
+- No painel da fila, a dica do botão **remover** de um treino que espera avisa
+  que um dataset marcado, já usado por outro treino e mantido só para este, é
+  apagado na hora. O botão remove sem pedir confirmação.
 
 ## Cota de disco
 
