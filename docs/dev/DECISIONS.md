@@ -2717,6 +2717,10 @@ exit, and no orphans left behind.
 
 **Update (2027-01-01): the test of a saved run filters too.** `POST /api/runs/{id}/test` pointed the checkpoint at the raw images of the chosen dataset, whatever the run's filters, so its mAP came from another input than the training's. Both backends now score a filtered copy, made the same way, kept in the `_filtered` folder next to the run's experiment while the test lasts. Entries already in `tests[]` are not rewritten: those of Ultralytics runs with filters are worth repeating. A torchvision run with filters from before the update above is the exception. It was trained on the original images, so its old test matches its training, and a new one would filter images the model never saw filtered; it has to be trained again before it is tested.
 
+Filters now need `data.base_dir`. With `data.data_yaml` as the only source, `fit()` made the copy from `Path()`, the folder the process runs in: whatever was there was read and copied, and Ultralytics trained on the `data.yaml` as it is, without the filters. With both sources set it copied `base_dir` and still read the `data.yaml`. `DetectionConfig` refuses both cases (`config.detection_filters_need_base_dir`), and a `data.yaml` without `base_dir` under torchvision; `fit()` asks again, since `model_copy` does not validate. A folder without the YOLO splits, which is what an empty path usually names, is refused before the copy in the training and in the test of a saved run. A `data.yaml` without filters is read as before. An Ultralytics run recorded with a `data.yaml` and filters was trained without them: it can no longer be continued, and it has to be trained again from `data.base_dir` before it is tested.
+
+Applying filters to a dataset described only by a `data.yaml` stays open. Nothing here resolves such a file to one folder: its splits may be lists of images, several folders or folders outside `path`, and Ultralytics (8.4.60) reads a relative `path` against the current folder and then its own datasets folder, not against the file.
+
 ---
 
 ## ADR-085 — Hyperparameters are tiered and explained, not trimmed
