@@ -184,8 +184,11 @@ def summary_metrics(task: str, metrics: dict[str, Any]) -> dict[str, float]:
             continue
         if src.startswith("test_"):
             value = _validation_metric(metrics, src)
-            if value is not None:
-                out[f"val_{label}"] = value
+        elif task == "detection":
+            # A K-fold writes the means of its folds under val_<name> (ADR-123).
+            value = _finite_float(metrics.get(f"val_{src}"))
+        if value is not None:
+            out[f"val_{label}"] = value
     return out
 
 

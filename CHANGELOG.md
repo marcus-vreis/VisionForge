@@ -191,6 +191,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Model card de um run com `model.timm_model` ou `model.custom_model`: a arquitetura saía como a do campo `model.name`, que fica no valor padrão (`resnet18`), e um modelo próprio aparecia como pré-treinado. Agora o card traz o modelo treinado, como o Histórico ([ADR-208](docs/dev/DECISIONS.md)).
 - Model card da detecção de anomalia com autoencoder: dizia que o modelo era pré-treinado, porque a config traz o campo ligado por padrão. O autoencoder parte sempre de pesos aleatórios, e a linha agora só aparece no PatchCore ([ADR-116](docs/dev/DECISIONS.md)).
 - Model card: a tabela de métricas de cada teste em outro conjunto saía colada à lista acima dela, e o GitHub e o Hugging Face a mostravam como texto corrido. Agora ela aparece como tabela.
+- Histórico: um K-fold de detecção aparecia sem nenhuma métrica, embora as médias dos folds estivessem gravadas. Agora a linha mostra a média e o desvio de mAP@50 e mAP@50-95, como nas outras tarefas; vale também para os já gravados ([ADR-123](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

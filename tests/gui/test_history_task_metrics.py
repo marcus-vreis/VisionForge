@@ -8,8 +8,12 @@ these headline numbers was on disk in run.json the whole time.
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+from visionforge.blocks._cv_common import CrossValidationReport, FoldResult
+from visionforge.core.run_groups import finish_kfold
+from visionforge.gui.api.run_history import load_runs
 from visionforge.gui.api.run_history import summary_metrics as _summary_metrics
 
 
@@ -195,3 +199,38 @@ class TestCustomTaskBlock:
         }
 
         assert _parse_run_summary(Path("runs/x"), data).block == "custom:sentiment"
+
+
+def test_a_detection_kfold_lists_the_means_of_its_folds(tmp_path: Path) -> None:
+    """Detection has no test split, and the group writes the means as ``val_*``."""
+    raw = {
+        "name": "det_cv",
+        "task": "detection",
+        "model": {"backend": "ultralytics", "name": "yolo11n"},
+        "output": {"reports_dir": str(tmp_path / "reports")},
+    }
+    means = {"map50_95": 0.4, "map50": 0.6}
+    cv = CrossValidationReport(
+        n_folds=2,
+        metric="map50_95",
+        folds=[FoldResult(i, "success", 4, 2, dict(means)) for i in (1, 2)],
+        aggregate={k: {"mean": v, "std": 0.0, "n": 2} for k, v in means.items()},
+    )
+    models = tmp_path / "models"
+    finish_kfold(
+        cv,
+        n_folds=2,
+        config=raw,
+        validated_config=raw,
+        run_id="det_job",
+        token=None,
+        models_dir=models,
+    )
+
+    (run,) = load_runs(models)
+
+    assert run.final_metrics == {"val_map50": 0.6, "val_map50_95": 0.4}
+    assert run.group is not None
+    assert {k: v["mean"] for k, v in run.group.final_aggregates.items()} == (
+        run.final_metrics
+    )

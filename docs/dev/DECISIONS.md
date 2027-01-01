@@ -5672,6 +5672,8 @@ open from it; two K-folds with the same name stay apart. A fold that could not b
 tagged stays a loose run, as a seed does. The detail of a K-fold no longer shows the
 classification block's `cv_aggregate` keys; the same numbers are in `group.aggregates`.
 
+**Update (2027-01-01): a detection K-fold shows its means.** The list finds a K-fold's numbers under `val_<name>` by falling back from a `test_` key, and detection has no test split, so its keys (`map50`, `map50_95`) never fell back and the group was listed with no metric and no aggregate. A missing detection key now reads its `val_` form too. The record did not change, so groups already on disk show their means.
+
 ## ADR-124 — A sweep or a model comparison is a History group of its trials
 
 **Date:** 2026-10-17
