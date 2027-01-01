@@ -12,6 +12,7 @@ no filesystem, testable against exact expected output.
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 from visionforge.utils.messages import tr_artifact
@@ -71,9 +72,17 @@ def _num(value: Any) -> str:
     return shown
 
 
+def _is_nan(value: Any) -> bool:
+    """Whether a searched value is a NaN; text and other non-numbers are not."""
+    try:
+        return math.isnan(value)
+    except (TypeError, ValueError):
+        return False
+
+
 def _searched(value: Any) -> str:
     """A hyperparameter as it was searched: fixed decimals would hide a 3e-6."""
-    if value is None or value != value:  # missing, or NaN
+    if value is None or _is_nan(value):
         return "---"
     return f"{value:.6g}" if isinstance(value, float) else escape(value)
 
