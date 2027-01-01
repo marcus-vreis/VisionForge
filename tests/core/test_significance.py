@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -299,6 +300,68 @@ class TestMinAchievableP:
             {s: 0.8 + s * 0.001 for s in range(8)},
         )
         assert many.underpowered is False
+
+
+class TestEqualGainsTie:
+    """Accuracies are hits / images: equal gains in hits are equal differences.
+
+    Subtracting the fractions leaves them about 1e-16 apart, and ranks see it.
+    """
+
+    # Hits of A and of B on N test images, one per seed.
+    CASES = [
+        (60, [54, 45, 48, 52, 54, 54, 41], [53, 44, 47, 51, 53, 53, 42]),
+        (
+            150,
+            [130, 119, 112, 122, 120, 115, 114, 120],
+            [129, 118, 113, 123, 118, 114, 113, 119],
+        ),
+    ]
+
+    @pytest.mark.parametrize(("images", "hits_a", "hits_b"), CASES)
+    @pytest.mark.parametrize("scale", [1.0, 1e-6, 1e6])
+    @pytest.mark.parametrize("test", ["wilcoxon", "auto"])
+    def test_the_p_value_is_the_one_of_the_hit_counts(
+        self,
+        images: int,
+        hits_a: list[int],
+        hits_b: list[int],
+        scale: float,
+        test: Literal["wilcoxon", "auto"],
+    ) -> None:
+        got = paired_comparison(
+            "accuracy",
+            {s: scale * h / images for s, h in enumerate(hits_a)},
+            {s: scale * h / images for s, h in enumerate(hits_b)},
+            test=test,
+        )
+        # Ranks do not depend on the scale, and the counts are exact integers.
+        counts = [x - y for x, y in zip(hits_a, hits_b, strict=True)]
+        assert got.test == "wilcoxon"
+        assert got.p_value == pytest.approx(float(stats.wilcoxon(counts).pvalue))
+
+    def test_a_constant_gain_has_the_documented_zero_effect_size(self) -> None:
+        hits = [43, 47, 51, 44, 49, 53, 40, 45]
+        got = paired_comparison(
+            "accuracy",
+            {s: (h + 2) / 60 for s, h in enumerate(hits)},
+            {s: h / 60 for s, h in enumerate(hits)},
+        )
+        assert got.effect_size == 0.0
+        assert got.test_reason.startswith("all differences identical")
+        assert got.mean_difference == pytest.approx(2 / 60)
+
+    def test_a_tie_by_rounding_noise_is_a_tie(self) -> None:
+        got = paired_comparison(
+            "f1", {0: 0.1 + 0.2, 1: 0.5, 2: 0.7}, {0: 0.3, 1: 0.4, 2: 0.5}
+        )
+        assert got.n_tested == 2
+
+    def test_a_small_real_difference_is_kept(self) -> None:
+        a = {s: 0.9 + 1e-9 * (s + 1) for s in range(6)}
+        got = paired_comparison("accuracy", a, dict.fromkeys(range(6), 0.9))
+        assert got.n_tested == 6
+        assert got.p_value == pytest.approx(2 / 2**6)
 
 
 class TestFloorWithTiedPairs:

@@ -42,6 +42,9 @@ _CI_CONFIDENCE = 0.95
 # test is the honest default.
 _MIN_PAIRS_FOR_NORMALITY = 8
 
+# Significant digits kept in a paired difference, relative to the largest value.
+_DIFFERENCE_DIGITS = 12
+
 
 @dataclass(frozen=True)
 class BootstrapCI:
@@ -347,6 +350,22 @@ def _choose_test(differences: list[float]) -> tuple[TestKind, str]:
     )
 
 
+def _paired_differences(values_a: list[float], values_b: list[float]) -> list[float]:
+    """``a - b`` per seed, without the rounding noise of the subtraction.
+
+    Two seeds that gain the same number of hits differ by about 1e-16 once the
+    hits are fractions, and the ranks of the Wilcoxon would order that noise.
+    Twelve significant digits of the largest value are far above it and far
+    below any difference a test set can resolve.
+    """
+    scale = max(abs(v) for v in [*values_a, *values_b])
+    if scale == 0:
+        return [0.0] * len(values_a)
+    digits = _DIFFERENCE_DIGITS - math.ceil(math.log10(scale))
+    # Adding 0.0 turns a rounded -0.0 into 0.0.
+    return [round(x - y, digits) + 0.0 for x, y in zip(values_a, values_b, strict=True)]
+
+
 def paired_comparison(
     metric: str,
     a: dict[int, float],
@@ -384,7 +403,7 @@ def paired_comparison(
 
     values_a = [a[s] for s in shared]
     values_b = [b[s] for s in shared]
-    differences = [x - y for x, y in zip(values_a, values_b, strict=True)]
+    differences = _paired_differences(values_a, values_b)
 
     kind, reason = _choose_test(differences) if test == "auto" else (test, "explicit")
 
@@ -397,7 +416,7 @@ def paired_comparison(
         result = stats.ttest_rel(values_a, values_b)
         statistic, p_value = float(result.statistic), float(result.pvalue)
     else:
-        result = stats.wilcoxon(values_a, values_b)
+        result = stats.wilcoxon(differences)
         statistic, p_value = float(result.statistic), float(result.pvalue)
 
     dz = cohens_dz(differences)
