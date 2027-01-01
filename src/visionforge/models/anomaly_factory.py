@@ -109,8 +109,13 @@ class PatchCore(nn.Module):
         return cast(nn.Module, builders[name](weights=weights))
 
     def _infer_feature_dim(self) -> int:
+        # In eval: no_grad does not stop BatchNorm, which in train mode would mix
+        # the statistics of this black image into the frozen backbone.
+        training = self.training
+        self.eval()
         with torch.no_grad():
             feats = self._forward_features(torch.zeros(1, 3, 64, 64))
+        self.train(training)
         return int(feats.shape[-1])
 
     def _forward_features(self, x: torch.Tensor) -> torch.Tensor:

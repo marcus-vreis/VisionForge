@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import copy
+
 import pytest
 import torch
+import torchvision.models as tv_models
 
 from visionforge.models.anomaly_factory import (
     AnomalyModelFactory,
@@ -28,6 +31,23 @@ class TestConvAutoencoder:
 
 
 class TestPatchCore:
+    def test_building_it_does_not_move_the_frozen_backbone(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The dimension probe ran a black image through BatchNorm in train mode."""
+        net = tv_models.resnet18(weights=None)
+        before = copy.deepcopy(net.state_dict())
+        monkeypatch.setattr(
+            PatchCore, "_build_backbone", staticmethod(lambda name, pretrained: net)
+        )
+
+        model = PatchCore(backbone="resnet18", pretrained=True)
+
+        after = net.state_dict()
+        assert [k for k in before if not torch.equal(after[k], before[k])] == []
+        assert model.feature_dim == 384
+        assert all(m.training for m in model.modules())
+
     def test_extract_returns_patch_features(self) -> None:
         pc = PatchCore(backbone="resnet18", pretrained=False, coreset_ratio=0.5).eval()
         x = torch.randn(2, 3, 64, 64)
