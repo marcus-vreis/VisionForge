@@ -21,7 +21,7 @@ import {
 import { importedAlternateModel, withoutImportedModel } from "../lib/model-source";
 import { exportConfigToYaml, importIntoForm } from "../lib/yaml-config";
 import { usePendingImport, type PendingImportProps } from "../hooks/usePendingImport";
-import type { ValidationError } from "../hooks/useExperiment";
+import { validationLine, type ValidationError } from "../hooks/useExperiment";
 import { FieldLabel, NumberField, SelectField, Segmented, TextField, Toggle } from "./controls";
 import { CvCard, type CvPayload } from "./CvCard";
 import { StrategyCard, type PanelStrategy } from "./ExperimentHeader";
@@ -661,7 +661,7 @@ export function RegressionPanel({
           ],
         },
       ]}
-      errors={validationErrors.map((e) => `${e.field.join(" › ")}: ${e.message}`)}
+      errors={validationErrors.map((e) => validationLine(e.field.join(" › "), e.message, ": "))}
       ready={f.data.base_dir.trim() !== ""}
     />
   );

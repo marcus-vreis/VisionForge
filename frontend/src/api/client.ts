@@ -170,7 +170,8 @@ function errorTexts(): Dict["errors"] {
 }
 
 export interface FastApiValidationError {
-  loc: (string | number)[];
+  /** Absent, or only `body`, when the error is not of one field. */
+  loc?: (string | number)[] | null;
   msg: string;
   type?: string;
 }
