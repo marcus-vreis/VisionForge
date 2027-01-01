@@ -304,6 +304,17 @@ def _score_fold(
     )
 
 
+def discard_failed_fold(trainer: Any) -> None:
+    """Make the run of a fold whose fit raised not continuable on its own.
+
+    Its config names the whole dataset (or, in detection, a fold folder that is
+    gone), so continuing it would train on the images the fold held out.
+    """
+    run_dir = getattr(trainer, "run_dir", None)
+    if isinstance(run_dir, Path):
+        discard_resume_state(run_dir)
+
+
 def _run_fold(
     context: FoldContext,
     task: FoldTask,
@@ -317,6 +328,7 @@ def _run_fold(
     trained = False
     cut = False
     result = None
+    trainer = None
     try:
         fold_config = config.model_copy(
             update={"name": f"{config.name}_fold{record.fold}"}
@@ -357,6 +369,8 @@ def _run_fold(
         record.error_type = type(exc).__name__
         # An evaluation failure remains a failure even inside the stop window.
         cut = False
+        if not trained:
+            discard_failed_fold(trainer)
         logger.warning("Fold {}/{} failed: {}", record.fold + 1, n_folds, exc)
     finally:
         if torch.cuda.is_available():

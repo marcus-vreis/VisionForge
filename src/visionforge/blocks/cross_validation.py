@@ -21,7 +21,10 @@ from torch.utils.data import DataLoader, Subset
 from torchvision.datasets import ImageFolder
 
 from visionforge.blocks._cv_common import fold_drop_last, fold_metric_stats
-from visionforge.blocks._search_utils import make_trial_progress_wrapper
+from visionforge.blocks._search_utils import (
+    make_trial_progress_wrapper,
+    with_history_error,
+)
 from visionforge.blocks.base import ExperimentBlock
 from visionforge.core.cancellation import (
     STOPPED,
@@ -278,6 +281,7 @@ class CrossValidationBlock(ExperimentBlock):
         self._fold_results: list[dict[str, Any]] = []
         self._progress_callback: Callable[[dict[str, Any]], None] | None = None
         self._group_report: dict[str, Any] | None = None
+        self._history_error: str | None = None
 
     def run(self) -> None:
         """Execute all folds and write cv_summary.json."""
@@ -469,7 +473,7 @@ class CrossValidationBlock(ExperimentBlock):
         self._group_report = self._write_top_level_run_json(base_name)
 
     def group_report(self) -> dict[str, Any]:
-        """The report the K-fold's History group was written from, after ``run()``.
+        """The report the K-fold's History group is written from, after ``run()``.
 
         The shape every task K-fold's ``finish_kfold`` report has (``n_folds``,
         ``fold_results``, ``aggregate``, ``report_dir``...): what
@@ -501,7 +505,7 @@ class CrossValidationBlock(ExperimentBlock):
         acc = fold_metric_stats([r["accuracy"] for r in successful])
         f1 = fold_metric_stats([r["f1"] for r in successful])
 
-        return {
+        report = {
             "fold_results": self._fold_results,
             "n_folds_ok": len(successful),
             "mean_accuracy": acc["mean"],
@@ -515,6 +519,7 @@ class CrossValidationBlock(ExperimentBlock):
             # left unrun -- all of them, if it landed in the first.
             "stopped": stopped,
         }
+        return with_history_error(report, self._history_error)
 
     # ── private ───────────────────────────────────────────────────────────────
 
@@ -567,6 +572,9 @@ class CrossValidationBlock(ExperimentBlock):
         the same name stay apart, and each fold's run carries the group id. The
         keys older readers of this run.json use (``metrics.fold_results``,
         ``metrics.cv_aggregate``, ``best_val_loss``) are kept beside the group.
+
+        It is the last step of a job whose folds and summary are done, so a
+        failure is logged and kept for ``report()`` instead of raised (ADR-278).
         """
         successful = [r for r in self._fold_results if r["status"] == "success"]
         acc = fold_metric_stats([r["accuracy"] for r in successful])
@@ -612,43 +620,50 @@ class CrossValidationBlock(ExperimentBlock):
             "stopped": stopped,
             "report_dir": str(self._config.output.reports_dir / base_name),
         }
-        write_run_group(
-            kind="kfold",
-            group_id=f"{base_name}_cv_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}",
-            name=base_name,
-            config=self._config.model_dump(mode="json"),
-            report=report,
-            report_json=self._config.output.reports_dir / base_name / "cv_summary.json",
-            models_dir=self._config.output.models_dir,
-            # A K-fold the researcher stopped did what was asked of it, even
-            # with no fold finished; only genuine failures make it "failed".
-            status="completed" if successful or stopped else "failed",
-            extra_metrics={
-                "best_val_loss": float(np.mean(val_losses)) if val_losses else None,
-                # The per-fold breakdown the run detail and the model card read.
-                "fold_results": self._fold_results,
-                # Means and stds are over the n_folds_ok folds only; a stopped
-                # run lists fewer folds than n_folds (ADR-111).
-                "cv_aggregate": {
-                    "n_folds": cv.n_folds,
-                    "n_folds_ok": len(successful),
-                    "n_folds_failed": sum(
-                        1 for r in self._fold_results if r["status"] == "failed"
-                    ),
-                    "n_folds_stopped": sum(
-                        1 for r in self._fold_results if r["status"] == STOPPED
-                    ),
-                    # Runs before ADR-111 wrote the population std (ddof=0).
-                    "std_ddof": 1,
-                    "mean_accuracy": acc["mean"],
-                    "std_accuracy": acc["std"],
-                    "n_non_finite_accuracy": acc["n_non_finite"],
-                    "mean_f1": f1["mean"],
-                    "std_f1": f1["std"],
-                    "n_non_finite_f1": f1["n_non_finite"],
+        try:
+            write_run_group(
+                kind="kfold",
+                group_id=f"{base_name}_cv_{datetime.now().strftime('%Y%m%d_%H%M%S_%f')}",
+                name=base_name,
+                config=self._config.model_dump(mode="json"),
+                report=report,
+                report_json=self._config.output.reports_dir
+                / base_name
+                / "cv_summary.json",
+                models_dir=self._config.output.models_dir,
+                # A K-fold the researcher stopped did what was asked of it, even
+                # with no fold finished; only genuine failures make it "failed".
+                status="completed" if successful or stopped else "failed",
+                extra_metrics={
+                    "best_val_loss": float(np.mean(val_losses)) if val_losses else None,
+                    # The per-fold breakdown the run detail and the model card read.
+                    "fold_results": self._fold_results,
+                    # Means and stds are over the n_folds_ok folds only; a stopped
+                    # run lists fewer folds than n_folds (ADR-111).
+                    "cv_aggregate": {
+                        "n_folds": cv.n_folds,
+                        "n_folds_ok": len(successful),
+                        "n_folds_failed": sum(
+                            1 for r in self._fold_results if r["status"] == "failed"
+                        ),
+                        "n_folds_stopped": sum(
+                            1 for r in self._fold_results if r["status"] == STOPPED
+                        ),
+                        # Runs before ADR-111 wrote the population std (ddof=0).
+                        "std_ddof": 1,
+                        "mean_accuracy": acc["mean"],
+                        "std_accuracy": acc["std"],
+                        "n_non_finite_accuracy": acc["n_non_finite"],
+                        "mean_f1": f1["mean"],
+                        "std_f1": f1["std"],
+                        "n_non_finite_f1": f1["n_non_finite"],
+                    },
                 },
-            },
-        )
+            )
+        # cv_summary.json is on disk; do not fail the job (ADR-278)
+        except Exception as exc:  # noqa: BLE001
+            logger.exception("Could not write the History entry of {}", base_name)
+            self._history_error = f"{type(exc).__name__}: {exc}"
         return report
 
 

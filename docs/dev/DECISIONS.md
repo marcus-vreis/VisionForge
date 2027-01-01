@@ -934,6 +934,8 @@ tests with tiny models (ADR-010).
 
 **Update (2027-01-01): one overlay per image, VGG and AlexNet, and only the checkpoint for the other two actions.** The overlay is written to `gradcam/<subfolder>/<name.ext>_gradcam.png`, with the subfolders of the input folder; it was `gradcam/<stem>_gradcam.png`, so `cat/001.png` and `dog/001.png` shared one file. Files already written stay where they are. `GradCAM` reads the gradient with a hook on the activation tensor instead of a full backward hook on the layer, which PyTorch refuses when an in-place ReLU follows the last conv, as in VGG and AlexNet. A binary run has one logit, whose argmax is always class 0: its class now comes from the sign of the logit, as in the evaluation, and the map explains that class, the negated logit standing for class 0. A `target_class` outside the model's outputs (0 or 1 for a binary run) is refused with a 400 that gives the valid range. Batch prediction and the ONNX export of every task but detection now depend on the checkpoint alone, as Grad-CAM already did: `gui/api/checkpoint_config.without_training_inputs` takes `weights_path` out of the stored config, sets `pretrained=False` and puts an existing folder in place of `data.base_dir`, so a dataset or an initial weights file that is gone blocks neither.
 
+**Update (2027-01-01): the segmentation map is computed on the whole image.** `build_gradcam` gave segmentation the resize and centre crop of classification, while its data module resizes the whole image to a `data.image_size` square. On an image that is not square the map, and the dominant class beside it, came from another proportion with the sides cut off. Grad-CAM and the batch prediction now share `core.segmentation_data.eval_transform`, the image half of an evaluation item. Overlays already written stay as they are.
+
 ## ADR-054 — TensorBoard experiment tracking (best-effort, opt-in by install)
 
 **Date:** 2026-06
@@ -1210,6 +1212,8 @@ purpose: the loop-per-request behaviour of `TestClient` outside a context
 manager silently destroys genuinely-async background training (learned in
 ADR-058 brick 3), so a fidelity gap there would hide precisely the class of bug
 this exists to catch.
+
+**Update (2027-01-01): the cases run outside the profiles of the current folder.** They are ordinary requests, so they ran under the default profile of the folder the command was started in. Once a profile could turn on MLflow, W&B or Comet (ADR-170, ADR-172, ADR-200), the synthetic trainings were exported to the researcher's own projects, and `outputs/mlflow` and `outputs/wandb` were written outside the scratch dir, against this decision. `run_selftest` now points the app's models and profiles folders into the scratch dir while it runs.
 
 ## ADR-061 — Paper outputs: significance testing, bootstrap intervals, LaTeX
 
@@ -2010,6 +2014,8 @@ errors).
 
 **Addendum (2026-11-25): binary keeps class 1 as the positive class without probabilities.** With `y_proba_full` absent, `n_classes` came from the largest label, so a binary split with only class 0 gave `n_classes = 1` and precision/recall/F1 scored class 0 (`1.0 [1.0, 1.0]`) where the Evaluator (sklearn `average="binary"`) reports `0.0`. `bootstrap_classification_cis` now takes at least 2 classes for `task="binary"`, as `bootstrap_anomaly_cis` already did.
 
+**Update (2027-01-01):** a `multiclass` run with two classes built its AUC interval from the mean of both probability columns, while the Evaluator scores column 1 alone. A very confident softmax rounds column 0 to 1.0 in float32 and creates ties column 1 does not have, so the interval was of another number than `test_auc_roc`. Both now read column 1.
+
 ---
 
 ## ADR-075 — Submissions queue instead of being refused
@@ -2181,6 +2187,10 @@ projection and the comparison table read `val_<name>` first and fall back to the
 name, so a run written earlier lists as before. The bare names are no longer written.
 
 **Addendum (2026-11-25): a non-finite target is refused at reading, and R² is never invented.** `float()` accepts `nan` and `inf`, so one such cell in a regression CSV reached the metrics. The constant-target guard (`ss_tot > 1e-12`, else 0.0) read a NaN `ss_tot` as "no variance": the test R² came out `0.0` and its interval `[0.0, 1.0]` while MSE was NaN. Both `_regression_metrics` and `_MetricAccumulator` now return NaN R² when `ss_tot` is not finite (parity kept, and NaN predictions already gave NaN), and `RegressionCsvDataset` refuses a non-finite target naming the file, line and column (`regdata.non_finite_target`, PT and EN). Refusing inside `bootstrap_regression_cis` was rejected: it runs after training, so it would fail a finished run instead of reporting the NaN that the accumulator reports.
+
+**Update (2027-01-01): an anomaly resample without a defect has no F1.** The trainer reports `test_image_f1` as `null` when the split has no anomalous image (recall is 0/0), but the interval still scored such a resample 0. With few defects that pulled the lower bound to 0 for a detector that makes no mistake, and a normal-only split carried `image_f1: 0.0 [0.0, 0.0]` beside a `null` metric. Those resamples are now dropped, by the second guard of ADR-074, `n_resamples` counts the ones left, and a split without a defect gets no `image_f1` interval. Intervals already in a `run.json` are not rewritten.
+
+**Update (2027-01-01): the regression accumulator sums in float64.** `_MetricAccumulator` added `y` and `y²` in float32 and subtracted them for R², so a target whose mean is much larger than its spread lost digits to cancellation and the reported R² was not the value its own interval is built around. The batch now goes to the CPU as float64 before the sums (MPS has no float64), for the validation metrics of each epoch too. Runs already recorded keep their numbers.
 
 ## ADR-077 — The post-training surface stops being classification-shaped
 
@@ -2702,6 +2712,14 @@ taken here, because the on-the-fly path works and is covered by tests.
 279 label files byte-identical, stems preserved across the `.jpg`→`.png` change,
 `data.yaml` pointing at the copy with `names`/`nc` unchanged, the copy removed on
 exit, and no orphans left behind.
+
+**Update (2027-01-01): the torchvision backend reads the copy too.** `fit()` made the filtered copy for both backends, but the torchvision loaders were built on `data.base_dir`, so a Faster R-CNN, SSD or RetinaNet trained and validated on the original images under a config that listed the filters. They now read the copy. Nothing in the record of an older torchvision run with filters says it was trained without them, and it was; it has to be trained again to be compared, and continuing it would change its input midway.
+
+**Update (2027-01-01): the test of a saved run filters too.** `POST /api/runs/{id}/test` pointed the checkpoint at the raw images of the chosen dataset, whatever the run's filters, so its mAP came from another input than the training's. Both backends now score a filtered copy, made the same way, kept in the `_filtered` folder next to the run's experiment while the test lasts. Entries already in `tests[]` are not rewritten: those of Ultralytics runs with filters are worth repeating. A torchvision run with filters from before the update above is the exception. It was trained on the original images, so its old test matches its training, and a new one would filter images the model never saw filtered; it has to be trained again before it is tested.
+
+Filters now need `data.base_dir`. With `data.data_yaml` as the only source, `fit()` made the copy from `Path()`, the folder the process runs in: whatever was there was read and copied, and Ultralytics trained on the `data.yaml` as it is, without the filters. With both sources set it copied `base_dir` and still read the `data.yaml`. `DetectionConfig` refuses both cases (`config.detection_filters_need_base_dir`), and a `data.yaml` without `base_dir` under torchvision; `fit()` asks again, since `model_copy` does not validate. A folder without the YOLO splits, which is what an empty path usually names, is refused before the copy in the training and in the test of a saved run. A `data.yaml` without filters is read as before. An Ultralytics run recorded with a `data.yaml` and filters was trained without them: it can no longer be continued, and it has to be trained again from `data.base_dir` before it is tested.
+
+Applying filters to a dataset described only by a `data.yaml` stays open. Nothing here resolves such a file to one folder: its splits may be lists of images, several folders or folders outside `path`, and Ultralytics (8.4.60) reads a relative `path` against the current folder and then its own datasets folder, not against the file.
 
 ---
 
@@ -3387,6 +3405,8 @@ rather than pixels, paired significance testing with Holm correction and an
 explicit underpowered flag. Recomputing a run's metrics from its checkpoint with
 plain sklearn reproduced accuracy, F1, precision and recall to the digit.
 
+**Update (2027-01-01):** the macro line's legend held the area under the curve interpolated on a 201-point grid, which on a small test split could differ from `test_auc_roc` in the third decimal. It is now the mean of the per-class areas, the reported number; the drawn curve is the same.
+
 ---
 
 ## ADR-099 — Accuracy 0.50 was not a weak result, it was a collapsed run
@@ -3846,6 +3866,10 @@ visionforge-studio` from 0.9.1 with a CUDA torch installed resolved to exactly
 one package, `visionforge-studio-0.10.0` — pip's default only-if-needed
 strategy leaves a satisfied torch alone.
 
+**Update (2027-01-01): a right build behind `CUDA_VISIBLE_DEVICES` is kept.** With the variable empty or `-1`, torch reports no GPU whatever its build, and doctor read that as a CPU-only torch: it printed the swap and `--fix` offered to uninstall a build it would then download again. When the variable hides the GPU and the installed build meets the driver, by the same comparison as above, doctor now keeps the install and names the variable as the cause, in the report and in `--json`. The verdict is still a failure: training would run on the CPU.
+
+**Update (2027-01-01): a failed install is a failed `doctor --fix`.** The exit code came only from the diagnosis made before the swap. An old CUDA build that still saw the GPU counts as no issue, so when its replacement failed to install, after the uninstall, the command still exited with 0. The install's exit code now counts: doctor prints `[FAIL]`, says the previous torch may be gone, and exits with 1.
+
 ## ADR-108 — PatchCore keeps 1% of the patches by default, not 10%
 
 **Date:** 2026-09-23
@@ -4280,6 +4304,8 @@ from the epoch count. It is served now. The `end` event of a stopped run reports
 `epoch_end` events carry the configured total and `end` carries how far the history
 got, and the overlay reads the difference as the evidence of a stop
 (`lib/run-control.ts`). The trainer now says so where it emits the event.
+
+**Update (2027-01-01): a fold that fell is not continued alone either.** Since ADR-182 a fold whose fit raises leaves a failed `run.json` and its `resume.pt`, and History offered to continue it. The fold's config names the whole dataset, so a regression or segmentation fold went on over the complete training split, held-out images included, and ended as `completed` under the name `_foldN`; a detection fold names a folder the K-fold has removed. The K-fold now drops the resume state of a fold whose fit raised, as it does for one the stop cut. The record and the best checkpoint stay. Classification folds were never offered (their `block` is `cross_validation`).
 
 ---
 
@@ -7353,6 +7379,8 @@ therefore reconciles the stored epoch values before writing missing metrics.
 
 **Amended 2026-12-31 (a database of another MLflow version):** MLflow refuses a database whose schema is not the one it expects, and History showed only `MlflowException`. The tracker now records `DatabaseSchemaMismatch` in `tracking.json`, and History and the log say to copy the file and run `mlflow db upgrade`, or to update MLflow. VisionForge runs no migration: MLflow asks for a backup first, and that is the user's call. The case is told by the text of the exception (`out-of-date database schema`), because MLflow raises its general class with no code of its own; if the text changes, the class name is shown again. Checked against MLflow 3.18.0, which gives the same text for a database newer than itself, where the upgrade command fails; so the message covers both directions. MLflow migrates by itself, without this error, an older database that lacks one of its tables.
 
+**Update (2027-01-01): the axes of a search are not parameters.** A key with a dot is refused, because two keys could flatten to one name, and the axes of `grid_search.hyperparameters` and `random_search.search_space` are dotted names of other fields. The form keeps that section when the researcher goes back to one training, so the run exported nothing to MLflow, W&B or Comet, and repeating the export read the same config. The two fields are now left out of the projection: the run has one value of each axis, sent under its own name. Any other name with a dot is still refused.
+
 ## ADR-171 — Explicit private Hugging Face Hub export from History
 
 **Date:** 2026-11
@@ -7613,6 +7641,8 @@ the README table. Only github.com: GitHub Enterprise hosts are not supported.
   account administration, much more than writing one repository.
 - *Weights through Git LFS.* Small free quota, and the weights already have two
   better homes.
+
+**Update (2027-01-01):** the README's tables stopped at the eighth column without a word, and the final metrics lost the last ones of a regression run, those of the test split. The final metrics now carry every column. The table per epoch keeps the limit of 8 and says how many columns there were, as it does for the epochs beyond the 200th; run.json has them all. The DVC package (ADR-176) uses the same README.
 
 
 ## ADR-176 — A run versioned with DVC in a local repository of experiments
@@ -10548,6 +10578,8 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 - *Shorten or `\\?\`-prefix the group path.* Changes where groups live, and the `run.json` and History readers of every existing group; a decision of its own.
 
 **Addendum (2026-12-05, classification blocks):** `write_sweep_group` now returns the same `"<type>: <message>"` (None when the entry was written), and `GridSearchBlock`, `RandomSearchBlock` and `ModelComparisonBlock` put it in `report()` as `history_error` (`run_groups.HISTORY_ERROR_KEY`), absent when written. The job stays completed and the training sheet shows the same line, since it reads the key from any report; no new interface text. `tests/blocks/test_grid_search.py`, `test_random_search.py` and `test_model_comparison.py` pin it.
+
+**Update (2027-01-01): the classification K-fold follows the rule.** `CrossValidationBlock` writes its own group and was missing from the addendum: a write that failed raised out of `run()`, and a job whose folds were all trained and whose `cv_summary.json` was on disk ended as failed. The failure is now logged and `report()` carries `history_error`. `tests/blocks/test_cross_validation.py` pins it.
 
 ---
 

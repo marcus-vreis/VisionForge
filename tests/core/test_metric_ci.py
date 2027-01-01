@@ -13,6 +13,7 @@ import json
 
 import numpy as np
 import pytest
+import torch
 from sklearn.metrics import (
     accuracy_score,
     f1_score,
@@ -169,6 +170,30 @@ class TestPointEstimates:
         assert cis["auc_roc"].value == pytest.approx(
             roc_auc_score(true, proba, multi_class="ovr", average="macro")
         )
+
+    def test_two_class_multiclass_scores_the_column_the_evaluator_scores(self):
+        """A confident softmax saturates column 0 at 1.0 in float32.
+
+        The ties that creates are not in column 1, the only one the Evaluator
+        reads, so averaging both columns gave another AUC.
+        """
+        rng = np.random.default_rng(0)
+        true = rng.integers(0, 2, 200)
+        gap = np.where(true == 1, 15, -15) + 10 * rng.standard_normal(200)
+        logits = torch.tensor(np.stack([-gap / 2, gap / 2], 1), dtype=torch.float32)
+        proba = logits.softmax(dim=1).numpy()
+        reported = roc_auc_score(true, proba[:, 1])
+        assert roc_auc_score(true == 0, proba[:, 0]) != pytest.approx(reported)
+
+        cis = bootstrap_classification_cis(
+            true,
+            (proba[:, 1] > 0.5).astype(int),
+            task="multiclass",
+            y_proba_full=proba,
+            n_resamples=50,
+        )
+
+        assert cis["auc_roc"].value == pytest.approx(reported, abs=1e-12)
 
     @pytest.mark.parametrize(
         ("name", "score"),

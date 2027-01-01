@@ -13,6 +13,7 @@ validated on three axes:
 
 Everything is CPU-sized, ``pretrained=False`` and ``num_workers=0`` so it runs
 offline in minutes on any machine, and writes only inside a scratch directory.
+The profiles of the current folder are left out, and with them their trackers.
 """
 
 from __future__ import annotations
@@ -180,6 +181,25 @@ def serve_app(host: str = "127.0.0.1") -> Iterator[str]:
     finally:
         server.should_exit = True
         thread.join(timeout=15.0)
+
+
+@contextmanager
+def _scratch_profiles(workdir: Path) -> Iterator[None]:
+    """Point the app's models and profiles folders into ``workdir`` for a while.
+
+    The cases are ordinary requests, so they run under the default profile of
+    the current folder: with MLflow, W&B or Comet on in it, the synthetic
+    trainings would be exported to the researcher's own projects.
+    """
+    from visionforge.gui.api import routes
+
+    before = routes._MODELS_DIR, routes._PROFILES_DIR
+    routes._MODELS_DIR = workdir / "models"
+    routes._PROFILES_DIR = workdir / "profiles"
+    try:
+        yield
+    finally:
+        routes._MODELS_DIR, routes._PROFILES_DIR = before
 
 
 # ── case construction ────────────────────────────────────────────────────────
@@ -695,7 +715,7 @@ def run_selftest(
     cases = build_cases(workdir, tasks, strategies)
     outcomes: list[SelfTestOutcome] = []
 
-    with serve_app() as base_url:
+    with _scratch_profiles(workdir), serve_app() as base_url:
         for i, case in enumerate(cases, start=1):
             logger.info(
                 "Self-test {}/{}: {}/{}", i, len(cases), case.task, case.strategy

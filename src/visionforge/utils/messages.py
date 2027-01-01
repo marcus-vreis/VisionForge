@@ -135,6 +135,40 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "torch. Unset it to use the card."
         ),
     },
+    "doctor.hidden_torch_reason": {
+        "pt": "o torch {version} serve para este driver; só não vê a GPU",
+        "en": "torch {version} suits this driver; it just cannot see the GPU",
+    },
+    "doctor.hidden_torch_fail": {
+        "pt": (
+            "O treino rodaria na CPU: a variável CUDA_VISIBLE_DEVICES esconde a "
+            "GPU. O torch instalado está certo, não há nada a reinstalar."
+        ),
+        "en": (
+            "Training would run on the CPU: CUDA_VISIBLE_DEVICES hides the GPU. "
+            "The installed torch is right, there is nothing to reinstall."
+        ),
+    },
+    "doctor.hidden_torch_no_fix": {
+        "pt": (
+            "Nada a instalar: o torch está certo. Remova a variável "
+            "CUDA_VISIBLE_DEVICES e rode o doctor de novo."
+        ),
+        "en": (
+            "Nothing to install: torch is right. Unset CUDA_VISIBLE_DEVICES and "
+            "run the doctor again."
+        ),
+    },
+    "doctor.fix_failed": {
+        "pt": (
+            "A instalação do torch falhou, e o anterior pode já ter sido "
+            "removido. Veja o erro acima e rode os comandos de instalação de novo."
+        ),
+        "en": (
+            "Installing torch failed, and the previous one may already be gone. "
+            "See the error above and run the install commands again."
+        ),
+    },
     # ── class vocabulary (core/data.py) ─────────────────────────────────────
     "data.empty_split": {
         "pt": "O split {split} ({root}) não tem imagens em nenhuma pasta de classe.",
@@ -4016,6 +4050,22 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "config.detection_needs_data": {
         "pt": "DetectionDataConfig precisa de data_yaml ou de base_dir.",
         "en": "DetectionDataConfig requires either data_yaml or base_dir.",
+    },
+    "config.detection_filters_need_base_dir": {
+        "pt": (
+            "Na detecção, os filtros de pré-processamento (data.preprocessing) são "
+            "aplicados a uma cópia da pasta do dataset (data.base_dir, layout YOLO) "
+            "e não alcançam as imagens de um data.yaml. Tire 'data.data_yaml' da "
+            "config e aponte 'data.base_dir' para a pasta do dataset, ou remova os "
+            "filtros."
+        ),
+        "en": (
+            "In detection, the preprocessing filters (data.preprocessing) are "
+            "applied to a copy of the dataset folder (data.base_dir, YOLO layout) "
+            "and do not reach the images of a data.yaml. Remove 'data.data_yaml' "
+            "from the config and point 'data.base_dir' at the dataset folder, or "
+            "remove the filters."
+        ),
     },
     "config.target_columns_empty": {
         "pt": "target_columns precisa listar pelo menos uma coluna.",

@@ -8,8 +8,11 @@ import pytest
 import torch
 from PIL import Image
 
+from visionforge.core.segmentation_data import SegmentationDataset
 from visionforge.gui.api.evaluation_routes import _execute_run_gradcam
 from visionforge.gui.api.schemas import GradCamRequest
+from visionforge.gui.api.torch_gradcam import build_gradcam
+from visionforge.utils.config import PreprocessingConfig, TransformConfig
 
 
 def _make_run_dir(tmp: Path, *, task: str = "binary", num_classes: int = 2) -> Path:
@@ -298,6 +301,36 @@ class TestSegmentationGradcam:
             assert item.predicted_class == 1  # the requested target class
             assert item.prediction is not None
             assert "class 1" in item.prediction
+
+    def test_the_whole_image_goes_in_as_in_the_evaluation(self, tmp_path: Path) -> None:
+        """A 96x32 image, white at the sides: a centre crop sees only black."""
+        pixels = np.zeros((32, 96, 3), dtype=np.uint8)
+        pixels[:, :32] = pixels[:, 64:] = 255
+        for folder, array in (("images", pixels), ("masks", pixels[..., 0] // 255)):
+            (tmp_path / folder).mkdir()
+            Image.fromarray(array).save(tmp_path / folder / "x.png")
+        data = json.loads(
+            (_make_segmentation_run_dir(tmp_path) / "run.json").read_text("utf-8")
+        )
+        steps = {"steps": [{"kind": "gaussian_blur", "params": {"radius": 1.0}}]}
+        data["config"]["data"]["preprocessing"] = steps
+        evaluated, _ = SegmentationDataset(
+            tmp_path / "images",
+            tmp_path / "masks",
+            image_size=64,
+            ignore_index=255,
+            transform_cfg=TransformConfig(),
+            preprocessing_cfg=PreprocessingConfig.model_validate(steps),
+            is_train=False,
+        )[0]
+
+        setup = build_gradcam(
+            data, target_index=1, checkpoint=data["artifacts"]["model"]
+        )
+
+        with Image.open(tmp_path / "images" / "x.png") as image:
+            explained = setup.transform(image.convert("RGB"))
+        assert torch.equal(explained, evaluated)
 
 
 class TestClassNamesSurviveARename:

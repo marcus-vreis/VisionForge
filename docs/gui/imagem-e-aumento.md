@@ -38,6 +38,10 @@ O preview precisa de um dataset escolhido na etapa Dados. Os filtros ativos
 ficam registrados na configuração da execução e aparecem no detalhe dela no
 Histórico.
 
+Na detecção, os filtros precisam da pasta do dataset (`data.base_dir`): eles são
+aplicados a uma cópia temporária dela. Com um `data.yaml` como fonte, o treino
+com filtros é recusado; aponte a pasta do dataset ou remova os filtros.
+
 ## Imagem
 
 **Tamanho da imagem** é a resolução de treino. Maior enxerga mais detalhe e

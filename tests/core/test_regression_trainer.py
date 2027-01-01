@@ -5,10 +5,13 @@ import math
 from pathlib import Path
 from typing import cast
 
+import numpy as np
 import pytest
 import torch
 import torch.nn as nn
+from sklearn.metrics import r2_score
 
+from visionforge.core.metric_ci import bootstrap_regression_cis
 from visionforge.core.regression_trainer import (
     RegressionTrainer,
     RegressionTrainResult,
@@ -213,3 +216,21 @@ def test_non_finite_val_loss_stops_in_epoch_one(tmp_path: Path) -> None:
     assert data["status"] == "failed"
     assert data["metrics"]["total_epochs"] == 1
     assert [w["code"] for w in data["warnings"]] == ["non_finite_metric"]
+
+
+@pytest.mark.parametrize("seed", range(3))
+def test_r2_of_a_target_far_from_zero_is_the_r2_of_its_predictions(seed: int) -> None:
+    """A mean of 2000 and a deviation of 3 (a year) cancel in float32."""
+    rng = np.random.default_rng(seed)
+    true = torch.tensor(2000 + 3 * rng.standard_normal((200, 1)), dtype=torch.float32)
+    pred = true + torch.tensor(1.5 * rng.standard_normal((200, 1)), dtype=torch.float32)
+    accumulator = _MetricAccumulator()
+    for start in range(0, 200, 32):
+        accumulator.update(pred[start : start + 32], true[start : start + 32])
+
+    r2 = accumulator.compute()[3]
+
+    assert r2 == pytest.approx(r2_score(true.double(), pred.double()), abs=1e-6)
+    assert r2 == pytest.approx(
+        bootstrap_regression_cis(true.numpy(), pred.numpy())["r2"].value, abs=1e-6
+    )

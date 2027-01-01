@@ -11,7 +11,7 @@ essa prévia.
 Uma pasta `runs/<experimento>/<execução>/` com:
 
 - um README gerado do `run.json`: resumo, métricas finais, uma tabela por
-  época (no máximo 200 linhas) e os gráficos embutidos;
+  época (no máximo 200 linhas e 8 colunas) e os gráficos embutidos;
 - o `run.json` público, sem caminhos da máquina e com `artifacts.model` nulo;
 - os gráficos em `figures/` (PNG e JPEG, até 5 MB cada, no máximo 20).
 
@@ -24,7 +24,8 @@ de fazer o primeiro commit.
 - **Pesos, nunca.** Eles têm outros destinos: Hugging Face Hub e Zenodo.
 - O dataset.
 - Os caminhos locais do `run.json` e o usuário e a senha dos endereços nele.
-- Épocas além da 200ª na tabela do README (o `run.json` guarda todas).
+- Épocas além da 200ª e colunas além da 8ª na tabela por época do README (o
+  `run.json` guarda todas). As métricas finais vão todas.
 - Um repositório novo: o VisionForge **não cria** repositório.
 
 ## Token e escopo mínimo

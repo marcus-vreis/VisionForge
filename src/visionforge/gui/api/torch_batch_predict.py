@@ -16,10 +16,8 @@ from typing import Any
 import numpy as np
 import torch
 import torch.nn.functional as F
-import torchvision.transforms as T
 from PIL import Image
 from torch import nn
-from torchvision.transforms import InterpolationMode
 
 from visionforge.core.anomaly_trainer import score_images
 from visionforge.core.batch_predict import (
@@ -27,7 +25,8 @@ from visionforge.core.batch_predict import (
     collect_image_paths,
     predict_folder_to_csv,
 )
-from visionforge.core.data import _build_transforms, _make_preprocessing_transform
+from visionforge.core.data import _build_transforms
+from visionforge.core.segmentation_data import eval_transform
 from visionforge.models.anomaly_factory import AnomalyModelFactory
 from visionforge.models.regression_factory import RegressionModelFactory
 from visionforge.models.segmentation_factory import (
@@ -257,17 +256,8 @@ def batch_predict_segmentation_run(
     model.to(device)
 
     num_classes = config.model.num_classes
-    side = config.data.image_size
-    transform = T.Compose(
-        [
-            _make_preprocessing_transform(config.data.preprocessing),
-            T.Resize([side, side], interpolation=InterpolationMode.BILINEAR),
-            T.ToTensor(),
-            T.Normalize(
-                mean=config.data.transforms.normalize_mean,
-                std=config.data.transforms.normalize_std,
-            ),
-        ]
+    transform = eval_transform(
+        config.data.image_size, config.data.transforms, config.data.preprocessing
     )
 
     def infer(tensor: torch.Tensor, path: Path) -> dict[str, Any]:

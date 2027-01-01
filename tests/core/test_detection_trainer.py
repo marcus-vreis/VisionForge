@@ -11,6 +11,7 @@ from PIL import Image
 from torch import nn
 
 from visionforge.core import detection_trainer as dt_mod
+from visionforge.core import materialized_dataset
 from visionforge.core.cancellation import CancellationToken
 from visionforge.core.detection_trainer import (
     DetectionTrainer,
@@ -18,6 +19,7 @@ from visionforge.core.detection_trainer import (
 )
 from visionforge.core.resume import RESUME_FILENAME, ResumeStateError
 from visionforge.core.training_loop import NonFiniteMetricError
+from visionforge.utils.config import PreprocessingConfig
 from visionforge.utils.detection_config import DetectionConfig
 
 
@@ -424,6 +426,38 @@ class TestTorchvisionPath:
         assert len(run_json["history"]) == 2
         assert all(e.get("map50") is not None for e in run_json["history"])
 
+    def test_trains_and_validates_on_the_filtered_images(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The copy of ADR-084 was made and then ignored by this backend."""
+        seen: dict[bool, list[torch.Tensor]] = {True: [], False: []}
+
+        class Recorder(_FakeDetector):
+            def forward(self, images: Any, targets: Any = None) -> Any:
+                seen[self.training] += [image.clone() for image in images]
+                return super().forward(images, targets)
+
+        monkeypatch.setattr(
+            dt_mod, "build_torchvision_detector", lambda *a, **k: Recorder()
+        )
+        cfg = _tv_config(tmp_path)
+        for split in ("train", "val"):
+            image = tmp_path / "ds" / "images" / split / "a.jpg"
+            Image.new("RGB", (32, 32), (200, 30, 30)).save(image)
+        steps = PreprocessingConfig.model_validate({"steps": [{"kind": "grayscale"}]})
+        cfg = cfg.model_copy(
+            update={"data": cfg.data.model_copy(update={"preprocessing": steps})}
+        )
+
+        DetectionTrainer(cfg).fit()
+
+        assert seen[True] and seen[False]
+        for seen_image in seen[True] + seen[False]:
+            assert torch.equal(
+                seen_image[0], seen_image[1]
+            )  # grey: the channels are equal
+        assert list((tmp_path / "models" / "_filtered").iterdir()) == []
+
     def test_writes_results_plot(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -437,6 +471,151 @@ class TestTorchvisionPath:
         run_json = json.loads((result.run_dir / "run.json").read_text("utf-8"))
         graphics = run_json["artifacts"]["graphics"]
         assert any(g.endswith("results.png") for g in graphics)
+
+
+class TestFiltersNeedTheDatasetFolder:
+    """Filters run on a copy of data.base_dir, never on the current folder (ADR-084)."""
+
+    @staticmethod
+    def _dataset(tmp_path: Path) -> Path:
+        """A YOLO dataset described by its own data.yaml."""
+        ds = tmp_path / "ds"
+        for split in ("train", "val"):
+            image = ds / "images" / split / "a.jpg"
+            image.parent.mkdir(parents=True)
+            Image.new("RGB", (32, 32), (200, 30, 30)).save(image)
+            label = ds / "labels" / split / "a.txt"
+            label.parent.mkdir(parents=True)
+            label.write_text("0 0.5 0.5 0.4 0.4\n", encoding="utf-8")
+        (ds / "data.yaml").write_text(
+            f"path: {ds.as_posix()}\ntrain: images/train\nval: images/val\n"
+            "names: [a]\n",
+            encoding="utf-8",
+        )
+        return ds
+
+    @staticmethod
+    def _raw(
+        tmp_path: Path, data: dict[str, Any], backend: str = "ultralytics"
+    ) -> dict[str, Any]:
+        name = "yolo11n" if backend == "ultralytics" else "ssd300_vgg16"
+        return {
+            "name": "det",
+            "model": {"backend": backend, "name": name, "num_classes": 1},
+            "data": data,
+            "training": {"epochs": 1, "batch_size": 1, "workers": 0},
+            "output": {"models_dir": str(tmp_path / "models")},
+            "device": {"kind": "cpu"},
+        }
+
+    @staticmethod
+    def _with_filter(cfg: DetectionConfig) -> DetectionConfig:
+        """The filter added past the validation, which refuses some of these."""
+        steps = PreprocessingConfig.model_validate({"steps": [{"kind": "grayscale"}]})
+        return cfg.model_copy(
+            update={"data": cfg.data.model_copy(update={"preprocessing": steps})}
+        )
+
+    @pytest.fixture
+    def read(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[Path]:
+        """Run from a folder with a private file; the folders read for a copy."""
+        here = tmp_path / "here"
+        here.mkdir()
+        (here / "private.txt").write_text("secret", encoding="utf-8")
+        monkeypatch.chdir(here)
+        folders: list[Path] = []
+        fingerprint = materialized_dataset.fingerprint_dataset
+
+        def recorded(source: Path) -> Any:
+            folders.append(source.resolve())
+            return fingerprint(source)
+
+        monkeypatch.setattr(materialized_dataset, "fingerprint_dataset", recorded)
+        return folders
+
+    @pytest.mark.parametrize("backend", ["ultralytics", "torchvision"])
+    def test_a_data_yaml_with_filters_copies_nothing(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        read: list[Path],
+        backend: str,
+    ) -> None:
+        ds = self._dataset(tmp_path)
+        monkeypatch.setattr(dt_mod, "YOLO", _make_fake_yolo({}))
+        raw = self._raw(tmp_path, {"data_yaml": str(ds / "data.yaml")}, backend)
+        cfg = self._with_filter(DetectionConfig.model_validate(raw))
+
+        error = ""
+        try:
+            DetectionTrainer(cfg).fit()
+        except ValueError as exc:
+            error = str(exc)
+
+        assert read == []
+        assert not (tmp_path / "models").exists()
+        assert "data.preprocessing" in error
+        assert "data.base_dir" in error
+
+    def test_ultralytics_with_both_sources_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: list[Path]
+    ) -> None:
+        """It trains on the data.yaml, so a copy of base_dir would go unread."""
+        ds = self._dataset(tmp_path)
+        monkeypatch.setattr(dt_mod, "YOLO", _make_fake_yolo({}))
+        raw = self._raw(
+            tmp_path, {"data_yaml": str(ds / "data.yaml"), "base_dir": str(ds)}
+        )
+        cfg = self._with_filter(DetectionConfig.model_validate(raw))
+
+        with pytest.raises(ValueError, match="data.preprocessing"):
+            DetectionTrainer(cfg).fit()
+
+        assert read == []
+
+    @pytest.mark.parametrize("backend", ["ultralytics", "torchvision"])
+    def test_an_empty_base_dir_does_not_copy_the_current_folder(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        read: list[Path],
+        backend: str,
+    ) -> None:
+        """Pydantic reads "" as the current folder, which has no YOLO split."""
+        monkeypatch.setattr(dt_mod, "YOLO", _make_fake_yolo({}))
+        raw = self._raw(tmp_path, {"base_dir": ""}, backend)
+        cfg = self._with_filter(DetectionConfig.model_validate(raw))
+
+        with pytest.raises(ValueError, match="train"):
+            DetectionTrainer(cfg).fit()
+
+        assert read == []
+
+    def test_a_data_yaml_without_filters_trains_as_before(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: list[Path]
+    ) -> None:
+        ds = self._dataset(tmp_path)
+        record: dict[str, Any] = {}
+        monkeypatch.setattr(dt_mod, "YOLO", _make_fake_yolo(record))
+        raw = self._raw(tmp_path, {"data_yaml": str(ds / "data.yaml")})
+
+        DetectionTrainer(DetectionConfig.model_validate(raw)).fit()
+
+        assert Path(record["train_kwargs"]["data"]) == ds / "data.yaml"
+        assert read == []
+        assert not (tmp_path / "models" / "_filtered").exists()
+
+    def test_a_base_dir_with_filters_is_the_folder_copied(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, read: list[Path]
+    ) -> None:
+        ds = self._dataset(tmp_path)
+        monkeypatch.setattr(dt_mod, "YOLO", _make_fake_yolo({}))
+        raw = self._raw(tmp_path, {"base_dir": str(ds)})
+        cfg = self._with_filter(DetectionConfig.model_validate(raw))
+
+        DetectionTrainer(cfg).fit()
+
+        assert read == [ds.resolve()]
 
 
 class TestFinalValidationIsNotAnEpoch:

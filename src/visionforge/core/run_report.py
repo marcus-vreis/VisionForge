@@ -152,9 +152,15 @@ def _epochs(history: Any) -> list[str]:
     rows = [numeric_values(row) for row in epochs[:_MAX_EPOCH_ROWS]]
     if not any(rows):
         return []
-    lines = ["## Per epoch", "", *_table(rows)]
+    lines = ["## Per epoch", "", *_table(rows, _MAX_COLUMNS)]
     if len(epochs) > _MAX_EPOCH_ROWS:
         lines += [f"First {_MAX_EPOCH_ROWS} of {len(epochs)} epochs.", ""]
+    columns = len(_names(rows))
+    if columns > _MAX_COLUMNS:
+        lines += [
+            f"First {_MAX_COLUMNS} of {columns} columns; run.json has them all.",
+            "",
+        ]
     return lines
 
 
@@ -176,9 +182,17 @@ def numeric_values(row: Any) -> dict[str, float]:
     }
 
 
-def _table(rows: list[dict[str, float]]) -> list[str]:
-    """A Markdown table of the first ``_MAX_COLUMNS`` names; nothing if empty."""
-    columns = list(dict.fromkeys(key for row in rows for key in row))[:_MAX_COLUMNS]
+def _names(rows: list[dict[str, float]]) -> list[str]:
+    """Every name in the rows, in the order they first appear."""
+    return list(dict.fromkeys(key for row in rows for key in row))
+
+
+def _table(rows: list[dict[str, float]], limit: int | None = None) -> list[str]:
+    """A Markdown table of the names, the first ``limit`` when one is given.
+
+    The final metrics take no limit: the last ones are the test split's.
+    """
+    columns = _names(rows)[:limit]
     if not columns:
         return ["No numeric values were recorded.", ""]
     header = "| " + " | ".join(columns) + " |"

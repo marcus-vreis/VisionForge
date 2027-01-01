@@ -238,6 +238,7 @@ def _run_fold(
     trained = False
     cut = False
     result: _TrainResult | None = None
+    trainer: _Trainer | None = None
     try:
         fold_config = config.model_copy(
             update={
@@ -247,7 +248,8 @@ def _run_fold(
                 ),
             }
         )
-        result = trainer_factory(fold_config).fit(
+        trainer = trainer_factory(fold_config)
+        result = trainer.fit(
             progress_callback=make_trial_progress_wrapper(
                 context.progress_callback, record.fold, context.n_folds
             ),
@@ -268,6 +270,8 @@ def _run_fold(
         record.error = str(exc)
         record.error_type = type(exc).__name__
         cut = False
+        if not trained:
+            _cv_common.discard_failed_fold(trainer)
         logger.warning("Fold {}/{} failed: {}", record.fold + 1, context.n_folds, exc)
     finally:
         shutil.rmtree(fold_dir, ignore_errors=True)

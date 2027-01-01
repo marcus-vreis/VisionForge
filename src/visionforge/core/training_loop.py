@@ -1003,6 +1003,8 @@ class TrainingOutput:
 
     _config: Any
     _device_label: str
+    # The folder a fit made, readable when it raised instead of returning it.
+    run_dir: Path | None = None
 
     @property
     def device_label(self) -> str:
@@ -1011,7 +1013,8 @@ class TrainingOutput:
 
     def _make_run_dir(self) -> Path:
         """Create the configured timestamped output directory."""
-        return make_run_dir(self._config.output.models_dir, self._config.name)
+        self.run_dir = make_run_dir(self._config.output.models_dir, self._config.name)
+        return self.run_dir
 
 
 class GradientTrainerMethods(TrainingOutput):
