@@ -187,6 +187,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Colab: a validação cruzada com arquivo de grupos mandava para a VM o caminho deste computador, e o treino falhava depois de alocar a máquina. Agora o arquivo que está na pasta do dataset é encontrado na VM; o que está fora dela e a avaliação de um checkpoint local são recusados com 422 antes de alocar ([ADR-163](docs/dev/DECISIONS.md)).
 - Colab: sem rede, a pergunta pela conta do perfil derrubava o cartão do Colab com erro 500; e uma falha dela ficava guardada até o token mudar, deixando o perfil numa fila separada da dos outros da mesma conta. Agora o estado aparece sem o e-mail e a pergunta é refeita na próxima vez ([ADR-163](docs/dev/DECISIONS.md)).
 - Modo servidor com cota: um `.zip` recusado, ou um envio abandonado que expirou, era apagado mas continuava contando no espaço da pessoa por alguns segundos, e o arquivo corrigido levava 507. Agora o espaço volta na hora ([ADR-246](docs/dev/DECISIONS.md)).
+- Model card: o intervalo de confiança, calculado nas imagens de teste, aparecia também na linha da métrica de validação de mesmo nome (`r2` ao lado de `test_r2`), às vezes sem conter o próprio valor. Agora só a métrica de teste leva o intervalo ([ADR-076](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

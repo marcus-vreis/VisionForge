@@ -40,7 +40,7 @@ Aplicadas a cada imagem carregada, antes do data augmentation, nesta ordem:
 
 | Métrica | Valor | IC 95% (bootstrap) |
 |---|---|---|
-| accuracy | 0.8000 | [0.7000, 0.9000] |
+| accuracy | 0.8000 | — |
 | total_epochs | 2 | — |
 | missing | — | — |
 | test_loss | 0.2500 | — |

@@ -154,3 +154,26 @@ class TestRunId:
 
         assert "- **Run ID:** `20260101_000000`" in card
         assert "exp_20260101_000000" not in card
+
+
+class TestIntervalsOfTheTestSplit:
+    """``metric_cis`` is the bootstrap over the test images, and only that."""
+
+    def test_a_validation_metric_has_no_interval(self) -> None:
+        interval = {
+            "point": 0.9,
+            "ci_low": 0.88,
+            "ci_high": 0.92,
+            "n_samples": 50,
+            "n_resamples": 1000,
+        }
+        data = _run(
+            _REGRESSION,
+            metrics={"r2": 0.5, "total_epochs": 2, "test_r2": 0.9},
+            metric_cis={"r2": interval},
+        )
+
+        card = _card("en", data)
+
+        assert "| test_r2 | 0.9000 | [0.8800, 0.9200] |" in card
+        assert "| r2 | 0.5000 | — |" in card

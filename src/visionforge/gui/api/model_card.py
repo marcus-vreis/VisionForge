@@ -224,9 +224,9 @@ def _metric_table_with_cis(metrics: dict[str, Any], cis: dict[str, Any]) -> list
         "|---|---|---|",
     ]
     for k, v in metrics.items():
-        # run.json keys the CIs by bare metric name; the metrics block
-        # prefixes the test-split ones with "test_".
-        ci = cis.get(k.removeprefix("test_"))
+        # run.json keys the CIs by bare metric name, and they are of the test
+        # split: the bare name in the metrics block is the validation's.
+        ci = cis.get(k.removeprefix("test_")) if k.startswith("test_") else None
         interval = f"[{ci['ci_low']:.4f}, {ci['ci_high']:.4f}]" if ci else "—"
         lines.append(f"| {k} | {_card_value(v)} | {interval} |")
     sample = next(iter(cis.values()))

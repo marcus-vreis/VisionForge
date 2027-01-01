@@ -2200,6 +2200,8 @@ name, so a run written earlier lists as before. The bare names are no longer wri
 
 **Update (2027-01-01): the regression accumulator sums in float64.** `_MetricAccumulator` added `y` and `y²` in float32 and subtracted them for R², so a target whose mean is much larger than its spread lost digits to cancellation and the reported R² was not the value its own interval is built around. The batch now goes to the CPU as float64 before the sums (MPS has no float64), for the validation metrics of each epoch too. Runs already recorded keep their numbers.
 
+**Update (2027-01-01): the model card gives the interval to the test metric only.** `metric_cis` uses bare names and is always of the test split, and the card looked each metric up with the `test_` prefix removed, so the validation `r2` was printed with the interval of `test_r2`. Only a `test_` metric is looked up now.
+
 ## ADR-077 — The post-training surface stops being classification-shaped
 
 **Date:** 2026-08-02

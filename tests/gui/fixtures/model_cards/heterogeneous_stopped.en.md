@@ -40,7 +40,7 @@ Applied to every loaded image before augmentation, in this order:
 
 | Metric | Value | 95% CI (bootstrap) |
 |---|---|---|
-| accuracy | 0.8000 | [0.7000, 0.9000] |
+| accuracy | 0.8000 | — |
 | total_epochs | 2 | — |
 | missing | — | — |
 | test_loss | 0.2500 | — |
