@@ -3009,6 +3009,20 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "{path} fica fora da pasta do dataset.",
         "en": "{path} is outside the dataset folder.",
     },
+    "explorer.images_in_subfolders": {
+        "pt": (
+            "O treino com Ultralytics lerá {n} imagem(ns) a mais do que as contadas "
+            "aqui: elas estão em subpastas de images/<divisão>, que o explorador, "
+            "a união e a exportação COCO não leem. Para que entrem, mova-as, com "
+            "os rótulos, para a pasta da divisão."
+        ),
+        "en": (
+            "Training with Ultralytics will read {n} more image(s) than the ones "
+            "counted here: they are in subfolders of images/<split>, which the "
+            "explorer, the merge and the COCO export do not read. To include them, "
+            "move them, with their labels, to the folder of the split."
+        ),
+    },
     "explorer.unreadable_image": {
         "pt": "Não foi possível abrir esta imagem.",
         "en": "This image could not be opened.",
@@ -3106,6 +3120,17 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "merge.empty": {
         "pt": "O dataset {side} não tem imagens.",
         "en": "Dataset {side} has no images.",
+    },
+    "merge.only_subfolders": {
+        "pt": (
+            "O dataset {side} só tem imagens em subpastas da divisão, que a união "
+            "não lê. Mova-as, com os rótulos, para a pasta da divisão."
+        ),
+        "en": (
+            "Dataset {side} only has images in subfolders of the split, which the "
+            "merge does not read. Move them, with their labels, to the folder of "
+            "the split."
+        ),
     },
     "merge.unreadable": {
         "pt": "Não foi possível ler a imagem '{path}'.",
@@ -3252,6 +3277,17 @@ CATALOG: dict[str, dict[Lang, str]] = {
     "coco.base_empty": {
         "pt": "O dataset não tem imagens para exportar.",
         "en": "The dataset has no images to export.",
+    },
+    "coco.only_subfolders": {
+        "pt": (
+            "O dataset só tem imagens em subpastas da divisão, que a exportação "
+            "não lê. Mova-as, com os rótulos, para a pasta da divisão."
+        ),
+        "en": (
+            "The dataset only has images in subfolders of the split, which the "
+            "export does not read. Move them, with their labels, to the folder of "
+            "the split."
+        ),
     },
     "coco.nothing_to_export": {
         "pt": "Nenhuma imagem pode ser exportada: todas falharam ao abrir ou têm rótulo malformado.",

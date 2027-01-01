@@ -22,6 +22,8 @@ Rules worth knowing:
 * A label row is a box or a YOLO-seg polygon, which the training turns into a box;
   both get the new class id. An image whose label has any other row stays out and
   is listed: copying the file would keep the ids of its old dataset.
+* A YOLO image in a subfolder of its split is not merged; it is listed as dropped
+  (``in_subfolder``), because the training on the source does read it.
 * The class order is A's surviving targets in A's order, then the new targets of
   B in B's order, ids renumbered from 0.
 * Only dataset content is carried (images, YOLO labels, the class list and the
@@ -61,6 +63,7 @@ from visionforge.core.dataset_explorer import (
     DatasetIndex,
     ExplorerImage,
     ExplorerTask,
+    LeftOut,
     build_index,
 )
 from visionforge.core.dataset_fingerprint import fingerprint_dataset
@@ -144,6 +147,8 @@ class MergeAnalysis:
     repeated_within: dict[str, int] = field(default_factory=dict)
     # Groups of class names that differ only by case or spacing.
     similar_names: list[list[str]] = field(default_factory=list)
+    # Images of each source that the index does not read (counted in ``found``).
+    left_out: dict[str, list[LeftOut]] = field(default_factory=dict)
 
 
 # ── reading ───────────────────────────────────────────────────────────────────
@@ -292,7 +297,8 @@ def _open_side(
 ) -> DatasetIndex:
     index = build_index(root, task, dirs)
     if not index.images:
-        raise MergeError("merge.empty", side=side.upper())
+        code = "merge.only_subfolders" if index.left_out else "merge.empty"
+        raise MergeError(code, side=side.upper())
     return index
 
 
@@ -336,9 +342,10 @@ def analyze_merge(
         images=images,
         classes=classes,
         present={s: dict(indexes[s].present) for s in SIDES},
-        found={s: len(images[s]) for s in SIDES},
+        found={s: len(images[s]) + len(indexes[s].left_out) for s in SIDES},
         repeated_within={"a": read_a[2], "b": read_b[2]},
         similar_names=_similar_names(classes),
+        left_out={s: indexes[s].left_out for s in SIDES},
     )
 
 
@@ -607,6 +614,10 @@ def plan_merge(analysis: MergeAnalysis, mapping: MappingInput | None) -> MergePl
             placements.append(outcome)
             if side == "a":
                 survivors.add(position)
+        dropped += [
+            Dropped(side, entry.rel, entry.reason)
+            for entry in analysis.left_out.get(side, [])
+        ]
     if not placements:
         raise MergeError("merge.nothing_left")
     present = {
