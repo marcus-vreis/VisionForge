@@ -9125,6 +9125,8 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *A content hash as the signature.* Exact, but it costs what the scan costs; size and time are what `dataset_fingerprint`'s manifest mode already trusts.
 - *Keep every scan.* A history nobody asked for; the last one answers "what did I find here".
 
+**Update (2027-01-01): the signature of a detection dataset covers the label files.** ADR-233 added the box statistics to the report, and the signature still held only the class names of the boxes: correcting the coordinates of a box the report pointed at left the old report shown as current. In detection, `scan_signature` now also hashes the size and modification time of each label file and the number of declared classes, which decides `class_out_of_range`. Classification signatures are the same as before; a detection report kept by an earlier version is shown as stale until the dataset is scanned again. The limit above holds for label files too: an edit that keeps the size and the time is not seen.
+
 ## ADR-232 — The Laboratory says whether the splits share the class mix
 
 **Date:** 2026-11-21

@@ -99,8 +99,9 @@ guardado como o da varredura.
 A última varredura que termina fica guardada (fora do dataset, em
 `outputs/explorer_scans/`) e aparece ao reabrir o dataset, com a data. Se
 depois disso alguma imagem foi adicionada, removida, renomeada, editada ou
-mudou de classe, a tela avisa que o resultado pode estar desatualizado. Uma
-varredura cancelada não é guardada.
+mudou de classe, ou se na detecção um arquivo de rótulos ou a lista de classes
+mudou, a tela avisa que o resultado pode estar desatualizado. Uma varredura
+cancelada não é guardada.
 
 As outras entradas do menu são as ferramentas abaixo. Na detecção, a janela
 tem ainda o atalho **Converter uma pasta COCO**, que abre o laboratório direto
