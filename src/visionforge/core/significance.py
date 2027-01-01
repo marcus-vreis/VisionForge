@@ -42,8 +42,9 @@ _CI_CONFIDENCE = 0.95
 # test is the honest default.
 _MIN_PAIRS_FOR_NORMALITY = 8
 
-# Significant digits kept in a paired difference, relative to the largest value.
-_DIFFERENCE_DIGITS = 12
+# Uncertainty given to a paired difference, relative to the larger value of its
+# pair: far above the rounding of a float, far below what a test set resolves.
+_DIFFERENCE_NOISE = 1e-12
 
 
 @dataclass(frozen=True)
@@ -351,19 +352,30 @@ def _choose_test(differences: list[float]) -> tuple[TestKind, str]:
 
 
 def _paired_differences(values_a: list[float], values_b: list[float]) -> list[float]:
-    """``a - b`` per seed, without the rounding noise of the subtraction.
+    """``a - b`` per seed, with sizes that differ only by rounding made equal.
 
     Two seeds that gain the same number of hits differ by about 1e-16 once the
     hits are fractions, and the ranks of the Wilcoxon would order that noise.
-    Twelve significant digits of the largest value are far above it and far
-    below any difference a test set can resolve.
+    Each size ``|a - b|`` is an interval as wide as its own noise, and sizes whose
+    intervals touch are one tie. Rounding to a grid would not do: two equal gains
+    can fall on the two sides of a grid step.
     """
-    scale = max(abs(v) for v in [*values_a, *values_b])
-    if scale == 0:
-        return [0.0] * len(values_a)
-    digits = _DIFFERENCE_DIGITS - math.ceil(math.log10(scale))
-    # Adding 0.0 turns a rounded -0.0 into 0.0.
-    return [round(x - y, digits) + 0.0 for x, y in zip(values_a, values_b, strict=True)]
+    differences = [x - y for x, y in zip(values_a, values_b, strict=True)]
+    noise = [
+        _DIFFERENCE_NOISE * max(abs(x), abs(y))
+        for x, y in zip(values_a, values_b, strict=True)
+    ]
+    sizes = [abs(d) for d in differences]
+    size = reach = 0.0  # the tie being built: it starts at "no difference"
+    for i in sorted(range(len(sizes)), key=lambda i: sizes[i] - noise[i]):
+        if sizes[i] - noise[i] > reach:
+            size = sizes[i]
+        reach = max(reach, sizes[i] + noise[i])
+        sizes[i] = size
+    return [
+        math.copysign(size, d) if size else 0.0
+        for size, d in zip(sizes, differences, strict=True)
+    ]
 
 
 def paired_comparison(
