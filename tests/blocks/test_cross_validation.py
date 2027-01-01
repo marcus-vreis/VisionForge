@@ -348,6 +348,34 @@ class TestReportAndArtifacts:
         assert "mean_f1" in result
         assert "std_f1" in result
 
+    def test_an_entry_that_could_not_be_written_reaches_the_report(
+        self, cv_config: ExperimentConfig, tmp_path_factory: pytest.TempPathFactory
+    ) -> None:
+        """The K-fold stays completed; its report says the History entry is missing.
+
+        A file where the group's folder goes fails the write as a Windows path
+        past 260 characters does (ADR-278).
+        """
+        # Outside the image pool, where an existing folder would be a class.
+        models_dir = tmp_path_factory.mktemp("models")
+        output = cv_config.output.model_copy(update={"models_dir": models_dir})
+        cv_config = cv_config.model_copy(update={"output": output})
+        (models_dir / f"{cv_config.name}_cv").write_text("a file", encoding="utf-8")
+
+        block = self._run_block(cv_config)
+
+        report = block.report()
+        assert report["n_folds_ok"] == 3
+        reason = report["history_error"]
+        assert reason.split(":", 1)[0] in {"FileExistsError", "NotADirectoryError"}
+        # What `visionforge reproduce` compares does not depend on the entry.
+        assert len(block.group_report()["fold_results"]) == 3
+
+    def test_a_written_entry_adds_nothing_to_the_report(
+        self, cv_config: ExperimentConfig
+    ) -> None:
+        assert "history_error" not in self._run_block(cv_config).report()
+
     def test_cv_summary_json_written(self, cv_config: ExperimentConfig) -> None:
         """run() must write cv_summary.json with n_folds fold entries."""
         self._run_block(cv_config)

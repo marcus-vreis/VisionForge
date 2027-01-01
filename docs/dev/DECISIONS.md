@@ -10567,6 +10567,8 @@ Decidido pelo assistente do Marcus em 2026-12-05, por delegação dele; Marcus r
 
 **Addendum (2026-12-05, classification blocks):** `write_sweep_group` now returns the same `"<type>: <message>"` (None when the entry was written), and `GridSearchBlock`, `RandomSearchBlock` and `ModelComparisonBlock` put it in `report()` as `history_error` (`run_groups.HISTORY_ERROR_KEY`), absent when written. The job stays completed and the training sheet shows the same line, since it reads the key from any report; no new interface text. `tests/blocks/test_grid_search.py`, `test_random_search.py` and `test_model_comparison.py` pin it.
 
+**Update (2027-01-01): the classification K-fold follows the rule.** `CrossValidationBlock` writes its own group and was missing from the addendum: a write that failed raised out of `run()`, and a job whose folds were all trained and whose `cv_summary.json` was on disk ended as failed. The failure is now logged and `report()` carries `history_error`. `tests/blocks/test_cross_validation.py` pins it.
+
 ---
 
 ## ADR-279 — `classification.mode: infer` is rejected when the config loads
