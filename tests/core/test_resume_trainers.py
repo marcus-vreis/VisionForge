@@ -223,6 +223,36 @@ class TestClassificationResume:
         assert _run_dirs(tmp_path / "models", "cls_resume") == [run_dir]
         assert not (run_dir / RESUME_FILENAME).exists()
 
+    def test_a_multi_gpu_run_continues(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its state is saved without the wrapper's prefix; no GPU is needed to see it."""
+        # Without one the wrapper runs the model where it is.
+        monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+
+        class _Wrapped(Trainer):
+            def _prepare_model(self, model: nn.Module) -> nn.Module:
+                return nn.DataParallel(model)
+
+        cfg = _classification_config(tmp_path)
+        token = CancellationToken()
+        stopped = _Wrapped(cfg).fit(
+            TinyClassifier(),
+            FakeClassificationData(),
+            progress_callback=_stop_after_first_epoch(token),
+            cancel_token=token,
+        )
+        run_dir = stopped.model_path.parent
+        state = load_resume_state(run_dir)
+        assert state is not None
+        assert not any(name.startswith("module.") for name in state.model)
+
+        finished = _Wrapped(cfg).fit(
+            TinyClassifier(), FakeClassificationData(), resume_dir=run_dir
+        )
+
+        assert [h.epoch for h in finished.history] == [1, 2, 3]
+
     def test_the_stopped_state_records_the_epoch_reached(self, tmp_path: Path) -> None:
         cfg = _classification_config(tmp_path)
         token = CancellationToken()

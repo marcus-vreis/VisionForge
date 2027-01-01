@@ -71,7 +71,9 @@ test/classe_b/foto5.png,planta_004
 
 Os caminhos usam `/` e são relativos à raiz do dataset. O exemplo é ilustrativo:
 o arquivo real precisa cobrir todas as imagens auditadas, sem repetir caminhos,
-com grupos não vazios e sem imagens desconhecidas.
+com grupos não vazios e sem imagens desconhecidas. Uma imagem que a auditoria
+não consegue ler pode constar no CSV: ela sai na lista de ilegíveis e fica fora
+da comparação de grupos.
 
 ```bash
 visionforge audit-data datasets/meu_dataset --groups groups.csv --strict-groups

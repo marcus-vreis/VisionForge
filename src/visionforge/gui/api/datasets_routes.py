@@ -1144,7 +1144,7 @@ def _regression_split_stats(
     if not csv_path.is_file():
         return RegressionSplitStats(rows=0, missing=True)
     try:
-        with csv_path.open(newline="", encoding="utf-8") as stream:
+        with csv_path.open(newline="", encoding="utf-8-sig") as stream:
             return _scan_regression_rows(csv.DictReader(stream), images_root, req)
     except (UnicodeDecodeError, csv.Error) as exc:
         # Not text, or not UTF-8: the file's content, not a missing manifest.

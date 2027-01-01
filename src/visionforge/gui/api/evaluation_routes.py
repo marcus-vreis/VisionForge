@@ -25,6 +25,7 @@ from loguru import logger
 
 from visionforge.core.run_record_file import append_run_tests
 from visionforge.core.run_record_version import load_run_record
+from visionforge.gui.api.checkpoint_config import without_training_inputs
 from visionforge.gui.api.config_scope import profile_root
 from visionforge.gui.api.dataset_scope import current_scope
 from visionforge.gui.api.datasets_routes import _remember_dataset_root
@@ -453,6 +454,10 @@ def _execute_batch_predict(
         ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         output_csv = run_dir / "predictions" / f"predictions_{ts}.csv"
 
+    if task == "detection":
+        raise ValueError(tr("testrun.batch_unsupported", task=task))
+    data = without_training_inputs(data, input_dir)
+
     runners = {
         "regression": batch_predict_regression_run,
         "anomaly": batch_predict_anomaly_run,
@@ -473,9 +478,6 @@ def _execute_batch_predict(
             failed_count=len(summary.failed_files),
             failed_files=summary.failed_files,
         )
-
-    if task == "detection":
-        raise ValueError(tr("testrun.batch_unsupported", task=task))
 
     base_config_dict: dict[str, Any] = data["config"]
 
@@ -533,6 +535,7 @@ def _execute_onnx_export(run_dir: Path, req: ExportOnnxRequest) -> ExportOnnxRes
     task = data.get("config", {}).get("task")
     if task == "detection":
         return export_detection_run(run_dir, req, data)
+    data = without_training_inputs(data, run_dir)
     if task == "regression":
         return export_regression_run(run_dir, req, data)
     if task == "segmentation":
@@ -698,7 +701,9 @@ def _confine_manifest_images(
     scope = current_scope()
     if scope is None:
         return
-    with manifest.open(encoding="utf-8", newline="") as stream:
+    # Same encoding as the loader: with a byte order mark left in the header the
+    # image column would not be found and no row would be checked.
+    with manifest.open(encoding="utf-8-sig", newline="") as stream:
         for line, row in enumerate(csv.DictReader(stream), start=2):
             image = (row.get(image_column) or "").strip()
             if not image:
@@ -1044,7 +1049,11 @@ def _execute_run_gradcam(run_dir: Path, req: GradCamRequest) -> GradCamResponse:
                 output = setup.model(tensor)
             predicted_class, prediction = setup.describe(output)
             overlay = overlay_cam(tensor[0], heat, alpha=req.alpha)
-            overlay_path = out_dir / f"{img_path.stem}_gradcam.png"
+            # The input folders and the extension stay in the path, so images that
+            # share a name (cat/001.png, dog/001.png) keep one overlay each.
+            relative = img_path.relative_to(input_dir)
+            overlay_path = out_dir / relative.parent / f"{relative.name}_gradcam.png"
+            overlay_path.parent.mkdir(parents=True, exist_ok=True)
             overlay.save(overlay_path)
 
             predicted_label = (

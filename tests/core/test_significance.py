@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import itertools
 import math
+from typing import Literal
 
 import numpy as np
 import pytest
@@ -14,6 +15,7 @@ from scipy import stats
 
 from visionforge.core.significance import (
     PairedComparison,
+    _paired_differences,
     bootstrap_ci,
     cohens_dz,
     comparison_matrix,
@@ -301,6 +303,152 @@ class TestMinAchievableP:
         assert many.underpowered is False
 
 
+def _signed_ranks(differences: np.ndarray) -> np.ndarray:
+    """Mean rank of each size with the sign of its difference; zeros stay zero."""
+    ranks = np.asarray(stats.rankdata(np.abs(differences)), dtype=float)
+    return np.asarray(np.sign(differences) * ranks, dtype=float)
+
+
+def _exact_signed_rank_p(differences: list[int]) -> float:
+    """Two-sided signed-rank p over every sign assignment, ties at mean ranks."""
+    ranks = stats.rankdata([abs(d) for d in differences])
+    centre = ranks.sum() / 2
+    observed = sum(r for r, d in zip(ranks, differences, strict=True) if d > 0)
+    sums = [
+        sum(r for r, positive in zip(ranks, signs, strict=True) if positive)
+        for signs in itertools.product([False, True], repeat=len(ranks))
+    ]
+    extreme = sum(abs(t - centre) >= abs(observed - centre) for t in sums)
+    return float(extreme / len(sums))
+
+
+class TestEqualGainsTie:
+    """Accuracies are hits / images: equal gains in hits are equal differences.
+
+    Subtracting the fractions leaves them about 1e-16 apart, and ranks see it.
+    """
+
+    # Hits of A and of B on N test images, one per seed.
+    CASES = [
+        (60, [54, 45, 48, 52, 54, 54, 41], [53, 44, 47, 51, 53, 53, 42]),
+        (
+            150,
+            [130, 119, 112, 122, 120, 115, 114, 120],
+            [129, 118, 113, 123, 118, 114, 113, 119],
+        ),
+    ]
+
+    @pytest.mark.parametrize(("images", "hits_a", "hits_b"), CASES)
+    @pytest.mark.parametrize("scale", [1.0, 1e-6, 1e6])
+    @pytest.mark.parametrize("test", ["wilcoxon", "auto"])
+    def test_the_p_value_is_the_one_of_the_hit_counts(
+        self,
+        images: int,
+        hits_a: list[int],
+        hits_b: list[int],
+        scale: float,
+        test: Literal["wilcoxon", "auto"],
+    ) -> None:
+        got = paired_comparison(
+            "accuracy",
+            {s: scale * h / images for s, h in enumerate(hits_a)},
+            {s: scale * h / images for s, h in enumerate(hits_b)},
+            test=test,
+        )
+        # Ranks do not depend on the scale, and the counts are exact integers.
+        counts = [x - y for x, y in zip(hits_a, hits_b, strict=True)]
+        assert got.test == "wilcoxon"
+        assert got.p_value == pytest.approx(float(stats.wilcoxon(counts).pvalue))
+
+    @pytest.mark.parametrize(
+        ("images", "hits_a", "hits_b"),
+        [
+            CASES[0],
+            # The noise of these seeds straddles the 12th significant digit.
+            (
+                40960,
+                [10829, 34239, 25873, 24383, 32193, 2039, 30858],
+                [10828, 34240, 25872, 24382, 32192, 2038, 30857],
+            ),
+        ],
+    )
+    def test_six_gains_and_one_loss_of_a_hit_are_not_significant(
+        self, images: int, hits_a: list[int], hits_b: list[int]
+    ) -> None:
+        a = {s: h / images for s, h in enumerate(hits_a)}
+        b = {s: h / images for s, h in enumerate(hits_b)}
+        # Ranking the rounding noise of the floats crosses alpha = 0.05.
+        assert stats.wilcoxon([a[s] - b[s] for s in a]).pvalue == 0.03125
+
+        got = paired_comparison("accuracy", a, b)
+
+        counts = [x - y for x, y in zip(hits_a, hits_b, strict=True)]
+        assert _exact_signed_rank_p(counts) == 0.125
+        assert got.p_value == pytest.approx(0.125)
+
+    @pytest.mark.parametrize("images", [8, 33, 97, 1000, 1280, 7919, 10240, 40960])
+    def test_the_accuracies_give_the_test_of_the_integer_hits(
+        self, images: int
+    ) -> None:
+        rng = np.random.default_rng(images)
+        for draw in range(500):
+            seeds = int(rng.integers(6, 13))
+            hits_b = rng.integers(0, images + 1, seeds)
+            hits_a = np.clip(hits_b + rng.integers(-4, 5, seeds), 0, images)
+            counts = hits_a - hits_b
+            values_a = [int(h) / images for h in hits_a]
+            values_b = [int(h) / images for h in hits_b]
+
+            # The same signed ranks give the same p-value, whatever the draw.
+            differences = np.array(_paired_differences(values_a, values_b))
+            assert (_signed_ranks(differences) == _signed_ranks(counts)).all(), counts
+            assert cohens_dz(list(differences)) == pytest.approx(
+                cohens_dz([float(d) for d in counts]), abs=1e-6
+            )
+            if draw < 4:  # scipy enumerates the signs when there are ties: slow
+                got = paired_comparison(
+                    "accuracy",
+                    dict(enumerate(values_a)),
+                    dict(enumerate(values_b)),
+                    test="wilcoxon",
+                )
+                expected = stats.wilcoxon(counts).pvalue if counts.any() else 1.0
+                assert got.p_value == pytest.approx(float(expected), rel=1e-9), counts
+
+    def test_a_diverged_seed_does_not_tie_the_others(self) -> None:
+        """Noise is relative to its own pair, not to the largest value."""
+        a = {s: 0.01 + 1e-6 * (s + 1) for s in range(6)} | {6: 0.01}
+        b = dict.fromkeys(range(6), 0.01) | {6: 1e9}
+        got = paired_comparison("mse", a, b)
+        assert got.n_tested == 7
+        assert got.p_value == pytest.approx(
+            _exact_signed_rank_p([1, 2, 3, 4, 5, 6, -7])
+        )
+
+    def test_a_constant_gain_has_the_documented_zero_effect_size(self) -> None:
+        hits = [43, 47, 51, 44, 49, 53, 40, 45]
+        got = paired_comparison(
+            "accuracy",
+            {s: (h + 2) / 60 for s, h in enumerate(hits)},
+            {s: h / 60 for s, h in enumerate(hits)},
+        )
+        assert got.effect_size == 0.0
+        assert got.test_reason.startswith("all differences identical")
+        assert got.mean_difference == pytest.approx(2 / 60)
+
+    def test_a_tie_by_rounding_noise_is_a_tie(self) -> None:
+        got = paired_comparison(
+            "f1", {0: 0.1 + 0.2, 1: 0.5, 2: 0.7}, {0: 0.3, 1: 0.4, 2: 0.5}
+        )
+        assert got.n_tested == 2
+
+    def test_a_small_real_difference_is_kept(self) -> None:
+        a = {s: 0.9 + 1e-9 * (s + 1) for s in range(6)}
+        got = paired_comparison("accuracy", a, dict.fromkeys(range(6), 0.9))
+        assert got.n_tested == 6
+        assert got.p_value == pytest.approx(2 / 2**6)
+
+
 class TestFloorWithTiedPairs:
     """Wilcoxon drops zero differences, so the floor counts only the rest.
 
@@ -380,7 +528,7 @@ def _excludes_zero(result: PairedComparison) -> bool:
     low, high = result.ci_low, result.ci_high
     assert low is not None
     assert high is not None
-    return low > 0 or high < 0
+    return bool(low > 0 or high < 0)
 
 
 class TestDifferenceIntervalMatchesTheTest:

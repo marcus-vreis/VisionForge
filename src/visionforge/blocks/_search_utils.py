@@ -53,7 +53,9 @@ def best_trial(trials: list[dict[str, Any]]) -> dict[str, Any] | None:
         return None
     return min(
         successful,
-        key=lambda t: (t["best_val_loss"] is None, t["best_val_loss"] or float("inf")),
+        key=lambda t: (
+            float("inf") if t["best_val_loss"] is None else t["best_val_loss"]
+        ),
     )
 
 

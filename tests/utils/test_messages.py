@@ -405,6 +405,11 @@ class TestErrorsRaisedBelowTheRoutes:
             "gradcam_task": lambda: build_gradcam(
                 {"config": {"task": "detection"}}, target_index=None, checkpoint="x"
             ),
+            "gradcam_target": lambda: build_gradcam(
+                {"config": {"task": "binary", "model": {"num_classes": 1}}},
+                target_index=7,
+                checkpoint="x",
+            ),
             "gradcam_layer": lambda: resolve_target_layer(torch.nn.Linear(2, 2)),
             "confirm": lambda: delete_task("toy", "oops", tmp_path),
             "no_file": lambda: delete_task("ghost", "ghost", tmp_path),
@@ -432,6 +437,7 @@ class TestErrorsRaisedBelowTheRoutes:
             ("roboflow_key", "precisa de uma api_key", "requires an api_key"),
             ("onnx", "não tem checkpoint registrado", "has no checkpoint recorded"),
             ("gradcam_task", "não está disponível para a tarefa", "is not available"),
+            ("gradcam_target", "não tem a saída 7", "has no output 7"),
             ("gradcam_layer", "não tem uma camada nn.Conv2d", "has no nn.Conv2d"),
             ("confirm", "repetir exatamente a chave", "must repeat the task key"),
             ("no_file", "Nenhum arquivo de tarefa", "No task file found"),

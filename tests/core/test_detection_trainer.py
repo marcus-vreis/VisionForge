@@ -487,6 +487,47 @@ class TestFinalValidationIsNotAnEpoch:
         assert result.total_epochs == 1
         assert result.stopped is True
 
+    def test_an_early_stopped_run_does_not_gain_one_either(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The real loop, whose early stopping ends it within the configured count."""
+        from ultralytics.engine.trainer import BaseTrainer
+
+        scores = [0.5, 0.4, 0.3, 0.2, 0.1, 0.1]
+        measure = BaseTrainer.validate
+
+        def worse_each_epoch(self: Any) -> tuple[dict[str, float], float]:
+            metrics, _ = measure(self)
+            score = scores[self.epoch]
+            self.best_fitness = max(scores[: self.epoch + 1])
+            return metrics | {"metrics/mAP50-95(B)": score}, score
+
+        monkeypatch.setattr(BaseTrainer, "validate", worse_each_epoch)
+        monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "-1")
+        monkeypatch.chdir(tmp_path)
+        cfg = _config(
+            tmp_path, {"name": "yolo11n", "num_classes": 1, "pretrained": False}
+        )
+        cfg.data.image_size = 32
+        cfg.training.epochs = 6
+        cfg.training.batch_size = 4
+        cfg.training.patience = 1
+        for split in ("train", "val"):
+            labels = tmp_path / "ds" / "labels" / split
+            labels.mkdir(parents=True)
+            for i in range(4):
+                image = Image.new("RGB", (32, 32), (60 * i, 90, 120))
+                image.save(tmp_path / "ds" / "images" / split / f"{i}.png")
+                (labels / f"{i}.txt").write_text("0 0.5 0.5 0.5 0.5\n")
+
+        result = DetectionTrainer(cfg).fit()
+
+        # Ultralytics' own log: a header and one row per epoch it trained.
+        logged = (result.run_dir / "results.csv").read_text().splitlines()[1:]
+        assert len(logged) == 2
+        assert [h.epoch for h in result.history] == [1, 2]
+        assert (result.best_epoch, result.stopped) == (1, False)
+
     def test_a_stop_in_the_last_epoch_does_not_cut_the_run(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

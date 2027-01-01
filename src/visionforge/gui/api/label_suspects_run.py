@@ -137,6 +137,8 @@ def _split_report(
     checkpoint: str,
     class_names: list[str],
 ) -> dict[str, Any]:
+    from torchvision.datasets.folder import IMG_EXTENSIONS
+
     from visionforge.blocks.batch_prediction import BatchPredictionBlock
 
     csv_path = out / f"{split}.csv"
@@ -151,6 +153,9 @@ def _split_report(
                     "input_dir": str(folder.resolve()),
                     "output_csv": str(csv_path.resolve()),
                     "recursive": True,
+                    # What ImageFolder read in training: a format left out would
+                    # drop its images from the analysis without a word.
+                    "image_extensions": list(IMG_EXTENSIONS),
                     "class_names": class_names,
                 },
             }

@@ -107,6 +107,29 @@ def test_pairing_size_and_color_problems(tmp_path: Path) -> None:
     assert report["splits"]["val"]["present"] is False
 
 
+def test_a_mask_with_a_broken_chunk_is_unreadable_and_the_rest_is_analyzed(
+    tmp_path: Path,
+) -> None:
+    """Pillow raises SyntaxError for it, unlike for a file cut short (ADR-240)."""
+    _pair(tmp_path, "train", "a", np.ones((32, 32), np.uint8))
+    noise = np.random.default_rng(0).integers(0, 2, (1200, 1200), dtype=np.uint8)
+    _pair(tmp_path, "train", "b", noise)
+    broken = tmp_path / "train" / "masks" / "b.png"
+    raw = bytearray(broken.read_bytes())
+    second = raw.index(b"IDAT", raw.index(b"IDAT") + 4)
+    raw[second : second + 4] = bytes(4)  # the type of the second data chunk
+    broken.write_bytes(raw)
+
+    report = _analyze(tmp_path)
+
+    assert report["pairs"] == 2
+    assert report["unreadable"] == 1
+    assert report["examples"]["unreadable"] == [
+        {"split": "train", "path": "train/masks/b.png"}
+    ]
+    assert {c["id"]: c["pixels"] for c in report["classes"] if c["pixels"]} == {1: 1024}
+
+
 def test_sampling_and_cancelling(tmp_path: Path) -> None:
     for i in range(4):
         _pair(tmp_path, "train", f"m{i}", np.zeros((4, 4), np.uint8))

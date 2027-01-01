@@ -57,6 +57,31 @@ def test_the_signature_sees_a_new_a_renamed_a_relabeled_and_an_edited_image(
     assert len({before, added, renamed, relabeled, edited}) == 5
 
 
+def _detection_signature(root: Path) -> str:
+    return scan_signature(build_index(root, "detection", _SPLITS))
+
+
+def test_the_signature_sees_an_edited_box_and_a_new_class_list(tmp_path: Path) -> None:
+    root = tmp_path / "data"
+    for folder in ("images/train", "labels/train"):
+        (root / folder).mkdir(parents=True)
+    Image.new("RGB", (8, 8), "red").save(root / "images/train/a.png")
+    label = root / "labels/train/a.txt"
+    (root / "classes.txt").write_text("cat\ndog\n", encoding="utf-8")
+    label.write_text("0 0.9 0.5 0.6 0.2\n0 0.5 0.5 0.1 0.1\n", encoding="utf-8")
+    before = _detection_signature(root)
+    assert _detection_signature(root) == before
+
+    # Same class, new coordinates: the box statistics change (ADR-233).
+    label.write_text("0 0.5 0.5 0.2 0.2\n0 0.5 0.5 0.1 0.1\n\n", encoding="utf-8")
+    moved = _detection_signature(root)
+    # Same boxes, one class fewer declared: an id can be out of range now.
+    (root / "classes.txt").write_text("cat\n", encoding="utf-8")
+    declared = _detection_signature(root)
+
+    assert len({before, moved, declared}) == 3
+
+
 def test_an_untouched_dataset_keeps_its_signature(tmp_path: Path) -> None:
     root = _dataset(tmp_path / "data")
     first = _signature(root)

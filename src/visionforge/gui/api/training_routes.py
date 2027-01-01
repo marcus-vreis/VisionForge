@@ -341,7 +341,7 @@ def _check_regression_dataset(config: RegressionConfig) -> None:
         if not path.is_file():
             continue  # val/test are optional here; the trainer reports what it needs
         try:
-            with path.open(encoding="utf-8", newline="") as f:
+            with path.open(encoding="utf-8-sig", newline="") as f:
                 reader = csv.DictReader(f)
                 header = reader.fieldnames or []
                 has_rows = next(reader, None) is not None

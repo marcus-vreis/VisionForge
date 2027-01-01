@@ -342,6 +342,58 @@ class TestRealRegressionSweep:
         assert _resume_status(run_dir, data) == (True, EPOCHS)
 
 
+class TestRealClassificationComparison:
+    """The classification block has its own loop, and its cut unit the same fate."""
+
+    def test_the_cut_architecture_cannot_be_continued_alone(
+        self, tmp_path: Path
+    ) -> None:
+        from visionforge.blocks.model_comparison import ModelComparisonBlock
+        from visionforge.utils.config import ExperimentConfig
+        from visionforge.utils.selftest_data import build_classification_dataset
+
+        config = ExperimentConfig.model_validate(
+            {
+                "name": "cut_cmp",
+                "task": "multiclass",
+                "block": "model_comparison",
+                "model": {"name": "resnet18", "num_classes": 2, "pretrained": False},
+                "data": {
+                    "base_dir": str(build_classification_dataset(tmp_path / "ds")),
+                    "num_workers": 0,
+                    "pin_memory": False,
+                    "transforms": {"image_size": 32},
+                },
+                "training": {"epochs": EPOCHS, "batch_size": 4, "seed": 0},
+                "output": _output_dirs(tmp_path),
+                "device": {"kind": "cpu"},
+                "model_comparison": {
+                    "model_names": ["resnet18", "resnet34"],
+                    "metric": "accuracy",
+                },
+            }
+        )
+        token = CancellationToken()
+
+        def press_stop(event: dict[str, Any]) -> None:
+            if event.get("event") == "epoch_end":
+                token.cancel()
+
+        block = ModelComparisonBlock()
+        block.setup(config)
+        block._cancel_token = token
+        block._progress_callback = press_stop
+        block.run()
+
+        (trial,) = block._trials
+        assert trial["status"] == "stopped"
+        run_dir = Path(trial["run_dir"])
+        data = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        assert data["metrics"]["total_epochs"] == 1
+        assert _resume_status(run_dir, data) == (False, EPOCHS)
+        assert (run_dir / "best_model.pth").is_file()
+
+
 def _stop_in_second_fold(token: CancellationToken) -> Any:
     """Progress callback that presses stop after the second fold's first epoch."""
 
