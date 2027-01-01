@@ -189,8 +189,9 @@ async def _end_job(job: QueuedJob) -> None:
     state = _JOB_STATES.get(job.run_id)
     try:
         run_dir = state.run.get("run_dir") if state is not None else None
-        others = [other for other in _LANES.jobs() if other is not job]
-        entries = await upload_cleanup.clean_after(job, others, run_dir)
+        entries = await upload_cleanup.clean_after(
+            job, lambda: [other for other in _LANES.jobs() if other is not job], run_dir
+        )
         if entries and state is not None:
             state.run = {**state.run, upload_cleanup.RUN_KEY: entries}
     finally:

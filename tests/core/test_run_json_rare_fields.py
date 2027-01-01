@@ -79,7 +79,7 @@ class TestDatasetCleanup:
         dataset.mkdir(parents=True)
         (dataset / "a.png").write_bytes(b"x" * 10)
 
-        entry = upload_cleanup._delete(dataset)
+        entry = upload_cleanup._delete(dataset, upload_cleanup._hide(dataset))
         upload_cleanup._record(run_dir / "run.json", [entry])
 
         assert not dataset.exists()

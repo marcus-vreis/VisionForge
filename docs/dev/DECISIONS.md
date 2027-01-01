@@ -9584,6 +9584,8 @@ ships with the next release.
 - *A marker file inside the dataset folder.* Simple to find, and a loader that lists the folder (an image folder, a CSV dataset) would read it as data or as a class.
 - *Hook the deletion into the trainers.* Five tasks, the strategies and the child-process path of ADR-248 would each need it; the queue's end is the one place every job passes.
 - *Name the dataset by `data.base_dir` only.* Detection may name `data.data_yaml` and no `base_dir`, and a checkpoint can sit inside a dataset; the gate's walk already reads every path.
+
+**Update (2026-12-31):** the rename now comes before the dataset is measured, right after the running and waiting jobs are read and on the event loop, where jobs are queued. The jobs used to be read once and the folder measured before the rename, so a run sent in between (longer the bigger the dataset) was accepted and lost its dataset. What is left is the time between a request's validation and its submission: a run whose dataset goes in those milliseconds is queued and fails when it starts.
 ## ADR-248 — In server mode a training runs in a child process with a scrubbed environment and a folder of its own
 
 **Date:** 2026-11-25
