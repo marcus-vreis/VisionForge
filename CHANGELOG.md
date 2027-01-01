@@ -126,6 +126,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Predição em lote de classificação (GUI e `block: batch_prediction`): imagens `.tif` e `.webp` ficavam de fora do CSV sem aviso, nem como processadas nem como falhas, embora o treino e a predição em lote das outras tarefas as leiam. Agora são lidas; o padrão de `batch_prediction.image_extensions` passa a incluir os dois formatos. Quem escreve a lista na config continua com a sua.
 - **Rótulos suspeitos**: imagens `.webp`, `.tif`, `.ppm` e `.pgm`, que o treino lê, ficavam fora da análise sem aviso, e um dataset só nesses formatos respondia 0 suspeitos. Agora todo formato que o treino lê é analisado. Num dataset que os tem, refaça a análise: os limiares por classe saíam de parte das imagens ([ADR-237](docs/dev/DECISIONS.md)).
 - Grad-CAM no Histórico com `alexnet`, `vgg16` e `vgg19`, em classificação e regressão: respondia erro 500 em toda imagem. Agora gera o mapa. Nas outras arquiteturas nada muda ([ADR-053](docs/dev/DECISIONS.md)).
+- Exportar ONNX: `vit_b_16` respondia erro 500 sempre, e `vgg16`, `vgg19` e `alexnet`, em classificação e regressão, respondiam em todo tamanho de imagem cujo mapa final não é múltiplo da grade do pooling (128 e 256 px, por exemplo; 224 passava). Agora os quatro exportam em qualquer tamanho que o modelo aceite, com a mesma saída do PyTorch. O arquivo das arquiteturas que já exportavam não muda ([ADR-100](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 
