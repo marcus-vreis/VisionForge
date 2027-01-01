@@ -622,12 +622,16 @@ def with_checkpoint(
 
 def finish_checkpoint_writes(
     run_dir: Path,
-    cancel_token: CancellationToken | None,
+    stopped: bool,
     save_pool: ThreadPoolExecutor,
     save_future: Future[None] | None,
 ) -> None:
-    """Clear completed resume state and wait for pending checkpoint writes."""
-    if not is_cancelled(cancel_token):
+    """Clear completed resume state and wait for pending checkpoint writes.
+
+    ``stopped`` is the loop's answer, not the token's: a stop that arrives in
+    the epoch that ends the run cuts nothing (ADR-111).
+    """
+    if not stopped:
         clear_resume_state(run_dir)
     if save_future is not None:
         save_future.result()
@@ -997,9 +1001,7 @@ def fit_training[Result](
         )
         best_val_loss, best_epoch = state.best_metric, state.best_epoch
 
-        trainer._finish_checkpoint_writes(
-            run_dir, cancel_token, writes.pool, writes.future
-        )
+        trainer._finish_checkpoint_writes(run_dir, stopped, writes.pool, writes.future)
 
         if history and model_path.is_file():
             trainer._score_best_checkpoint(model, model_path, val_loader, criterion)

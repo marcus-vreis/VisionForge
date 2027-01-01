@@ -869,7 +869,7 @@ class DetectionTrainer:
                     ),
                 )
 
-            if not is_cancelled(cancel_token):
+            if not stopped:
                 clear_resume_state(run_dir)
 
             result = DetectionTrainResult(

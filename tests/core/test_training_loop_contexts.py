@@ -195,7 +195,7 @@ def test_checkpoint_writer_failure_is_propagated(tmp_path: Path) -> None:
     )
     try:
         with pytest.raises(RuntimeError, match="does not exist"):
-            loop.finish_checkpoint_writes(tmp_path, None, writes.pool, writes.future)
+            loop.finish_checkpoint_writes(tmp_path, False, writes.pool, writes.future)
         assert not (tmp_path / "best_model.pth").exists()
     finally:
         writes.pool.shutdown(wait=True)

@@ -383,7 +383,7 @@ class AnomalyTrainer(training_loop.TrainingOutput):
                 if self._autoencoder_early_stopping_reached(patience):
                     logger.info("Early stopping at epoch {}.", epoch)
                     break
-            if not is_cancelled(cancel_token):
+            if not stopped:
                 resume.clear_resume_state(run_dir)
             return self._build_autoencoder_result(
                 model, model_path, history, best_epoch, stopped

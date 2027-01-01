@@ -15,7 +15,7 @@ import torch.nn as nn
 from loguru import logger
 
 from visionforge.core import training_loop
-from visionforge.core.cancellation import CancellationToken, is_cancelled
+from visionforge.core.cancellation import CancellationToken
 from visionforge.core.live_confusion import live_confusion
 from visionforge.core.live_insights import LiveGradCam
 from visionforge.core.resume import (
@@ -308,7 +308,7 @@ class Trainer:
                 ),
                 training_loop.MetricPolicy("val_loss"),
             )
-            if not is_cancelled(cancel_token):
+            if not stopped:
                 clear_resume_state(run_dir)
             if self._best_val_preds is None and history and model_path.is_file():
                 # Continued without improving: the best epoch ran in another fit.
