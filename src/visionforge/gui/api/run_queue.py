@@ -34,6 +34,7 @@ batch does not hold everybody else behind it. On a local install it stays FIFO.
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections import deque
 from collections.abc import Awaitable, Callable
@@ -114,6 +115,29 @@ class QueuedJob:
             "profile_name": self.profile_name,
             "lane": self.lane,
         }
+
+
+# The start time a training puts at the end of its folder's name.
+_RUN_DIR_TIME = re.compile(r"(?:^|_)(\d{8}_\d{6}_\d{6})$")
+
+
+def _created_by(job: QueuedJob, run_dir: Path) -> bool:
+    """Whether the running ``job`` created ``run_dir``, as far as the times tell.
+
+    The job's id carries the time it was sent and the folder the time its
+    training started, so the two never match. This machine trains one job at a
+    time: a folder born since the job started is its own, a fold or a trial
+    included. A Colab job is left out, since its run arrives whole at the end.
+    """
+    match = _RUN_DIR_TIME.search(run_dir.name)
+    if match is None or job.started_at is None or job.lane != LOCAL_LANE:
+        return False
+    try:
+        born = datetime.strptime(match.group(1), "%Y%m%d_%H%M%S_%f")
+    except ValueError:
+        return False
+    # The folder's name is cut to the microsecond, the job's start is not.
+    return born.timestamp() >= job.started_at - 0.001
 
 
 class RunQueue:
@@ -220,6 +244,12 @@ class RunQueue:
 
     def is_writing(self, run_id: str, run_dir: Path, profile: str) -> bool:
         """Whether an active or queued job can change the selected run."""
+        if (
+            self._active is not None
+            and self._active.profile == profile
+            and _created_by(self._active, run_dir)
+        ):
+            return True
         jobs = list(self._pending)
         if self._active is not None:
             jobs.append(self._active)
