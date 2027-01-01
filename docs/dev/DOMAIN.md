@@ -294,7 +294,7 @@ on every field being plain JSON.
 | `device_used` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, reproduce (environment diff) | v0.1.0 |
 | `environment` | object | every run; group records | `utils/environment.capture_environment` | history detail, reproduce (environment diff) | v0.1.0 |
 | `runtime` | object | runs of: classification, regression, segmentation, anomaly, detection, custom_model | `core/training_loop.run_json_header` | none found | v0.18.0 |
-| `dataset_fingerprint` | object | every run; group records | `core/dataset_fingerprint` | history list, history detail, resume, dataset badge | v0.1.0 |
+| `dataset_fingerprint` | object | every run; group records | `core/dataset_fingerprint` | history list, history detail, resume, dataset badge, reproduce (dataset report) | v0.1.0 |
 | `user_code` | object | optional | `core/user_code` (ADR-266): only a run that used a `user_tasks/` or `user_models/` file | reproduce (user-code report) | unreleased (after v0.23.0) |
 | `run_dir` | string | every run; group records | `core/training_loop.run_json_header`; `tasks/engine` | history detail, model card, bundle and reproduce, job tracking | v0.1.0 |
 | `class_names` | array | runs of: classification, custom_model | `core/trainer` | evaluation routes | v0.8.0 |

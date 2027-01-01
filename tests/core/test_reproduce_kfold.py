@@ -669,6 +669,7 @@ def test_a_new_mean_inside_the_interval_is_inside_and_provisional(
         "report_dir",
         "environment_diff",
         "user_code",
+        "dataset",
         "metrics",
         "folds",
         "question",

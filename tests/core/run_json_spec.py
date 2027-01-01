@@ -344,7 +344,7 @@ STATIC_READERS: dict[str, tuple[str, ...]] = {
     ),
     "artifacts": ("evaluation routes", "detection export and test"),
     "class_names": ("evaluation routes",),
-    "dataset_fingerprint": ("resume", "dataset badge"),
+    "dataset_fingerprint": ("resume", "dataset badge", "reproduce (dataset report)"),
     "history": ("MLflow, W&B, Comet",),
     "stopped": ("MLflow, W&B, Comet",),
     "id": ("run lookup",),

@@ -102,6 +102,7 @@ from visionforge.core.replicates import (
     _t_critical_95,
     metric_domain,
 )
+from visionforge.core.reproduce_dataset import compare_dataset, log_dataset
 from visionforge.core.run_groups import _writes_bare_names
 from visionforge.core.run_record_version import (
     UnsupportedRecordVersionError,
@@ -1614,6 +1615,52 @@ def user_code_report(
     return report
 
 
+def _one_childs_dataset(record: Mapping[str, Any]) -> str | None:
+    """Why the group's dataset fingerprint answers for its first child alone.
+
+    A group takes the fingerprint of its first readable child; None when every
+    child read that same folder.
+    """
+    group = record.get("group")
+    if not isinstance(group, Mapping):
+        return None
+    kind = group.get("kind")
+    if kind == COMPARISON:
+        return (
+            "a comparison records the dataset fingerprint of its first run only, "
+            "and its variants may read different datasets"
+        )
+    config = record.get("config") or {}
+    if kind == KFOLD and config.get("task") == "detection":
+        return (
+            "each fold of a detection K-fold trains on a tree of its own, and the "
+            "record holds the fingerprint of the first one"
+        )
+    overridden = any(
+        str(path) == "data" or str(path) in {f"data.{f}" for f in DATASET_FIELDS}
+        for child in group.get("children") or []
+        if isinstance(child, Mapping) and isinstance(child.get("overrides"), Mapping)
+        for path in child["overrides"]
+    )
+    if kind == SWEEP and overridden:
+        return (
+            "a trial of this sweep chose its own dataset, and the record holds "
+            "the fingerprint of the first trial's"
+        )
+    return None
+
+
+def dataset_report(
+    record: Mapping[str, Any], current: Sequence[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """The record's dataset fingerprint against the new runs'; information only."""
+    report = compare_dataset(
+        record, current, not_comparable=_one_childs_dataset(record)
+    )
+    log_dataset(report)
+    return report
+
+
 def run_reproduction(
     plan: ReproductionPlan,
     runner_for: Callable[[str], TaskRunner],
@@ -1679,6 +1726,7 @@ def run_reproduction(
         "run_dir": str(result.run_dir) if result.run_dir is not None else None,
         "environment_diff": environment_diff(plan.record, current),
         "user_code": user_code_report(plan.record, [current]),
+        "dataset": dataset_report(plan.record, [current]),
         **({} if plan.possible_fold is None else {"possible_fold": plan.possible_fold}),
         "metrics": rows,
         "verdict": overall_verdict(rows),
@@ -1760,6 +1808,7 @@ def _run_comparison(
         "seed": plan.seed,
         "environment_diff": environment_diff(plan.record, current[0]),
         "user_code": user_code_report(plan.record, current),
+        "dataset": dataset_report(plan.record, current),
         "question": PAIRED_QUESTION,
         "not_guaranteed": PAIRED_LIMIT,
         "pairs": pairs,
@@ -1828,6 +1877,7 @@ def _run_sweep_winner(
         "run_dir": str(result.run_dir) if result.run_dir is not None else None,
         "environment_diff": environment_diff(plan.record, current),
         "user_code": user_code_report(plan.record, [current]),
+        "dataset": dataset_report(plan.record, [current]),
         "mode": group.get("mode"),
         "ranked_by": group.get("metric"),
         "metric_direction": group.get("metric_direction"),
@@ -1939,6 +1989,7 @@ def _run_kfold(plan: ReproductionPlan, kfold_for: KFoldRunner) -> dict[str, Any]
         "report_dir": report.get("report_dir"),
         "environment_diff": environment_diff(plan.record, current[0]),
         "user_code": user_code_report(plan.record, current),
+        "dataset": dataset_report(plan.record, current),
         "metrics": rows,
         "folds": _fold_rows(plan, folds),
         "question": KFOLD_QUESTION,
@@ -1986,6 +2037,7 @@ __all__ = [
     "compare_kfold_means",
     "compare_metrics",
     "compare_pairs",
+    "dataset_report",
     "dataset_section",
     "environment_diff",
     "exit_code",
