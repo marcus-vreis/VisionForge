@@ -255,6 +255,7 @@ class TestBatchPredictionConfig:
     def test_default_image_extensions(
         self, checkpoint_file: Path, image_dir: Path
     ) -> None:
+        from visionforge.core.batch_predict import DEFAULT_IMAGE_EXTENSIONS
         from visionforge.utils.config import BatchPredictionConfig
 
         cfg = BatchPredictionConfig(
@@ -262,8 +263,8 @@ class TestBatchPredictionConfig:
             input_dir=image_dir,
             output_csv=Path("/tmp/out.csv"),
         )
-        assert ".png" in cfg.image_extensions
-        assert ".jpg" in cfg.image_extensions
+        # The same formats the other tasks' batch prediction reads.
+        assert cfg.image_extensions == list(DEFAULT_IMAGE_EXTENSIONS)
 
     def test_class_names_defaults_none(
         self, checkpoint_file: Path, image_dir: Path
