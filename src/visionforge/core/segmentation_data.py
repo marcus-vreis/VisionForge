@@ -46,6 +46,27 @@ MASK_EXTS = (".png", ".bmp", ".tif", ".tiff")
 _LOADER_POOLS = 3
 
 
+def eval_transform(
+    image_size: int, transforms: TransformConfig, preprocessing: PreprocessingConfig
+) -> T.Compose:
+    """The image half of an evaluation item, for a folder that has no masks.
+
+    The whole image goes to the square, as in ``SegmentationDataset``: no crop.
+    """
+    return T.Compose(
+        [
+            _PreprocessingTransform([s.model_dump() for s in preprocessing.steps]),
+            T.Resize(
+                [image_size, image_size], interpolation=InterpolationMode.BILINEAR
+            ),
+            T.ToTensor(),
+            T.Normalize(
+                mean=list(transforms.normalize_mean), std=list(transforms.normalize_std)
+            ),
+        ]
+    )
+
+
 class SegmentationDataset(Dataset):  # type: ignore[type-arg]
     """Paired image/mask segmentation dataset.
 

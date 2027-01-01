@@ -21,6 +21,7 @@ import torch
 import torch.nn as nn
 
 from visionforge.core.data import _build_transforms
+from visionforge.core.segmentation_data import eval_transform
 from visionforge.models.factory import ModelFactory
 from visionforge.models.regression_factory import RegressionModelFactory
 from visionforge.models.segmentation_factory import (
@@ -148,11 +149,13 @@ def build_gradcam(
         _load_checkpoint(base, checkpoint)
         model = _SegLogits(base)
         cls = target_index or 0
-        # Segmentation keeps the resize on data.image_size, synced into transforms.
-        tc = TransformConfig.model_validate(data_dict.get("transforms", {})).model_copy(
-            update={"image_size": data_dict.get("image_size", 512)}
+        # The whole image in a data.image_size square, not the resize and centre
+        # crop of the other tasks: it is what the model was trained on.
+        transform = eval_transform(
+            data_dict.get("image_size", 512),
+            TransformConfig.model_validate(data_dict.get("transforms", {})),
+            preprocessing,
         )
-        transform = _build_transforms(tc, is_train=False, preprocessing=preprocessing)
 
         def seg_target(out: torch.Tensor) -> torch.Tensor:
             return out[:, cls].mean()
