@@ -168,10 +168,10 @@ async def cancel_queued_run(run_id: str, background: BackgroundTasks) -> dict[st
     """Stop a job, whether it is waiting or already training.
 
     A pending job is dropped, and a dataset sent to be deleted after its run that
-    was waiting only for it goes too (ADR-249), after the answer. A running one is asked to stop at the boundary its
-    ``stop_at`` names and keeps the best checkpoint it has earned (ADR-088,
-    ADR-111), so a 200 here means the request was delivered, not that training
-    has already ended.
+    was waiting only for it goes too (ADR-249), after the answer. A running one
+    is asked to stop at the boundary its ``stop_at`` names and keeps the best
+    checkpoint it has earned (ADR-088, ADR-111), so a 200 here means the request
+    was delivered, not that training has already ended.
 
     Raises:
         HTTPException: 404 if no job carries that id — already finished, or
