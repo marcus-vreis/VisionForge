@@ -14,6 +14,7 @@ import torch
 import yaml
 from PIL import Image
 
+from visionforge.core import materialized_dataset
 from visionforge.gui.api import detection_testing
 from visionforge.gui.api.detection_testing import evaluate_detection_run
 from visionforge.gui.api.schemas import RunTestRequest
@@ -423,3 +424,64 @@ class TestTrainingFilters:
             evaluate_detection_run(run_dir, request, data)
 
         assert str(empty) in str(raised.value)
+
+    @pytest.mark.parametrize(
+        ("backend", "model_name"),
+        [("ultralytics", "yolo11n"), ("torchvision", "ssd300_vgg16")],
+    )
+    def test_a_folder_without_a_split_is_not_copied(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        backend: str,
+        model_name: str,
+    ) -> None:
+        """An empty path is the current folder, whatever it holds."""
+        _, run_dir, data = self._run(tmp_path, backend, model_name)
+        here = tmp_path / "here"
+        here.mkdir()
+        (here / "private.txt").write_text("secret", encoding="utf-8")
+        monkeypatch.chdir(here)
+        read: list[Path] = []
+        fingerprint = materialized_dataset.fingerprint_dataset
+
+        def recorded(source: Path) -> Any:
+            read.append(source.resolve())
+            return fingerprint(source)
+
+        monkeypatch.setattr(materialized_dataset, "fingerprint_dataset", recorded)
+
+        with pytest.raises(ValueError, match="split"):
+            evaluate_detection_run(run_dir, RunTestRequest(data_dir=""), data)
+
+        assert read == []
+
+    def test_a_run_trained_from_a_data_yaml_is_tested_on_the_chosen_folder(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Its config is refused for a new training, not for the test."""
+        ds, run_dir, data = self._run(tmp_path, "ultralytics", "yolo11n")
+        spec = tmp_path / "data.yaml"
+        spec.write_text("train: t\nval: v\nnames: [a]\n", encoding="utf-8")
+        data["config"]["data"].update({"data_yaml": str(spec), "base_dir": None})
+        here = tmp_path / "here"
+        here.mkdir()
+        (here / "private.txt").write_text("secret", encoding="utf-8")
+        monkeypatch.chdir(here)
+        copied: list[str] = []
+
+        def fake_val(**kwargs: Any) -> SimpleNamespace:
+            used = yaml.safe_load(Path(kwargs["data"]).read_text(encoding="utf-8"))
+            copied.extend(p.name for p in Path(used["path"]).rglob("*") if p.is_file())
+            return SimpleNamespace(box=SimpleNamespace(map50=0.6, map=0.42))
+
+        fake_model = MagicMock()
+        fake_model.val.side_effect = fake_val
+        with patch(
+            "visionforge.core.detection_trainer.YOLO",
+            MagicMock(return_value=fake_model),
+        ):
+            evaluate_detection_run(run_dir, RunTestRequest(data_dir=str(ds)), data)
+
+        assert "a.png" in copied
+        assert "private.txt" not in copied

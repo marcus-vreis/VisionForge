@@ -45,12 +45,17 @@ def evaluate_detection_run(
             tr("testrun.no_checkpoint", run=run_dir.name, model=repr(checkpoint))
         )
 
+    steps = [step.model_dump() for step in config.data.preprocessing.steps]
+    if steps:
+        # Before the copy: an empty path is the current folder, whatever it holds.
+        _evaluation_split(Path(req.data_dir))
+
     # The filters of the training apply here too, through the same kind of copy
     # (ADR-084). It lives in the models folder the run is in, which may not be the
     # one its config names (an imported run).
     with materialize_dataset(
         Path(req.data_dir),
-        [step.model_dump() for step in config.data.preprocessing.steps],
+        steps,
         cache_root=run_dir.parent.parent / "_filtered",
         image_format=config.data.preprocessed_format,
     ) as prepared:
@@ -100,6 +105,24 @@ def _config_for_new_dataset(
     return DetectionConfig.model_validate(cloned)
 
 
+def _evaluation_split(base: Path) -> tuple[Path, Path]:
+    """The ``(images, labels)`` folders of the split a test reads.
+
+    Raises:
+        ValueError: if ``base`` has no YOLO split.
+    """
+    from visionforge.core.detection_data import resolve_yolo_split
+
+    for split in _EVAL_SPLITS:
+        resolved = resolve_yolo_split(base, split)
+        if resolved is not None:
+            return resolved
+    raise ValueError(
+        f"Nenhum split YOLO encontrado em '{base}' "
+        f"(esperado 'images/<split>' ou '<split>/images')."
+    )
+
+
 def _evaluate_torchvision(
     config: DetectionConfig,
     checkpoint: Path,
@@ -113,22 +136,12 @@ def _evaluate_torchvision(
     import torch
     from torch.utils.data import DataLoader
 
-    from visionforge.core.detection_data import resolve_yolo_split
     from visionforge.core.detection_dataset import DetectionDataset, detection_collate
     from visionforge.core.detection_metrics import mean_average_precision_50
     from visionforge.models.detection_factory import build_torchvision_detector
 
     base = Path(req.data_dir)
-    resolved = next(
-        (r for s in _EVAL_SPLITS if (r := resolve_yolo_split(base, s)) is not None),
-        None,
-    )
-    if resolved is None:
-        raise ValueError(
-            f"Nenhum split YOLO encontrado em '{base}' "
-            f"(esperado 'images/<split>' ou '<split>/images')."
-        )
-    images_dir, labels_dir = resolved
+    images_dir, labels_dir = _evaluation_split(base)
     if images_root is not None:
         images_dir = images_root / images_dir.relative_to(base)
         labels_dir = images_root / labels_dir.relative_to(base)
