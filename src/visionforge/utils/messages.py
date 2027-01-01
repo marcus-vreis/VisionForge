@@ -3740,6 +3740,14 @@ CATALOG: dict[str, dict[Lang, str]] = {
         "pt": "O modelo {value} vem de user_models/ neste computador, e esse código não vai para a VM do Colab. Escolha outro modelo ou treine neste computador.",
         "en": "The model {value} comes from user_models/ on this computer, and that code is not sent to the Colab VM. Choose another model or train on this computer.",
     },
+    "colab.local_checkpoint_path": {
+        "pt": "O checkpoint {value} está neste computador e não vai para a VM do Colab. Avalie neste computador.",
+        "en": "The checkpoint {value} is on this computer and is not sent to the Colab VM. Evaluate it on this computer.",
+    },
+    "colab.local_group_manifest": {
+        "pt": "O arquivo de grupos {value} está fora da pasta do dataset e não vai para a VM do Colab. Coloque-o dentro da pasta do dataset.",
+        "en": "The groups file {value} is outside the dataset folder and is not sent to the Colab VM. Put it inside the dataset folder.",
+    },
     "colab.drive_not_in_drive": {
         "pt": 'A pasta do dataset ({path}) não está dentro do Google Drive para desktop. Informe a pasta "Meu Drive" deste computador ou escolha outra origem.',
         "en": 'The dataset folder ({path}) is not inside Google Drive for desktop. Give this computer\'s "My Drive" folder or choose another source.',

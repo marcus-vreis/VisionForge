@@ -184,6 +184,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Detecção com backend torchvision: `model.weights_path` era validado e depois ignorado, e o treino partia dos pesos do COCO ou de pesos aleatórios enquanto a config dizia partir do checkpoint. Agora o treino parte dele; com outro número de classes, só a cabeça de classificação começa sem treino. Execuções anteriores com esse campo não usaram o checkpoint ([ADR-027](docs/dev/DECISIONS.md)).
 - `feature_extraction` sobre uma rede sem pesos pré-treinados (classificação, regressão e segmentação, inclusive U-Net e modelo próprio sem checkpoint) congelava pesos aleatórios sem dizer nada: o aviso existia no código e nenhum treino o emitia. Agora ele aparece na tela de resultados e no `run.json` ([ADR-101](docs/dev/DECISIONS.md)).
 - Colab com dataset do Hugging Face: um dataset cuja divisão de validação se chama `validation` (o nome mais comum no Hub) era baixado inteiro na VM e falhava antes da primeira época, porque o treino procurava a pasta `val`. Agora a divisão é reconhecida como `val`, `validation`, `valid` ou `dev` ([ADR-163](docs/dev/DECISIONS.md)).
+- Colab: a validação cruzada com arquivo de grupos mandava para a VM o caminho deste computador, e o treino falhava depois de alocar a máquina. Agora o arquivo que está na pasta do dataset é encontrado na VM; o que está fora dela e a avaliação de um checkpoint local são recusados com 422 antes de alocar ([ADR-163](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

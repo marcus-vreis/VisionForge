@@ -7083,6 +7083,8 @@ The numbers and the code reading behind this ADR are in the design doc's
 
 **Update (2027-01-01): a provider's validation split keeps its name.** The runner set `val_dir` to `val` for every provider, while `download_huggingface` writes the Hub's own split names, `validation` in most datasets, so the job died after paying for the VM and the download. `prepare_config` now takes the first of `val`, `validation`, `valid` and `dev` that exists. A dataset that publishes none of them still fails: cutting one out of the training split is a choice the job does not make for the person.
 
+**Update (2027-01-01): two more local paths.** The refusal covered `model.weights_path` and `model.custom_model`. `classification.checkpoint_path` in evaluate mode and `cross_validation.group_manifest` also name files of this computer, and both failed on the VM after it was allocated. The first is refused the same way. The manifest belongs to the dataset, so one inside its folder (the one picked in the Drive browser, or `data.base_dir`) is sent relative to it, with `/`; one outside is refused.
+
 ## ADR-164 — Colab datasets from the user's Google Drive, with the consent in the GUI
 
 **Date:** 2026-11-06

@@ -136,7 +136,8 @@ def build_colab_run_router(resolve_profile: ProfileResolver) -> APIRouter:
             raise HTTPException(409, tr("colab.not_installed"))
         if not _COLAB_CLI.logged_in(profile.slug):
             raise HTTPException(409, tr("colab.not_logged_in"))
-        config = _validate_colab_config(req.config)
+        picked = req.source.path if isinstance(req.source, ColabDriveSource) else None
+        config = _validate_colab_config(req.config, picked)
         check_search_axes(config)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         run_id = f"{config.name}_colab_{timestamp}"
@@ -144,7 +145,7 @@ def build_colab_run_router(resolve_profile: ProfileResolver) -> APIRouter:
             "version": _VF_VERSION,
             # The validated form, so the VM gets the defaults this version fills in;
             # the runner points data and outputs at the VM.
-            "config": config.model_dump(mode="json"),
+            "config": _config_for_the_vm(config),
             "source": req.source.model_dump(mode="json"),
             "drive_export": req.drive_export,
         }
@@ -267,6 +268,14 @@ def _list_folder(root: Path, rel: str) -> DriveFolders:
         raise HTTPException(status, tr(key, rel=rel)) from None
 
 
+def _dataset_folder(config: dict[str, Any], picked: str | None) -> Path | None:
+    """The dataset on this computer: the folder picked in the panel, or the form's."""
+    data = config.get("data")
+    base_dir = data.get("base_dir") if isinstance(data, dict) else None
+    folder = picked.strip() if picked and picked.strip() else base_dir
+    return Path(str(folder)) if folder else None
+
+
 def _drive_source(
     config: dict[str, Any], my_drive_root: str | None, picked: str | None = None
 ) -> dict[str, Any]:
@@ -277,10 +286,8 @@ def _drive_source(
     VM compares it after copying, which catches a folder Drive for desktop has
     not finished uploading.
     """
-    data = config.get("data")
-    base_dir = data.get("base_dir") if isinstance(data, dict) else None
-    folder = picked.strip() if picked and picked.strip() else base_dir
-    local = Path(str(folder or ""))
+    folder = _dataset_folder(config, picked)
+    local = folder or Path()
     remote = remote_path(local, my_drive_roots(my_drive_root)) if folder else None
     if remote is None:
         raise HTTPException(400, tr("colab.drive_not_in_drive", path=str(local)))
@@ -301,13 +308,36 @@ def _colab_lane_of(slug: str) -> str:
     return colab_lane(account.lower() if account else f"profile:{slug}")
 
 
-def _validate_colab_config(raw: dict[str, Any]) -> ExperimentConfig:
+def _config_for_the_vm(config: ExperimentConfig) -> dict[str, Any]:
+    """The config as JSON, with the one path the VM reads written the Linux way."""
+    payload = config.model_dump(mode="json")
+    folds = config.cross_validation
+    if folds is not None and folds.group_manifest is not None:
+        manifest = folds.group_manifest.as_posix()
+        payload["cross_validation"]["group_manifest"] = manifest
+    return payload
+
+
+def _within_dataset(manifest: Path, dataset: Path | None) -> Path | None:
+    """``manifest`` relative to the dataset, or None when it is outside of it."""
+    if dataset is None:
+        return None if manifest.is_absolute() else manifest
+    root = dataset.expanduser().resolve()
+    found = (root / manifest.expanduser()).resolve()
+    return found.relative_to(root) if found.is_relative_to(root) else None
+
+
+def _validate_colab_config(
+    raw: dict[str, Any], picked: str | None = None
+) -> ExperimentConfig:
     """Validate a config whose dataset is not on this machine.
 
     ``base_dir`` is swapped for a folder that exists only for the check; the VM
     sets the real one. Any other mistake is still a 422 here, before a runtime
     is paid for. So is a model read from this machine (a local checkpoint, or
-    the code of ``user_models/``): the payload carries only the config.
+    the code of ``user_models/``): the payload carries only the config. The
+    group manifest of a cross-validation goes with the dataset, so its path
+    becomes relative to it; ``picked`` is the folder chosen in the Drive browser.
     """
     data = raw.get("data")
     probe = {
@@ -321,14 +351,38 @@ def _validate_colab_config(raw: dict[str, Any]) -> ExperimentConfig:
             [{**err, "loc": ("body", "config", *err["loc"])} for err in exc.errors()]
         ) from None
     model = config.model
+    classification = config.classification
+    # Training ignores the field: a value left in the form does not stop it.
+    evaluated = (
+        classification.checkpoint_path if classification.mode == "evaluate" else None
+    )
+    outside = None
+    folds = config.cross_validation if config.block == "cross_validation" else None
+    if folds is not None and folds.group_manifest is not None:
+        manifest = _within_dataset(folds.group_manifest, _dataset_folder(raw, picked))
+        if manifest is None:
+            outside = folds.group_manifest
+        else:
+            folds = folds.model_copy(update={"group_manifest": manifest})
+            config = config.model_copy(update={"cross_validation": folds})
     local = (
-        ("weights_path", model.weights_path, "colab.local_weights_path"),
-        ("custom_model", model.custom_model, "colab.local_custom_model"),
+        (("model", "weights_path"), model.weights_path, "colab.local_weights_path"),
+        (("model", "custom_model"), model.custom_model, "colab.local_custom_model"),
+        (
+            ("classification", "checkpoint_path"),
+            evaluated,
+            "colab.local_checkpoint_path",
+        ),
+        (
+            ("cross_validation", "group_manifest"),
+            outside,
+            "colab.local_group_manifest",
+        ),
     )
     errors = [
         {
             "type": "value_error",
-            "loc": ("body", "config", "model", field),
+            "loc": ("body", "config", *field),
             "msg": tr(key, value=value),
             "input": str(value),
         }

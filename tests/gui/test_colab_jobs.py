@@ -7,10 +7,12 @@ import base64
 import io
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
 import zipfile
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -19,10 +21,13 @@ from fastapi.testclient import TestClient
 
 import visionforge.gui.api.colab_run_routes as colab_run_mod
 import visionforge.gui.api.execution as execution_mod
+from visionforge.core.dataset_audit import load_group_manifest
 from visionforge.gui.api import colab_connection as cc
 from visionforge.gui.api import colab_jobs as cj
 from visionforge.gui.api import colab_remote_runner as runner
 from visionforge.gui.api.run_events import RunEventLog
+from visionforge.gui.api.schemas import RunResponse
+from visionforge.utils.config import ExperimentConfig
 
 from .conftest import job_run, occupy_queue, release_queue, start_job
 
@@ -653,6 +658,134 @@ def test_colab_run_refuses_a_model_that_lives_on_this_computer(
     [error] = response.json()["detail"]
     assert error["loc"] == ["body", "config", "model", field]
     assert "Colab" in error["msg"]
+
+
+def _post_colab_run(
+    monkeypatch: pytest.MonkeyPatch, config: dict[str, Any], source: dict[str, Any]
+) -> tuple[Any, dict[str, Any]]:
+    """The route's answer and the payload the VM would receive; nothing is queued."""
+    from visionforge.gui.server import app
+
+    monkeypatch.setattr(
+        colab_run_mod._COLAB_CLI, "installed_version", lambda: cc.PINNED_VERSION
+    )
+    monkeypatch.setattr(colab_run_mod._COLAB_CLI, "logged_in", lambda slug: True)
+    monkeypatch.setattr(colab_run_mod._COLAB_CLI, "account", lambda slug: "a@b.c")
+    sent: dict[str, Any] = {}
+
+    async def execute(
+        run_id: str, slug: str, accelerator: str, payload: dict[str, Any], models: Path
+    ) -> None:
+        sent.update(payload)
+
+    monkeypatch.setattr(colab_run_mod, "_execute_colab", execute)
+
+    def submit(run_id: str, *args: Any, **kwargs: Any) -> RunResponse:
+        job = args[-1]()
+        with suppress(StopIteration):  # the double above never waits
+            job.send(None)
+        return RunResponse(run_id=run_id)
+
+    monkeypatch.setattr(colab_run_mod.submission, "_submit_job", submit)
+    response = TestClient(app).post(
+        "/api/colab/experiment/run", json={"config": config, "source": source}
+    )
+    return response, sent
+
+
+URL_SOURCE = {"kind": "url", "url": "https://x/d.zip"}
+
+
+@pytest.mark.parametrize("given", ["absolute", "relative"])
+@pytest.mark.parametrize("source", ["url", "drive"])
+def test_the_group_manifest_of_the_dataset_is_found_on_the_vm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, source: str, given: str
+) -> None:
+    """Its path on this computer went to the VM, and the run failed there."""
+    dataset = tmp_path / "My Drive" / "ds"
+    image = dataset / "train" / "a" / "1.png"
+    image.parent.mkdir(parents=True)
+    image.write_bytes(b"x")
+    manifest = Path("meta") / "groups.csv"
+    (dataset / "meta").mkdir()
+    (dataset / manifest).write_text("path,group\ntrain/a/1.png,g1\n", encoding="utf-8")
+    # Picked in the Drive browser: the folder the config names is another one.
+    base = tmp_path / "other" if source == "drive" else dataset
+    config = {
+        "name": "cv",
+        "block": "cross_validation",
+        "model": {"num_classes": 2, "pretrained": False},
+        "data": {"base_dir": str(base)},
+        "cross_validation": {
+            "n_folds": 2,
+            "group_manifest": str(
+                dataset / manifest if given == "absolute" else manifest
+            ),
+        },
+    }
+    drive = {
+        "kind": "drive",
+        "my_drive_root": str(tmp_path / "My Drive"),
+        "path": str(dataset),
+    }
+
+    response, payload = _post_colab_run(
+        monkeypatch, config, drive if source == "drive" else URL_SOURCE
+    )
+
+    assert response.status_code == 200, response.text
+    sent = payload["config"]["cross_validation"]["group_manifest"]
+    assert sent == "meta/groups.csv", "a backslash is not a separator on the VM"
+    vm = tmp_path / "vm"
+    shutil.copytree(dataset, vm)
+    cfg = ExperimentConfig.model_validate(
+        runner.prepare_config(payload["config"], vm, source)
+    )
+    assert cfg.cross_validation is not None
+    assert cfg.cross_validation.group_manifest is not None
+    images = [vm / "train" / "a" / "1.png"]
+    assert load_group_manifest(vm, cfg.cross_validation.group_manifest, images) == [
+        "g1"
+    ]
+
+
+def test_a_group_manifest_outside_the_dataset_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / "ds").mkdir()
+    config = {
+        **_config(),
+        "block": "cross_validation",
+        "data": {"base_dir": str(tmp_path / "ds")},
+        "cross_validation": {"group_manifest": str(tmp_path / "groups.csv")},
+    }
+
+    response, payload = _post_colab_run(monkeypatch, config, URL_SOURCE)
+
+    assert response.status_code == 422, response.text
+    [error] = response.json()["detail"]
+    assert error["loc"] == ["body", "config", "cross_validation", "group_manifest"]
+    assert "groups.csv" in error["msg"]
+    assert payload == {}
+
+
+@pytest.mark.parametrize(("mode", "status"), [("evaluate", 422), ("train", 200)])
+def test_evaluating_a_checkpoint_of_this_computer_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: str, status: int
+) -> None:
+    """A training ignores the field, so a value left in the form does not stop it."""
+    config = {
+        **_config(),
+        "classification": {"mode": mode, "checkpoint_path": str(tmp_path / "b.pth")},
+    }
+
+    response, _ = _post_colab_run(monkeypatch, config, URL_SOURCE)
+
+    assert response.status_code == status, response.text
+    if status == 422:
+        [error] = response.json()["detail"]
+        assert error["loc"] == ["body", "config", "classification", "checkpoint_path"]
+        assert "b.pth" in error["msg"]
 
 
 # ── a kernel that is slow to start (second real run, 2026-11-05) ──────────────

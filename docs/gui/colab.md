@@ -65,7 +65,10 @@ replicada (ADR-211).
 - A VM é liberada ao fim do job, também quando ele falha ou é parado.
 - Só a config vai para a VM: um checkpoint local (`model.weights_path`) e um
   modelo de `user_models/` (`model.custom_model`) são recusados com 422 antes de
-  alocar.
+  alocar. Também são recusados a avaliação de um checkpoint deste computador
+  (`classification.checkpoint_path`) e, na validação cruzada, um arquivo de
+  grupos (`cross_validation.group_manifest`) fora da pasta do dataset. Dentro
+  dela, ele vai junto com o dataset e é lido na VM.
 
 ## Rotas
 
