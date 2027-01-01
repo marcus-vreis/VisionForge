@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field, field_validator
 from visionforge.core.corruptions import CORRUPTION_NAMES, MAX_SEVERITY, CorruptionName
 from visionforge.core.run_record_file import append_run_tests
 from visionforge.core.run_record_version import load_run_record
+from visionforge.gui.api.checkpoint_config import without_training_inputs
 from visionforge.gui.api.run_history import RUN_FILENAME
 from visionforge.gui.api.run_history import run_task as _run_task
 from visionforge.utils.config import DataConfig, ExperimentConfig
@@ -86,13 +87,15 @@ def execute_robustness(run_dir: Path, req: RobustnessRequest) -> RobustnessRespo
         )
     test_split = _test_split(data)
 
-    config = ExperimentConfig.model_validate(data["config"])
+    # The checkpoint holds every weight: the file the training started from may be
+    # gone, and the pretrained ones would only be downloaded to be overwritten.
+    config = ExperimentConfig.model_validate(
+        without_training_inputs(data, test_split)["config"]
+    )
     class_names = _gradcam_class_names(data) or sorted(
         p.name for p in test_split.iterdir() if p.is_dir()
     )
-    # The checkpoint holds every weight: building the pretrained architecture
-    # would only download what is overwritten next.
-    model = ModelFactory.create(config.model.model_copy(update={"pretrained": False}))
+    model = ModelFactory.create(config.model)
     model.load_state_dict(torch.load(checkpoint, map_location="cpu", weights_only=True))
     loader = class_folder_test_loader(config, test_split, class_names, normalize=False)
     cases = [

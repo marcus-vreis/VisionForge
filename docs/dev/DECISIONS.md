@@ -10770,6 +10770,8 @@ The route is `GET /api/runs/{run_id}/evidence_md`, in `runs_routes.py` because `
 
 **Update (2026-12-31, later):** the other two late writers of a record use the same read-change-replace step, `update_run_record`: the ONNX export of a detection run, which wrote back the record read before the export, and the server mode's note of a deleted upload (`dataset_cleanup`), which wrote outside the lock.
 
+**Update (2027-01-01): the suite does not need the file the training started from.** The model was already rebuilt with `pretrained=False`, but the stored config was validated whole, so a run whose `model.weights_path` had been deleted was refused although its checkpoint holds every weight. The config now goes through `gui/api/checkpoint_config.without_training_inputs`, as in batch prediction and the ONNX export (ADR-053). The run's test split is still required: it is what the suite scores. `/test` keeps both behaviours for now: it refuses a run whose `weights_path` is gone, and it builds the model with the recorded `pretrained`.
+
 ## ADR-287 — A K-fold records the size of each fold, and `visionforge reproduce` takes `n_te/n_tr` from them
 
 **Date:** 2026-12-22
