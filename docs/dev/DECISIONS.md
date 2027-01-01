@@ -2715,7 +2715,7 @@ exit, and no orphans left behind.
 
 **Update (2027-01-01): the torchvision backend reads the copy too.** `fit()` made the filtered copy for both backends, but the torchvision loaders were built on `data.base_dir`, so a Faster R-CNN, SSD or RetinaNet trained and validated on the original images under a config that listed the filters. They now read the copy. Nothing in the record of an older torchvision run with filters says it was trained without them, and it was; it has to be trained again to be compared, and continuing it would change its input midway.
 
-**Update (2027-01-01): the test of a saved run filters too.** `POST /api/runs/{id}/test` pointed the checkpoint at the raw images of the chosen dataset, whatever the run's filters, so its mAP came from another input than the training's. Both backends now score a filtered copy, made the same way, kept in the `_filtered` folder next to the run's experiment while the test lasts. Entries already in `tests[]` are not rewritten.
+**Update (2027-01-01): the test of a saved run filters too.** `POST /api/runs/{id}/test` pointed the checkpoint at the raw images of the chosen dataset, whatever the run's filters, so its mAP came from another input than the training's. Both backends now score a filtered copy, made the same way, kept in the `_filtered` folder next to the run's experiment while the test lasts. Entries already in `tests[]` are not rewritten: those of Ultralytics runs with filters are worth repeating. A torchvision run with filters from before the update above is the exception. It was trained on the original images, so its old test matches its training, and a new one would filter images the model never saw filtered; it has to be trained again before it is tested.
 
 ---
 
