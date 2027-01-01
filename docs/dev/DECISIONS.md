@@ -8483,6 +8483,8 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 
 **Update (2027-01-01):** the regression and segmentation panels show the same note and the same Revisão row. Their forms keep an imported field they have no control for and send it back on every run, so a YAML with `model.custom_model`, or `model.timm_model` in regression, trained that model while the screen named the builtin one and offered no way to clear it. The segmentation config has no `timm_model`, so only `custom_model` is read there.
 
+**Update (2027-01-01): the exported model card too.** The card read `model.name` on its own, so a timm or custom run was exported as `resnet18` while the History named it right. Both now use one function, `model_architecture`. The card also leaves the pretrained line out for a custom model, which ignores that field.
+
 ## ADR-209 — The cu118, cu121 and cu124 extras are removed
 
 **Date:** 2026-11-17

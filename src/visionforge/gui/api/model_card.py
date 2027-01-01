@@ -89,6 +89,26 @@ def _identity_lines(run_dir: Path, data: dict[str, Any]) -> list[str]:
     return lines
 
 
+def model_architecture(model: dict[str, Any]) -> str | None:
+    """The architecture a run trained, by the name the researcher would use.
+
+    `custom_model` and `timm_model` replace the builtin when the model is built
+    (utils/config.py), while `model.name` stays in the config at its default: a
+    run of `my_net` used to be listed as resnet18.
+    """
+    for source in ("custom_model", "timm_model"):
+        chosen = model.get(source)
+        if isinstance(chosen, str) and chosen.strip():
+            return chosen.strip()
+    name = model.get("name")
+    return str(name) if name else None
+
+
+def _pretrained(model: dict[str, Any]) -> Any:
+    """``model.pretrained``, or None when the model built ignores the field."""
+    return None if model.get("custom_model") else model.get("pretrained")
+
+
 def _configuration_lines(config: dict[str, Any], data: dict[str, Any]) -> list[str]:
     """Render only configuration fields recorded by the task."""
     lines: list[str] = []
@@ -107,11 +127,11 @@ def _configuration_lines(config: dict[str, Any], data: dict[str, Any]) -> list[s
     rows: list[tuple[str, Any]] = [
         (
             tr_artifact("card.architecture"),
-            model_cfg.get("name") or task_label,
+            model_architecture(model_cfg) or task_label,
         ),
         ("num_classes", model_cfg.get("num_classes")),
         ("num_targets", model_cfg.get("num_targets")),
-        (tr_artifact("card.pretrained"), model_cfg.get("pretrained")),
+        (tr_artifact("card.pretrained"), _pretrained(model_cfg)),
         (
             tr_artifact("card.task"),
             task_label or config.get("task") or data.get("task"),

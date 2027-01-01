@@ -188,6 +188,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Colab: sem rede, a pergunta pela conta do perfil derrubava o cartão do Colab com erro 500; e uma falha dela ficava guardada até o token mudar, deixando o perfil numa fila separada da dos outros da mesma conta. Agora o estado aparece sem o e-mail e a pergunta é refeita na próxima vez ([ADR-163](docs/dev/DECISIONS.md)).
 - Modo servidor com cota: um `.zip` recusado, ou um envio abandonado que expirou, era apagado mas continuava contando no espaço da pessoa por alguns segundos, e o arquivo corrigido levava 507. Agora o espaço volta na hora ([ADR-246](docs/dev/DECISIONS.md)).
 - Model card: o intervalo de confiança, calculado nas imagens de teste, aparecia também na linha da métrica de validação de mesmo nome (`r2` ao lado de `test_r2`), às vezes sem conter o próprio valor. Agora só a métrica de teste leva o intervalo ([ADR-076](docs/dev/DECISIONS.md)).
+- Model card de um run com `model.timm_model` ou `model.custom_model`: a arquitetura saía como a do campo `model.name`, que fica no valor padrão (`resnet18`), e um modelo próprio aparecia como pré-treinado. Agora o card traz o modelo treinado, como o Histórico ([ADR-208](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

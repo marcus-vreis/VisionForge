@@ -177,3 +177,27 @@ class TestIntervalsOfTheTestSplit:
 
         assert "| test_r2 | 0.9000 | [0.8800, 0.9200] |" in card
         assert "| r2 | 0.5000 | — |" in card
+
+
+class TestArchitecture:
+    """``model.name`` keeps its default when another source builds the model."""
+
+    @pytest.mark.parametrize(
+        ("source", "name", "pretrained"),
+        [
+            ("timm_model", "mobilenetv3_small_050", True),
+            # A custom model ignores the field, whatever it holds.
+            ("custom_model", "my_net", False),
+        ],
+    )
+    def test_the_card_names_the_model_that_was_trained(
+        self, source: str, name: str, pretrained: bool
+    ) -> None:
+        model = {"name": "resnet18", "num_targets": 2, "pretrained": True}
+        data = _run({**_REGRESSION, "model": {**model, source: name}})
+
+        card = _card("en", data)
+
+        assert f"- **Architecture:** {name}\n" in card
+        assert "resnet18" not in card
+        assert ("- **Pretrained:** True" in card) == pretrained
