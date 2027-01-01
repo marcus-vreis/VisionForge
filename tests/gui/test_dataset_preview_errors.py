@@ -2,7 +2,8 @@
 
 A transform setting out of range, a corrupt first image and a manifest that is
 not UTF-8 text are the person's data, not a fault of the server: each answer
-says what is wrong instead of an internal error.
+says what is wrong instead of an internal error. The segmentation stats sample
+the masks, so there an unreadable one is passed over and the answer is a 200.
 """
 
 from __future__ import annotations
@@ -69,6 +70,21 @@ def test_a_first_image_with_a_broken_chunk_is_named_not_a_server_error(
     resp = client.post(f"/api/dataset/{route}", json={"base_dir": str(root)})
     assert resp.status_code == 400, resp.text
     assert "a.png" in resp.json()["detail"]
+
+
+def test_a_mask_with_a_broken_chunk_does_not_end_the_segmentation_stats(
+    tmp_path: Path, client: TestClient
+) -> None:
+    """The other masks still say which classes there are."""
+    masks = tmp_path / "ds" / "train" / "masks"
+    save_broken_png(masks / "a.png")
+    Image.new("L", (8, 8), 3).save(masks / "b.png")
+    resp = client.post(
+        "/api/segmentation/dataset/stats", json={"base_dir": str(tmp_path / "ds")}
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["mask_class_ids"] == [3]
+    assert resp.json()["splits"]["train"]["masks"] == 2
 
 
 @pytest.mark.parametrize(
