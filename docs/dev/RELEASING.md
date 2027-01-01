@@ -149,7 +149,7 @@ of these actions needs the row updated too.
 | [upload-artifact](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) | `v7.0.2` |
 | [download-artifact](https://github.com/actions/download-artifact/releases/tag/v8.0.2) | `v8.0.2` |
 | [setup-uv](https://github.com/astral-sh/setup-uv/releases/tag/v10.4.2) | `v10.4.2` |
-| [action-gh-release](https://github.com/softprops/action-gh-release/releases/tag/v3.1.0) | `v3.1.0` |
+| [action-gh-release](https://github.com/softprops/action-gh-release/releases/tag/v3.1.1) | `v3.1.1` |
 | [sonarqube-scan-action](https://github.com/SonarSource/sonarqube-scan-action/releases/tag/v9.0.0) | `v9.0.0` |
 | [setup-buildx-action](https://github.com/docker/setup-buildx-action/releases/tag/v4.4.1) | `v4.4.1` |
 | [build-push-action](https://github.com/docker/build-push-action/releases/tag/v7.4.0) | `v7.4.0` |
