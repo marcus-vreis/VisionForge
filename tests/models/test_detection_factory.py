@@ -4,9 +4,13 @@ from typing import Any, cast
 
 import pytest
 import torch
+from torchvision.models import WeightsEnum, get_model
 from torchvision.models.detection.faster_rcnn import FasterRCNN, FastRCNNPredictor
 
-from visionforge.models.detection_factory import build_torchvision_detector
+from visionforge.models.detection_factory import (
+    build_torchvision_detector,
+    freeze_like_pretrained,
+)
 
 
 def _train_forward_loss(model: torch.nn.Module, num_classes: int) -> Any:
@@ -77,6 +81,47 @@ class TestRetinaNet:
         losses = _train_forward_loss(model, num_classes=3)
         assert isinstance(losses, dict)
         assert len(losses) > 0
+
+
+def _layout(model: torch.nn.Module) -> dict[str, Any]:
+    """What a state dict does not tell: frozen weights, norm layers, parameter order."""
+    return {
+        "parameters": [(n, p.requires_grad) for n, p in model.named_parameters()],
+        "modules": [
+            (n, type(m), getattr(m, "eps", None)) for n, m in model.named_modules()
+        ],
+    }
+
+
+class TestFreezeLikePretrained:
+    """torchvision freezes part of a detector only when it downloads the weights."""
+
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "fasterrcnn_resnet50_fpn",
+            "fasterrcnn_mobilenet_v3_large_fpn",
+            "retinanet_resnet50_fpn",
+            "ssd300_vgg16",
+            "ssdlite320_mobilenet_v3_large",
+        ],
+    )
+    def test_same_layout_as_the_downloaded_detector(
+        self, name: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        model = build_torchvision_detector(name, 2, pretrained=False)
+        freeze_like_pretrained(model, name)
+
+        # What torchvision downloads: its own head, 91 categories with background.
+        coco = get_model(
+            name, weights=None, weights_backbone=None, num_classes=91
+        ).state_dict()
+        monkeypatch.setattr(WeightsEnum, "get_state_dict", lambda *a, **k: coco)
+        downloaded = build_torchvision_detector(name, 2, pretrained=True)
+
+        assert _layout(model) == _layout(downloaded)
+        # Either one reads the checkpoint of the other.
+        model.load_state_dict(downloaded.state_dict())
 
 
 class TestUnknown:

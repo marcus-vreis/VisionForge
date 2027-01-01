@@ -9,6 +9,7 @@ import pytest
 import torch
 from PIL import Image
 from torch import nn
+from torchvision.models import WeightsEnum
 
 from visionforge.core import detection_trainer as dt_mod
 from visionforge.core import materialized_dataset
@@ -1190,6 +1191,8 @@ class TestTorchvisionWeightsPath:
     """``model.weights_path`` was validated and then never read on this backend."""
 
     NAME = "ssdlite320_mobilenet_v3_large"
+    # torchvision freezes part of this one when its weights are downloaded.
+    FROZEN = "fasterrcnn_mobilenet_v3_large_fpn"
 
     def _start(
         self,
@@ -1262,6 +1265,75 @@ class TestTorchvisionWeightsPath:
         )
 
         self._start(tmp_path, monkeypatch, 2, resume_dir=run_dir)
+
+    def _pretrained_config(self, tmp_path: Path, ckpt: Path | None) -> DetectionConfig:
+        raw = _tv_config(tmp_path).model_dump(mode="json")
+        raw["model"] |= {"name": self.FROZEN, "pretrained": True, "num_classes": 2}
+        raw["model"]["weights_path"] = None if ckpt is None else str(ckpt)
+        return DetectionConfig.model_validate(raw)
+
+    def test_the_backbone_stays_frozen_as_in_a_pretrained_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Small batches must not move the BatchNorm statistics of the checkpoint."""
+        ckpt = tmp_path / "mine.pt"
+        mine = build_torchvision_detector(self.FROZEN, 2, pretrained=False)
+        torch.save(mine.state_dict(), ckpt)
+        seen: list[nn.Module] = []
+        real_epoch = DetectionTrainer._run_torchvision_epoch
+
+        def epoch(self: Any, model: nn.Module, loader: Any, *args: Any) -> float:
+            seen.append(model)
+            return real_epoch(self, model, cast(Any, _tiny_loader()), *args)
+
+        monkeypatch.setattr(DetectionTrainer, "_run_torchvision_epoch", epoch)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_loss", lambda *a: 0.5)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_map", lambda *a: 0.5)
+
+        DetectionTrainer(self._pretrained_config(tmp_path, ckpt)).fit()
+
+        before, after = mine.state_dict(), seen[0].state_dict()
+        running = [k for k in after if "running_" in k]
+        assert running
+        assert [k for k in running if not torch.equal(before[k], after[k])] == []
+        frozen = [n for n, p in seen[0].named_parameters() if not p.requires_grad]
+        assert frozen
+        assert all(torch.equal(before[k], after[k]) for k in frozen)
+        # The rest did train.
+        head = "roi_heads.box_predictor.cls_score.weight"
+        assert not torch.equal(before[head], after[head])
+
+    def test_a_run_from_when_the_field_was_ignored_still_continues(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """It trained the COCO layout, so its optimizer holds those parameters."""
+        coco = build_torchvision_detector(self.FROZEN, 90, pretrained=False)
+        ckpt = tmp_path / "mine.pt"
+        torch.save(coco.state_dict(), ckpt)
+        monkeypatch.setattr(DetectionTrainer, "_run_torchvision_epoch", lambda *a: 0.0)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_loss", lambda *a: 0.5)
+        monkeypatch.setattr(DetectionTrainer, "_eval_torchvision_map", lambda *a: 0.5)
+        token = CancellationToken()
+        with monkeypatch.context() as download:
+            download.setattr(
+                WeightsEnum, "get_state_dict", lambda *a, **k: coco.state_dict()
+            )
+            stopped = DetectionTrainer(self._pretrained_config(tmp_path, None)).fit(
+                progress_callback=lambda e: (
+                    token.cancel() if e["event"] == "epoch_end" else None
+                ),
+                cancel_token=token,
+            )
+        assert stopped.total_epochs == 1
+
+        monkeypatch.setattr(
+            WeightsEnum, "get_state_dict", lambda *a, **k: pytest.fail("download")
+        )
+        finished = DetectionTrainer(self._pretrained_config(tmp_path, ckpt)).fit(
+            resume_dir=stopped.run_dir
+        )
+
+        assert [h.epoch for h in finished.history] == [1, 2]
 
 
 class TestTorchvisionOptimizer:

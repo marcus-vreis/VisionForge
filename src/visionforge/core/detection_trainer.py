@@ -49,7 +49,10 @@ from visionforge.core.training_health import (
     no_detections,
     summarize,
 )
-from visionforge.models.detection_factory import build_torchvision_detector
+from visionforge.models.detection_factory import (
+    build_torchvision_detector,
+    freeze_like_pretrained,
+)
 from visionforge.models.factory import load_local_weights
 from visionforge.utils.cuda import mps_available
 from visionforge.utils.detection_config import DetectionConfig, check_detection_filters
@@ -751,6 +754,8 @@ class DetectionTrainer:
             self._config.model.num_classes,
             self._config.model.pretrained and weights_path is None,
         )
+        if weights_path is not None and self._config.model.pretrained:
+            freeze_like_pretrained(model, self._config.model.name)
         # A continued run has its own weights, in its state.
         if weights_path is not None and resumed is None:
             load_local_weights(model, weights_path)
