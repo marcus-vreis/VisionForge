@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from typing import Any, cast
 
@@ -14,6 +15,7 @@ from visionforge.core.trainer import (
     _seed_everything,
 )
 from visionforge.core.training_loop import EpochState, NonFiniteMetricError
+from visionforge.models.factory import load_local_weights
 from visionforge.utils.config import ExperimentConfig
 
 # ── helpers ───────────────────────────────────────────────────────────────────
@@ -184,6 +186,16 @@ class TestTrainerFit:
         trainer = Trainer(minimal_config)
         result = trainer.fit(DummyBinaryModel(), FakeDataModule())
         assert result.model_path.exists()
+
+    def test_a_refused_checkpoint_is_sent_to_the_file_fit_saves(
+        self, minimal_config: ExperimentConfig, tmp_path: Path
+    ) -> None:
+        result = Trainer(minimal_config).fit(DummyBinaryModel(), FakeDataModule())
+        ckpt = tmp_path / "other.pth"
+        torch.save({"other": torch.zeros(1)}, ckpt)
+
+        with pytest.raises(ValueError, match=f" {re.escape(result.model_path.name)}, "):
+            load_local_weights(DummyBinaryModel(), ckpt)
 
     def test_early_stopping_triggers(
         self, minimal_config: ExperimentConfig, tmp_path: Path

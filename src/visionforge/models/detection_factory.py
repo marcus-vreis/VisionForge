@@ -143,8 +143,9 @@ def freeze_like_pretrained(model: nn.Module, name: str) -> None:
     torchvision ties the layout to the download: with weights, the first stages
     of the backbone are frozen and, in Faster R-CNN and RetinaNet, so is every
     BatchNorm of it; without them, everything trains. A detector that starts
-    from a local checkpoint needs the first layout without the download. Load
-    the checkpoint after this call: the backbone may be a new, random one.
+    from a local checkpoint, or is rebuilt to test a saved run, needs the first
+    layout without the download. Load the checkpoint after this call: the
+    backbone may be a new, random one.
 
     Args:
         model: what `build_torchvision_detector` returned with

@@ -138,7 +138,10 @@ def _evaluate_torchvision(
 
     from visionforge.core.detection_dataset import DetectionDataset, detection_collate
     from visionforge.core.detection_metrics import mean_average_precision_50
-    from visionforge.models.detection_factory import build_torchvision_detector
+    from visionforge.models.detection_factory import (
+        build_torchvision_detector,
+        freeze_like_pretrained,
+    )
 
     base = Path(req.data_dir)
     images_dir, labels_dir = _evaluation_split(base)
@@ -156,6 +159,9 @@ def _evaluate_torchvision(
     model = build_torchvision_detector(
         config.model.name, config.model.num_classes, pretrained=False
     )
+    # The checkpoint does not say which BatchNorm trained it, and loads in either.
+    if config.model.pretrained:
+        freeze_like_pretrained(model, config.model.name)
     state = torch.load(str(checkpoint), map_location="cpu", weights_only=True)
     model.load_state_dict(state)
     model.eval()

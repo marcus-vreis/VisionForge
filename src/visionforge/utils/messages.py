@@ -3868,17 +3868,29 @@ CATALOG: dict[str, dict[Lang, str]] = {
             "enlarges the image without adding detail."
         ),
     },
+    "model.checkpoint_unreadable": {
+        "pt": (
+            "O checkpoint {path} não pôde ser lido: o arquivo está danificado ou "
+            "guarda o modelo inteiro, e não só os pesos. Escolha um arquivo gravado "
+            "com torch.save(model.state_dict(), ...)."
+        ),
+        "en": (
+            "The checkpoint {path} could not be read: the file is damaged or holds "
+            "the whole model instead of its weights only. Choose a file saved with "
+            "torch.save(model.state_dict(), ...)."
+        ),
+    },
     "model.checkpoint_loads_nothing": {
         "pt": (
             "O arquivo {path} não tem nenhum peso desta arquitetura, e o treino "
             "partiria de uma rede aleatória. Escolha um checkpoint da mesma "
-            "arquitetura; numa execução do VisionForge é o best_model.pth, não o "
+            "arquitetura; numa execução do VisionForge é o {run_checkpoint}, não o "
             "resume.pt."
         ),
         "en": (
             "The file {path} has no weight of this architecture, and the training "
             "would start from a random network. Choose a checkpoint of the same "
-            "architecture; in a VisionForge run it is best_model.pth, not "
+            "architecture; in a VisionForge run it is {run_checkpoint}, not "
             "resume.pt."
         ),
     },

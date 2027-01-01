@@ -74,6 +74,8 @@ except ImportError:  # pragma: no cover - exercised via monkeypatch in tests
 YOLO: Any = _YOLO
 
 _ULTRALYTICS_CHECKPOINT = "last.pt"
+# The best epoch inside a run, for both backends: Ultralytics picks the name.
+_BEST_CHECKPOINT = "weights/best.pt"
 
 # Every augmentation knob at the value that makes it do nothing. `auto_augment`
 # is a policy name rather than a magnitude, so its "off" is None.
@@ -758,11 +760,11 @@ class DetectionTrainer:
             freeze_like_pretrained(model, self._config.model.name)
         # A continued run has its own weights, in its state.
         if weights_path is not None and resumed is None:
-            load_local_weights(model, weights_path)
+            load_local_weights(model, weights_path, run_checkpoint=_BEST_CHECKPOINT)
         model.to(device)
         params = [p for p in model.parameters() if p.requires_grad]
         optimizer = self._build_torchvision_optimizer(params)
-        model_path = run_dir / "weights" / "best.pt"
+        model_path = run_dir / _BEST_CHECKPOINT
         model_path.parent.mkdir(parents=True, exist_ok=True)
 
         train_loader, val_loader = self._build_loaders(
@@ -1180,7 +1182,7 @@ class DetectionTrainer:
             total_epochs=len(history),
             device_used=self._device_label,
             history=history,
-            model_path=run_dir / "weights" / "best.pt",
+            model_path=run_dir / _BEST_CHECKPOINT,
             run_dir=run_dir,
         )
 
