@@ -700,7 +700,9 @@ class DetectionTrainer:
         model_path = run_dir / "weights" / "best.pt"
         model_path.parent.mkdir(parents=True, exist_ok=True)
 
-        train_loader, val_loader = self._build_loaders(self._config.data.base_dir)
+        train_loader, val_loader = self._build_loaders(
+            self._images_root or self._config.data.base_dir
+        )
         train_loader = training_loop.with_batch_progress(
             train_loader, progress_callback, cfg.epochs
         )

@@ -162,6 +162,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - Regressão: o R² de validação e o de teste eram somados em precisão simples, e com um alvo de média muito maior que a variação (um ano, por exemplo) saíam errados já na segunda ou terceira casa, diferentes do valor no centro do próprio intervalo de confiança. Agora a conta é em precisão dupla e os dois batem. Execuções já gravadas não mudam ([ADR-076](docs/dev/DECISIONS.md)).
 - Curva ROC com três classes ou mais: o AUC da linha **macro** na legenda era a área de uma curva aproximada, e num teste pequeno podia diferir do `test_auc_roc` na terceira casa. Agora a legenda mostra a média dos AUC por classe, que é esse número; a curva desenhada não muda ([ADR-098](docs/dev/DECISIONS.md)).
 - Classificação `multiclass` com duas classes: o intervalo do AUC era calculado sobre as duas colunas de probabilidade, e o `test_auc_roc` só sobre a segunda. Num modelo muito confiante os dois saíam diferentes, e o intervalo era de outro número. Agora os dois usam a segunda coluna ([ADR-074](docs/dev/DECISIONS.md)).
+- Detecção com o backend torchvision (Faster R-CNN, SSD, RetinaNet): os filtros de pré-processamento ficavam gravados na config, mas o treino e a validação liam as imagens originais. Agora usam as filtradas, como no Ultralytics. Uma execução desse backend com filtros gravada antes foi treinada sem eles: treine de novo antes de compará-la ou continuá-la ([ADR-084](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

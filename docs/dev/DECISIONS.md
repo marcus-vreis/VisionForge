@@ -2709,6 +2709,8 @@ taken here, because the on-the-fly path works and is covered by tests.
 `data.yaml` pointing at the copy with `names`/`nc` unchanged, the copy removed on
 exit, and no orphans left behind.
 
+**Update (2027-01-01): the torchvision backend reads the copy too.** `fit()` made the filtered copy for both backends, but the torchvision loaders were built on `data.base_dir`, so a Faster R-CNN, SSD or RetinaNet trained and validated on the original images under a config that listed the filters. They now read the copy. Nothing in the record of an older torchvision run with filters says it was trained without them, and it was; it has to be trained again to be compared, and continuing it would change its input midway.
+
 ---
 
 ## ADR-085 — Hyperparameters are tiered and explained, not trimmed

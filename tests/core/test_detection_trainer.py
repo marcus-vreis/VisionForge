@@ -18,6 +18,7 @@ from visionforge.core.detection_trainer import (
 )
 from visionforge.core.resume import RESUME_FILENAME, ResumeStateError
 from visionforge.core.training_loop import NonFiniteMetricError
+from visionforge.utils.config import PreprocessingConfig
 from visionforge.utils.detection_config import DetectionConfig
 
 
@@ -423,6 +424,36 @@ class TestTorchvisionPath:
         assert run_json["device_used"] == "cpu"
         assert len(run_json["history"]) == 2
         assert all(e.get("map50") is not None for e in run_json["history"])
+
+    def test_trains_and_validates_on_the_filtered_images(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The copy of ADR-084 was made and then ignored by this backend."""
+        seen: dict[bool, list[torch.Tensor]] = {True: [], False: []}
+
+        class Recorder(_FakeDetector):
+            def forward(self, images: Any, targets: Any = None) -> Any:
+                seen[self.training] += [image.clone() for image in images]
+                return super().forward(images, targets)
+
+        monkeypatch.setattr(
+            dt_mod, "build_torchvision_detector", lambda *a, **k: Recorder()
+        )
+        cfg = _tv_config(tmp_path)
+        for split in ("train", "val"):
+            image = tmp_path / "ds" / "images" / split / "a.jpg"
+            Image.new("RGB", (32, 32), (200, 30, 30)).save(image)
+        steps = PreprocessingConfig.model_validate({"steps": [{"kind": "grayscale"}]})
+        cfg = cfg.model_copy(
+            update={"data": cfg.data.model_copy(update={"preprocessing": steps})}
+        )
+
+        DetectionTrainer(cfg).fit()
+
+        assert seen[True] and seen[False]
+        for image in seen[True] + seen[False]:
+            assert torch.equal(image[0], image[1])  # grey: the channels are equal
+        assert list((tmp_path / "models" / "_filtered").iterdir()) == []
 
     def test_writes_results_plot(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
