@@ -1384,6 +1384,10 @@ export const en: Dict = {
       `${listed} ${listed === 1 ? "image" : "images"} listed, ${kept} kept; ${annotations} ${annotations === 1 ? "annotation" : "annotations"}, ${boxes} ${boxes === 1 ? "box" : "boxes"}`,
     skippedTitle: "Left out",
     adjustedTitle: "Kept, but changed",
+    // Photos shown on their side by EXIF; the counts are in `importReasons`.
+    orientationTitle: "Photos to check",
+    orientationHelp:
+      "These photos are stored on their side, with an EXIF tag that says to turn them. Their boxes may be in the wrong frame: before training, open a few with the boxes drawn and check that they fall on the objects.",
     importReasons: {
       missing_image: "image not found on disk",
       unreadable_image: "the image does not open",
@@ -1398,6 +1402,8 @@ export const en: Dict = {
       bad_category: "malformed category entry",
       size_mismatch: "the real image size differs from the JSON (the real one is used)",
       clipped_box: "box clipped to the image",
+      ambiguous_orientation: "the JSON does not tell which orientation of the photo the boxes were drawn on",
+      orientation_mismatch: "the boxes follow one orientation and the YOLO training opens the photo in the other",
     } as Record<string, string>,
     ignoredTitle: "JSON files that are not COCO annotations (ignored)",
     ignoredReasons: {

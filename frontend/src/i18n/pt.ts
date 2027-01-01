@@ -1419,6 +1419,10 @@ export const pt = {
       `${listed} ${listed === 1 ? "imagem listada" : "imagens listadas"}, ${kept} ${kept === 1 ? "mantida" : "mantidas"}; ${annotations} ${annotations === 1 ? "anotação" : "anotações"}, ${boxes} ${boxes === 1 ? "caixa" : "caixas"}`,
     skippedTitle: "Ficam de fora",
     adjustedTitle: "Mantidas, mas alteradas",
+    // Photos shown on their side by EXIF; the counts are in `importReasons`.
+    orientationTitle: "Fotos para conferir",
+    orientationHelp:
+      "Estas fotos estão guardadas deitadas, com uma marca EXIF que manda girá-las. As caixas delas podem estar no quadro errado: antes de treinar, abra algumas com as caixas desenhadas e confira se caem sobre os objetos.",
     importReasons: {
       missing_image: "imagem não encontrada no disco",
       unreadable_image: "a imagem não abre",
@@ -1433,6 +1437,8 @@ export const pt = {
       bad_category: "entrada de categoria malformada",
       size_mismatch: "o tamanho real da imagem difere do JSON (vale o real)",
       clipped_box: "caixa recortada nos limites da imagem",
+      ambiguous_orientation: "o JSON não permite saber em qual orientação da foto as caixas foram desenhadas",
+      orientation_mismatch: "as caixas seguem uma orientação e o treino do YOLO abre a foto na outra",
     } as Record<string, string>,
     ignoredTitle: "Arquivos JSON que não são anotações COCO (ignorados)",
     ignoredReasons: {

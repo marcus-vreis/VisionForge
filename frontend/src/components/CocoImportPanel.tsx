@@ -20,6 +20,7 @@ import {
   canApplyImport,
   initialChoices,
   reasonTotal,
+  splitAdjusted,
   splitConflicts,
   splitsBody,
   undecided,
@@ -73,6 +74,7 @@ function SourceCard({
   const t = useT().datasetCoco;
   const ex = useT().datasetExplorer;
   const selectId = `vf-coco-split-${source.name}`;
+  const { changed, toCheck } = splitAdjusted(source.adjusted_by_reason);
   return (
     <div style={{ ...card, padding: 12, gap: 6 }}>
       <div style={{ ...mono, wordBreak: "break-all" }}>
@@ -133,13 +135,17 @@ function SourceCard({
           />
         </>
       )}
-      {reasonTotal(source.adjusted_by_reason) > 0 && (
+      {reasonTotal(changed) > 0 && (
         <>
           <div style={sectionLabel}>{t.adjustedTitle}</div>
-          <ReasonSummary
-            counts={source.adjusted_by_reason}
-            labels={t.importReasons}
-          />
+          <ReasonSummary counts={changed} labels={t.importReasons} />
+        </>
+      )}
+      {reasonTotal(toCheck) > 0 && (
+        <>
+          <div style={sectionLabel}>{t.orientationTitle}</div>
+          <ReasonSummary counts={toCheck} labels={t.importReasons} />
+          <div style={warn}>{t.orientationHelp}</div>
         </>
       )}
       {source.listed.map((l) => (
