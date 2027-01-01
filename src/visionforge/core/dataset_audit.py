@@ -56,8 +56,13 @@ def load_group_manifest(
     image_paths: Sequence[Path],
     *,
     allow_other_images: bool = False,
+    unreadable: Collection[str] = (),
 ) -> list[str]:
     """Read an exact path,group CSV mapping in the supplied image order.
+
+    Args:
+        unreadable: relative paths the caller found in the dataset but could not
+            read; a row for one of them is accepted and left out of the result.
 
     Raises:
         ValueError: if the manifest or paths escape root, or CSV coverage is not exact.
@@ -81,8 +86,12 @@ def load_group_manifest(
                 raise ValueError(f"Invalid group manifest row {number}: group required")
             if relative in groups:
                 raise ValueError(f"Duplicate group manifest path: {relative}")
-            if relative not in expected and not _allowed_manifest_image(
-                root, resolved_root, relative, allow_other_images
+            if (
+                relative not in expected
+                and relative not in unreadable
+                and not _allowed_manifest_image(
+                    root, resolved_root, relative, allow_other_images
+                )
             ):
                 raise ValueError(f"Unknown group manifest path: {relative}")
             groups[relative] = group
@@ -132,6 +141,8 @@ class _AuditScan:
     present: list[str] = field(default_factory=list)
     issues: list[dict[str, str]] = field(default_factory=list)
     unreadable_count: int = 0
+    # Every path in ``issues`` and those past its limit, for the group manifest.
+    unreadable: set[str] = field(default_factory=set)
     hashes: dict[str, list[tuple[str, str]]] = field(
         default_factory=lambda: defaultdict(list)
     )
@@ -142,8 +153,10 @@ class _AuditScan:
     def record_issue(self, path: Path, reason: str) -> None:
         """Count every unreadable image while bounding the reported details."""
         self.unreadable_count += 1
+        shown = _shown_path(self.root, path)
+        self.unreadable.add(shown)
         if len(self.issues) < self.max_issues:
-            self.issues.append({"path": _shown_path(self.root, path), "reason": reason})
+            self.issues.append({"path": shown, "reason": reason})
 
     def add_split(self, split: str, found: Iterable[tuple[Path, str]]) -> None:
         """Record the images of one present split."""
@@ -233,7 +246,9 @@ def audit_dataset(
     )
     overlaps: list[dict[str, Any]] = []
     if group_manifest is not None:
-        overlaps = _group_overlaps(root, Path(group_manifest), images, memberships)
+        overlaps = _group_overlaps(
+            root, Path(group_manifest), images, memberships, scan.unreadable
+        )
     empty = [split for split in present if counts[split] == 0]
     return {
         "ok": not _has_findings(
@@ -425,10 +440,14 @@ def _cross_split_groups(
 
 
 def _group_overlaps(
-    root: Path, manifest: Path, images: list[Path], memberships: list[str]
+    root: Path,
+    manifest: Path,
+    images: list[Path],
+    memberships: list[str],
+    unreadable: Collection[str],
 ) -> list[dict[str, Any]]:
     """Load image groups and describe their overlap across dataset splits."""
-    groups = load_group_manifest(root, manifest, images)
+    groups = load_group_manifest(root, manifest, images, unreadable=unreadable)
     grouped: dict[str, list[tuple[str, str]]] = defaultdict(list)
     for path, split, group in zip(images, memberships, groups, strict=True):
         grouped[group].append((split, path.relative_to(root).as_posix()))
