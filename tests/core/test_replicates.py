@@ -330,6 +330,40 @@ class TestReplicatesStrip:
         assert write_replicates_strip(rows, "score", tmp_path) == []
         assert list(tmp_path.iterdir()) == []
 
+    @pytest.mark.parametrize("undefined", [None, math.nan, math.inf])
+    def test_an_undefined_seed_has_no_point(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        undefined: float | None,
+    ) -> None:
+        """The figure's mean is the report's: over the seeds with a number."""
+        from visionforge.core import plotter
+
+        labels: list[str] = []
+        real = plotter.save_figure
+
+        def spy(fig: Any, *args: Any) -> Any:
+            labels.extend(t.get_text() for t in fig.axes[0].get_legend().get_texts())
+            labels.extend(t.get_text() for t in fig.axes[0].get_xticklabels())
+            return real(fig, *args)
+
+        monkeypatch.setattr(plotter, "save_figure", spy)
+        rows = [
+            {"seed": seed, "status": "success", "metrics": {"auroc": value}}
+            for seed, value in ((1, 0.8), (2, undefined), (3, 0.9))
+        ]
+        assert write_replicates_strip(rows, "auroc", tmp_path) != []
+        assert labels == ["mean = 0.85", "1", "3"]
+
+    @pytest.mark.parametrize("undefined", [None, math.nan])
+    def test_a_metric_no_seed_defined_writes_nothing(
+        self, tmp_path: Path, undefined: float | None
+    ) -> None:
+        rows = [{"seed": 1, "status": "success", "metrics": {"auroc": undefined}}]
+        assert write_replicates_strip(rows, "auroc", tmp_path) == []
+        assert list(tmp_path.iterdir()) == []
+
 
 def _undefined() -> dict[str, Any]:
     """A metric the run could not define: null in run.json, None here."""
