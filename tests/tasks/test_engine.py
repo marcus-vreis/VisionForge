@@ -261,6 +261,42 @@ class TestGenericTaskEngineLevel1:
         assert result.best_epoch == 2  # err=1.0 was the minimum
 
 
+class TestGenericTaskEngineEmptyEpoch:
+    """An epoch without a batch trains nothing, so the run must not complete."""
+
+    def test_drop_last_with_fewer_samples_than_a_batch_is_an_error(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = _register_toy()
+        ds = torch.utils.data.TensorDataset(torch.randn(10, 3), torch.randn(10, 1))
+
+        def loaders(_self: Any, cfg: Any) -> Any:
+            train = torch.utils.data.DataLoader(
+                ds, batch_size=cfg.training.batch_size, drop_last=True
+            )
+            return train, _make_batches(2), None
+
+        monkeypatch.setattr(spec, "build_loaders", loaders)
+        events: list[dict[str, Any]] = []
+        engine = GenericTaskEngine(get_task("toyreg"), _config(tmp_path, batch_size=32))
+        with pytest.raises(ValueError, match="no batch in epoch 1.*drop_last"):
+            engine.run(events.append)
+        assert not [e for e in events if e["event"] in ("epoch_end", "end")]
+
+    def test_a_single_use_loader_is_an_error_in_the_second_epoch(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        spec = _register_toy()
+        monkeypatch.setattr(
+            spec,
+            "build_loaders",
+            lambda _self, _cfg: (iter(_make_batches()), _make_batches(2), None),
+        )
+        engine = GenericTaskEngine(get_task("toyreg"), _config(tmp_path))
+        with pytest.raises(ValueError, match="no batch in epoch 2"):
+            engine.run()
+
+
 class TestGenericTaskEngineNonFinite:
     def test_nan_loss_stops_in_epoch_one_and_marks_the_run_failed(
         self, tmp_path: Path
