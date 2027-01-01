@@ -1,7 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { en } from "../i18n/en";
 import { pt } from "../i18n/pt";
-import { humanizeFieldPath, validationLine, validationMessage } from "./useExperiment";
+import { validationMessage } from "../lib/validation-message";
+import { humanizeFieldPath, validationLine } from "./useExperiment";
 
 describe("humanizeFieldPath", () => {
   it("humanizes top-level fields", () => {

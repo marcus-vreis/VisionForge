@@ -48,6 +48,21 @@ describe("LiveResults", () => {
     expect(html).not.toContain("<svg");
   });
 
+  it("keeps the trainings already closed while the next one runs its first epoch", () => {
+    const trial = (index: number, event: string, extra = {}) =>
+      ({ event, trial_index: index, total_trials: 2, ...extra }) as TrainingEvent;
+    const html = render([
+      trial(0, "trial_start", { overrides: { "training.learning_rate": 0.01 }, seed: 1 }),
+      epoch(1, 0.4),
+      trial(0, "trial_end", { total_epochs: 1 }),
+      trial(1, "trial_start", { overrides: { "training.learning_rate": 0.1 }, seed: 1 }),
+    ]);
+    expect(html).toContain(pt.liveResults.empty);
+    expect(html).toContain(pt.liveResults.unitsTitle);
+    expect(html).toContain("0.01");
+    expect(html).not.toContain("<svg");
+  });
+
   it("says PatchCore has no epochs instead of waiting for one", () => {
     const spec = storySpecFor("anomaly", { model: { name: "patchcore" } });
     const html = render([{ event: "phase", label: "memory_bank", done: 1, total: 4 }], spec);

@@ -58,6 +58,7 @@ import {
   type Pronoun,
 } from "../lib/profile";
 import { LOCAL_SESSION, parseSession, type Session } from "../lib/session";
+import { validationSummary } from "../lib/validation-message";
 import type { JsonSchema } from "../types/schema";
 import type {
   DatasetCleanup,
@@ -244,11 +245,12 @@ async function request<T>(path: string, init?: RequestInit, profile?: string): P
       "detail" in body &&
       Array.isArray((body as { detail: unknown }).detail)
     ) {
+      const { detail } = body as { detail: FastApiValidationError[] };
       throw new ApiError(
         res.status,
-        errorTexts().validation,
+        validationSummary(detail) || errorTexts().validation,
         undefined,
-        (body as { detail: FastApiValidationError[] }).detail,
+        detail,
       );
     }
 
@@ -551,7 +553,7 @@ export async function cancelQueuedRun(
 }
 
 export async function fetchResult(runId: string): Promise<RunResult> {
-  return request<RunResult>(`/experiment/result/${runId}`);
+  return request<RunResult>(`/experiment/result/${encodeURIComponent(runId)}`);
 }
 
 export async function fetchRuns(): Promise<RunSummary[]> {
@@ -565,10 +567,16 @@ export async function fetchRuns(): Promise<RunSummary[]> {
  */
 export async function fetchSession(): Promise<Session> {
   try {
-    return parseSession(await request<unknown>("/session"));
+    return await refreshSession();
   } catch {
     return LOCAL_SESSION;
   }
+}
+
+/** The same read once the page is open: a failure is thrown, so the caller
+ *  keeps the session it has instead of taking a server for a local install. */
+export async function refreshSession(): Promise<Session> {
+  return parseSession(await request<unknown>("/session"));
 }
 
 /** Every profile on the server, the default one first (ADR-114). */
@@ -1597,12 +1605,18 @@ export async function testRunOnDataset(
 
 /** Download the model card markdown for a run. Triggers a browser download. */
 export async function downloadRunMarkdown(runId: string): Promise<void> {
-  const res = await fetch(
-    `${BASE}/runs/${encodeURIComponent(runId)}/export_md`,
-    withContext(),
-  );
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/runs/${encodeURIComponent(runId)}/export_md`, withContext());
+  } catch (error) {
+    throw new ApiError(0, errorTexts().cannotConnect,
+      error instanceof Error ? error.message : String(error));
+  }
   if (!res.ok) {
-    throw new ApiError(res.status, errorTexts().markdownExport(res.status));
+    let detail: unknown;
+    try { detail = (await res.json() as { detail?: unknown }).detail; } catch { /* Non-JSON error. */ }
+    throw new ApiError(res.status,
+      typeof detail === "string" ? detail : errorTexts().markdownExport(res.status));
   }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
@@ -1618,8 +1632,11 @@ export async function downloadRunMarkdown(runId: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
+/** The address of a file the server wrote. Its folders carry the experiment's
+ *  name, where a "#" or a "?" would otherwise end the path. */
 export function artifactUrl(path: string): string {
-  return `${BASE}/artifacts/${path}`;
+  const segments = path.replaceAll("\\", "/").split("/").map(encodeURIComponent);
+  return `${BASE}/artifacts/${segments.join("/")}`;
 }
 
 /** Whether each dataset provider has a stored key, and its masked form.

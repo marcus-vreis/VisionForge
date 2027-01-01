@@ -3,6 +3,7 @@
  *  kept result of the same request when nothing is running. */
 import { useCallback, useEffect, useState } from "react";
 import { isScanFinished, type ScanState } from "./dataset-explorer";
+import { watchJob } from "./watch-job";
 
 export interface AnalysisJob<R> {
   job_id: string;
@@ -73,20 +74,21 @@ export function useAnalysisJob<Q, R>(api: AnalysisApi<Q, R>, request: Q, ready: 
   }, [key, ready]);
 
   useEffect(() => {
-    if (!jobId || !running) return;
-    const timer = setInterval(() => {
-      api
-        .status(jobId)
-        .then((next) => {
-          setJob(next);
-          if (isScanFinished(next.state)) setCancelling(false);
-        })
-        .catch((e: unknown) => {
-          setError(message(e));
-          setCancelling(false);
-        });
-    }, POLL_MS);
-    return () => clearInterval(timer);
+    if (!job || !running) return;
+    return watchJob(
+      job,
+      api.status,
+      POLL_MS,
+      (next) => {
+        setJob(next);
+        if (isScanFinished(next.state)) setCancelling(false);
+      },
+      (why) => {
+        setError(why);
+        if (why !== null) setCancelling(false);
+      },
+    );
+    // One watch per job, not per answer: `job` changes at every poll.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the api object is static
   }, [jobId, running]);
 

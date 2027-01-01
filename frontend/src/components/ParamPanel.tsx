@@ -16,7 +16,7 @@ import {
   suggestExperimentName,
   type NameStrategy,
 } from "../lib/experiment-name";
-import { buildDefaults } from "../lib/schema-defaults";
+import { buildDefaults, fillDefaults } from "../lib/schema-defaults";
 import { countChanged, errorsUnder } from "../lib/steps";
 import { useAutoExperimentName } from "../lib/use-auto-experiment-name";
 import { AugmentPreview } from "./AugmentPreview";
@@ -53,11 +53,13 @@ import {
   validateGridValue,
   canUseLrMultiplier,
   withGridAxis,
+  withAxisStart,
   withLrMultiplier,
 } from "../lib/grid-axis";
 import { learningRatePlanRequest, rateIsPerModel } from "../lib/lr-plan";
 import { WhenToUse, type WhenToUseKey } from "./WhenToUse";
 import {
+  DraftInput,
   MenuSelect,
   NumberField,
   SelectField,
@@ -859,11 +861,10 @@ function GridAxisExtension({
                   size="field"
                 />
               ) : (
-                <input
-                  type="text"
+                <DraftInput
                   inputMode="decimal"
                   value={String(v ?? "")}
-                  onChange={(e) => setExtra(i, e.target.value)}
+                  onCommit={(raw) => setExtra(i, raw)}
                   style={gridRowControlStyle}
                 />
               )}
@@ -1205,12 +1206,11 @@ function RandomSearchRow({
         minWidth={130}
       />
       {isChoice ? (
-        <input
-          type="text"
+        <DraftInput
           value={
             Array.isArray(def.options) ? def.options.map(String).join(", ") : ""
           }
-          onChange={(e) => onChangeChoices(e.target.value)}
+          onCommit={onChangeChoices}
           placeholder={t.paramPanel.randomSearch.choicesPlaceholder}
           style={rsInputStyle}
         />
@@ -1805,6 +1805,7 @@ function SchemaFieldVF({
           }}
           placeholder={t.paramPanel.normalizePlaceholder}
           mono
+          commitOnBlur
         />
       </div>
     );
@@ -2059,7 +2060,9 @@ export function ParamPanel({
     // number in `data.base_dir` blanks the whole page. A flagged value is
     // left out (as if the YAML had not set it) and reported below.
     const review = reviewImportedConfig(t, raw, schema, schema.$defs ?? {});
-    setFormData(review.data);
+    // The defaults go under it, or the fields the file leaves out would read 0
+    // and off while the backend trains with their defaults.
+    setFormData(fillDefaults(review.data, schema, schema.$defs));
     // The file's `block` is its strategy; Réplicas and the replicated
     // comparison are not ones it can name.
     if (guiStrategyOn) onStrategyChange?.("simple");
@@ -2739,6 +2742,14 @@ export function ParamPanel({
             onApply={(next) => {
               setField("training", "optimizer", next.optimizer);
               setField("training", "learning_rate", next.learning_rate);
+              // Each field owns the first value of its grid axis.
+              setFormData((prev) => {
+                if (!prev["grid_search"]) return prev;
+                let grid = prev["grid_search"] as Record<string, unknown>;
+                grid = withAxisStart(grid, "training.optimizer", next.optimizer);
+                grid = withAxisStart(grid, "training.learning_rate", next.learning_rate);
+                return { ...prev, grid_search: grid };
+              });
             }}
           />
         </div>

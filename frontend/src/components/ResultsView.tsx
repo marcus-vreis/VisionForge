@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { artifactUrl, downloadRunMarkdown } from "../api/client";
+import { artifactUrl } from "../api/client";
+import { useMarkdownDownload } from "../hooks/useMarkdownDownload";
 import { useT } from "../i18n/useT";
 import { ROUTE, useRouteOpen } from "../lib/session";
 import { metricLabel } from "../lib/metric-labels";
@@ -143,6 +144,7 @@ export function ResultsView({
 }: ResultsViewProps) {
   const t = useT();
   const canMarkdown = useRouteOpen(ROUTE.runMarkdown);
+  const markdown = useMarkdownDownload(result.run_id);
   const metricLabels: Record<string, string> = t.resultsView.metricLabels;
   const plotLabels: Record<string, string> = t.plots.labels;
   const graphics = result.artifacts?.graphics ?? [];
@@ -206,7 +208,7 @@ export function ResultsView({
         {canMarkdown && (
           <button
             type="button"
-            onClick={() => void downloadRunMarkdown(result.run_id)}
+            onClick={() => void markdown.download()}
             title={t.modelCard.title}
             style={{
               padding: "8px 14px",
@@ -245,6 +247,19 @@ export function ResultsView({
           ×
         </button>
       </div>
+
+      {markdown.error && (
+        <div
+          role="alert"
+          style={{
+            marginBottom: 22,
+            fontSize: 13,
+            color: "oklch(calc(0.80 - var(--lt-flip, 0) * 0.3) 0.17 22)",
+          }}
+        >
+          {markdown.error}
+        </div>
+      )}
 
       <DatasetCleanupNote entries={result.dataset_cleanup} style={{ marginBottom: 22 }} />
 
