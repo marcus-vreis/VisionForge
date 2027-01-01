@@ -653,6 +653,8 @@ class TestSmallValuesSurvive:
             (0.91234, "0.9123"),
             (0.0, "0.0000"),
             (1e-18, "0.0000"),  # rounding noise, not a measurement
+            (1e-12, "0.0000"),  # the cut itself
+            (-2e-12, "-2e-12"),
         ],
     )
     def test_a_metric_keeps_four_decimals_unless_they_are_all_zero(
