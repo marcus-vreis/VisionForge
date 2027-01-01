@@ -1409,6 +1409,7 @@ export default function App() {
         onCountChange={setSeededQueueCount}
         onRunningChange={setSeededRunning}
         onWatch={watchJob}
+        tourOpen={tour !== "none"}
       />
 
       {runActive && (
