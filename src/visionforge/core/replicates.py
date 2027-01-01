@@ -362,10 +362,11 @@ def write_replicates_strip(
     """Draw ``replicates_strip`` (one point per finished seed) into ``out_dir``.
 
     ``rows`` are the trials as dicts (``seed``, ``status``, ``metrics``); a seed
-    that did not finish or did not report ``metric`` has no point. Formats and
+    that did not finish, or whose ``metric`` is missing, null or not finite, has
+    no point, as it is not in the report's mean (ADR-061). Formats and
     dpi come from ``config_dict["output"]`` (``figure_formats``/``figure_dpi``),
     PNG at 300 dpi by default. Returns the files written, none when no seed
-    reported the metric.
+    has a number for the metric.
     """
     # Imported here: the plotter pulls matplotlib, seaborn and sklearn, which
     # the GUI must not load at startup (GUI-11, #202).
@@ -377,9 +378,11 @@ def write_replicates_strip(
     )
 
     points = [
-        (int(r["seed"]), float(r["metrics"][metric]))
+        (int(r["seed"]), float(value))
         for r in rows
-        if r.get("status") == "success" and metric in (r.get("metrics") or {})
+        if r.get("status") == "success"
+        and (value := (r.get("metrics") or {}).get(metric)) is not None
+        and math.isfinite(value)
     ]
     if not points:
         return []

@@ -932,6 +932,8 @@ standard explainability views for those tasks; detection/anomaly genuinely lack 
 single conv-logit target, so they stay out. Dependency-free (pure torch), offline
 tests with tiny models (ADR-010).
 
+**Update (2027-01-01): one overlay per image, VGG and AlexNet, and only the checkpoint for the other two actions.** The overlay is written to `gradcam/<subfolder>/<name.ext>_gradcam.png`, with the subfolders of the input folder; it was `gradcam/<stem>_gradcam.png`, so `cat/001.png` and `dog/001.png` shared one file. Files already written stay where they are. `GradCAM` reads the gradient with a hook on the activation tensor instead of a full backward hook on the layer, which PyTorch refuses when an in-place ReLU follows the last conv, as in VGG and AlexNet. Batch prediction and the ONNX export of every task but detection now depend on the checkpoint alone, as Grad-CAM already did: `gui/api/checkpoint_config.without_training_inputs` takes `weights_path` out of the stored config, sets `pretrained=False` and puts an existing folder in place of `data.base_dir`, so a dataset or an initial weights file that is gone blocks neither.
+
 ## ADR-054 — TensorBoard experiment tracking (best-effort, opt-in by install)
 
 **Date:** 2026-06
@@ -3288,6 +3290,8 @@ rather than a ritual. The test no longer requires the local
 skip everywhere but this machine, and a skipped test in CI is indistinguishable
 from a passing one. Without a checkpoint it builds `yolo11n.yaml` from scratch,
 which needs no download and exercises the same integration.
+
+**Update (2027-01-01): early stopping is a third way for the loop to end.** The guard closed on the configured last epoch and on a cancellation, and a run Ultralytics ended by its own `patience` still recorded the `final_eval` pass: with `patience=1` and the best epoch first, `results.csv` had 2 rows and the history 3. `trainer.stop` is already set when the callback fires, so the guard now closes on it as well. A test runs the real loop with a falling validation score, since the fake had no early stopping to show this.
 
 ---
 
@@ -8089,6 +8093,9 @@ Not done, on purpose: AMP stays CUDA-only; `pin_memory` stays as configured (MPS
 - *Keep the bootstrap with an under-coverage warning below 20 pairs.* Leaves the contradiction on screen for every realistic seed count.
 
 **Amended 2026-11-25: the interval follows the comparison's alpha.** "At 95% (the comparison's alpha = 0.05)" was implemented as a fixed 95%, so with `alpha=0.01` a paired t of `[2, 3, 4]` vs zeros gave p = 0.035 (not significant) beside `[0.52, 5.48]`, which excludes zero. `paired_comparison` (and so `comparison_matrix` and the replicated comparison) now builds the interval at `1 - alpha` (`[-2.73, 8.73]` there) and `ci_confidence` records that coverage (at least `1 - alpha` for Hodges-Lehmann). `underpowered` already compared the floor with the same alpha; with six pairs at alpha = 0.01 both the test and the 99% Hodges-Lehmann interval are out of reach, so the ends are `null`.
+
+**Update (2027-01-01): the paired differences lose the rounding noise of the subtraction.** An accuracy is hits over images, so two seeds with the same gain in hits differ by about 1e-16 once subtracted as floats. scipy then saw no tie and the Wilcoxon ranked the noise: seven seeds on 60 images, six with one hit more and one with one hit less, gave p = 0.03125 instead of 0.125. `paired_comparison` now gives the size of each difference an uncertainty of 1e-12 of the larger value of its pair: sizes whose intervals touch are one tie, and a size that reaches zero is a zero. Rounding to a fixed number of digits was not enough, because two equal gains can fall on the two sides of a rounding step: the same seven gains on 40960 images, with other hits, came out as p = 0.046875 (`TestEqualGainsTie` has both cases). The Shapiro-Wilk check, the Wilcoxon, `d_z`, the interval and `n_tested` all read those differences; `ttest_rel` still reads the values. No rule of this ADR changes. A constant gain gets the `d_z` of 0.0 that `cohens_dz` documents (it came out near 1e15, labelled "large"). The 45 comparisons recorded in `research/seed_variance` give the same test and p-value when recomputed.
+
 ## ADR-188 — A public bundle leaves out `weights/*.pt` and rewrites `config.*`
 
 **Date:** 2026-11-11
@@ -9126,6 +9133,8 @@ The code as it is on 2026-11-18 (`development`, b95c6919), read through the Fast
 - *Keep the report inside the dataset folder.* The explorer is read-only by design (ADR-165), and a shared dataset is not the person's to write into.
 - *A content hash as the signature.* Exact, but it costs what the scan costs; size and time are what `dataset_fingerprint`'s manifest mode already trusts.
 - *Keep every scan.* A history nobody asked for; the last one answers "what did I find here".
+
+**Update (2027-01-01): the signature of a detection dataset covers the label files.** ADR-233 added the box statistics to the report, and the signature still held only the class names of the boxes: correcting the coordinates of a box the report pointed at left the old report shown as current. In detection, `scan_signature` now also hashes the size and modification time of each label file and the number of declared classes, which decides `class_out_of_range`. Classification signatures are the same as before; a detection report kept by an earlier version is shown as stale until the dataset is scanned again. The limit above holds for label files too: an edit that keeps the size and the time is not seen.
 
 ## ADR-232 — The Laboratory says whether the splits share the class mix
 

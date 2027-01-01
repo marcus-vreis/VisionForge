@@ -258,3 +258,59 @@ def test_manifest_inside_root_keeps_working(tmp_path: Path) -> None:
 
     assert load_group_manifest(root, Path("meta/groups.csv"), [image]) == ["g"]
     assert load_group_manifest(root, inner, [image]) == ["g"]
+
+
+def _noise(path: Path, seed: int) -> None:
+    """A distinct readable image."""
+    import numpy as np
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pixels = np.random.default_rng(seed).integers(0, 255, (16, 16, 3), dtype=np.uint8)
+    Image.fromarray(pixels).save(path)
+
+
+def _grouped_dataset_with_a_corrupt_image(root: Path, extra_row: str = "") -> None:
+    _noise(root / "train/a/1.png", 1)
+    _noise(root / "val/a/2.png", 2)
+    (root / "train/a/bad.png").write_bytes(b"junk")
+    (root / "groups.csv").write_text(
+        "path,group\ntrain/a/1.png,p1\ntrain/a/bad.png,p1\nval/a/2.png,p1\n"
+        + extra_row,
+        encoding="utf-8",
+    )
+
+
+def test_a_corrupt_image_in_the_group_manifest_is_reported_not_unknown(
+    tmp_path: Path,
+) -> None:
+    _grouped_dataset_with_a_corrupt_image(tmp_path)
+    report = audit_dataset(
+        tmp_path, {"train": "train", "val": "val"}, group_manifest=Path("groups.csv")
+    )
+    assert [issue["path"] for issue in report["unreadable"]] == ["train/a/bad.png"]
+    # The groups of the readable images are still compared.
+    assert [o["group"] for o in report["group_overlaps"]] == ["p1"]
+    assert report["group_overlaps"][0]["paths"] == ["train/a/1.png", "val/a/2.png"]
+
+
+def test_the_tolerance_does_not_depend_on_how_many_issues_are_shown(
+    tmp_path: Path,
+) -> None:
+    _grouped_dataset_with_a_corrupt_image(tmp_path)
+    report = audit_dataset(
+        tmp_path,
+        {"train": "train", "val": "val"},
+        group_manifest=Path("groups.csv"),
+        max_issues=0,
+    )
+    assert (report["unreadable_count"], report["unreadable"]) == (1, [])
+
+
+def test_a_path_that_is_nowhere_in_the_splits_is_still_unknown(tmp_path: Path) -> None:
+    _grouped_dataset_with_a_corrupt_image(tmp_path, "train/a/typo.png,p1\n")
+    with pytest.raises(ValueError, match="Unknown group manifest path: train/a/typo"):
+        audit_dataset(
+            tmp_path,
+            {"train": "train", "val": "val"},
+            group_manifest=Path("groups.csv"),
+        )

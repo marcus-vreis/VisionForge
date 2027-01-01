@@ -75,6 +75,17 @@ class TestBestTrial:
         assert result is not None
         assert result["best_val_loss"] == 0.2
 
+    def test_a_loss_of_zero_is_the_lowest(self) -> None:
+        """A perfect validation is a value, not a missing one."""
+        trials: list[dict[str, Any]] = [
+            {"trial_index": 0, "status": "success", "best_val_loss": 0.67},
+            {"trial_index": 1, "status": "success", "best_val_loss": 0.0},
+            {"trial_index": 2, "status": "success", "best_val_loss": None},
+        ]
+        result = best_trial(trials)
+        assert result is not None
+        assert result["trial_index"] == 1
+
     def test_ignores_failed_trials(self) -> None:
         trials: list[dict[str, Any]] = [
             {"status": "failed", "best_val_loss": 0.1},

@@ -487,7 +487,7 @@ class DetectionTrainer:
         # ones it also made `best_epoch` point at an epoch that never ran -- a
         # 5-epoch run reporting best_epoch=6. Comparing against `cfg.epochs` is
         # not enough: a cancelled run's phantom is still within the configured
-        # count, so what closes the door is the loop ending, either way it can.
+        # count, so what closes the door is the loop ending, any way it can.
         finished = False
         # Cut by the stop: only when epochs were still left to run.
         cut = False
@@ -513,7 +513,8 @@ class DetectionTrainer:
                 cut = epoch < cfg.epochs
                 if cut and checkpoint.is_file():
                     resumable = checkpoint.read_bytes()
-            elif epoch >= cfg.epochs:
+            # Its early stopping ends the loop through that flag as well.
+            elif epoch >= cfg.epochs or getattr(trainer, "stop", False):
                 finished = True
 
         # Ultralytics reads `trainer.stop` only when an epoch ends, so a stop

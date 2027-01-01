@@ -223,6 +223,27 @@ def test_a_finished_scan_is_kept_and_marked_stale_when_the_dataset_changes(
     assert changed["report"] == report
 
 
+def test_a_fixed_box_marks_the_kept_scan_stale(
+    client: TestClient, tmp_path: Path
+) -> None:
+    root = tmp_path / "ds"
+    _png(root / "images/train/a.png", (255, 0, 0))
+    label = root / "labels/train/a.txt"
+    label.parent.mkdir(parents=True)
+    (root / "classes.txt").write_text("cat\n", encoding="utf-8")
+    label.write_text("0 0.9 0.5 0.6 0.2\n", encoding="utf-8")  # past the right edge
+    body = {"base_dir": str(root), "task": "detection"}
+    job = client.post("/api/explorer/scan", json=body).json()["job_id"]
+    _wait(client, job)
+
+    saved = client.post("/api/explorer/scan/saved", json=body).json()
+    assert saved["stale"] is False
+    assert saved["report"]["boxes"]["invalid"] == {"outside_image": 1}
+
+    label.write_text("0 0.5 0.5 0.2 0.2\n", encoding="utf-8")
+    assert client.post("/api/explorer/scan/saved", json=body).json()["stale"] is True
+
+
 def test_another_split_layout_is_another_dataset(
     client: TestClient, dataset: Path
 ) -> None:

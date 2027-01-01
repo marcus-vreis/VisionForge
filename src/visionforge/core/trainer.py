@@ -425,7 +425,8 @@ class Trainer:
         """Restore optimization state and classification epoch history."""
         return training_loop.restore_training_state(
             resumed,
-            model,
+            # The state was saved from inside the wrapper (_checkpoint_components).
+            model.module if isinstance(model, nn.DataParallel) else model,
             optimizer,
             scheduler,
             run_dir,

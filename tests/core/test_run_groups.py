@@ -755,6 +755,30 @@ class TestSweepGroup:
         assert group["n_finished"] == 0
 
 
+@pytest.mark.parametrize("values", [[0.8, None, 0.9], [None, None, None]])
+def test_an_undefined_metric_does_not_lose_the_finished_set(
+    tmp_path: Path, values: list[float | None]
+) -> None:
+    """A researcher's task may return None: the trainings are still recorded."""
+    from visionforge.core.run_groups import finish_replicates
+
+    metrics: list[dict[str, Any]] = [{"auroc": v, "image_f1": 0.8} for v in values]
+    report = finish_replicates(
+        [
+            ReplicateTrial(seed=seed, status="success", metrics=m)
+            for seed, m in enumerate(metrics)
+        ],
+        seeds=[0, 1, 2],
+        metric="auroc",
+        config={"name": "x", "output": {"reports_dir": str(tmp_path / "reports")}},
+        run_id="x_1",
+        token=None,
+        models_dir=tmp_path / "models",
+    )
+    assert report["aggregates"]["image_f1"]["n"] == 3
+    assert (tmp_path / "models" / "x_replicates" / "x_1" / "run.json").is_file()
+
+
 class TestHistoryEntryNotWritten:
     """A job whose group cannot be written still finishes, and its report says so.
 

@@ -19,7 +19,12 @@ from visionforge.core.cancellation import (
 from visionforge.core.learning_rate import comparison_trial_rate
 from visionforge.core.significance import infer_direction
 from visionforge.core.strict_json import dumps_strict
-from visionforge.core.task_runner import ProgressCallback, UnitProgress, rank_by_metric
+from visionforge.core.task_runner import (
+    ProgressCallback,
+    UnitProgress,
+    discard_cut_unit_resume,
+    rank_by_metric,
+)
 from visionforge.utils.config import ExperimentConfig
 
 
@@ -109,6 +114,7 @@ class ModelComparisonBlock(ExperimentBlock):
                         # trained to the end (ADR-111).
                         trial_record["status"] = STOPPED
                         trial_record["error"] = STOPPED_NOTE
+                        discard_cut_unit_resume(result)
                     else:
                         logger.info(
                             "ModelComparison: {} succeeded — accuracy={} f1={} "
