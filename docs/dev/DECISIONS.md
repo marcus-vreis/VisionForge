@@ -5027,6 +5027,8 @@ folder name. A row whose field is absent is now left out (a custom task shows it
 label as architecture and task), the size is the one training used, the status goes
 through the catalog, `None` is `—`, and the id is the folder name.
 
+**Update (2027-01-01): an autoencoder has no pretrained line.** `AnomalyConfig` has `model.pretrained`, on by default, and only the PatchCore backbone reads it, so the card of every autoencoder run said it was pretrained. The line is left out for it, as for a field the task does not have.
+
 ## ADR-117 — "Primeiro treino" for every built-in task
 
 **Date:** 2026-10-10

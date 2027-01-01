@@ -201,3 +201,15 @@ class TestArchitecture:
         assert f"- **Architecture:** {name}\n" in card
         assert "resnet18" not in card
         assert ("- **Pretrained:** True" in card) == pretrained
+
+
+@pytest.mark.parametrize(
+    ("name", "shown"), [("autoencoder", False), ("patchcore", True)]
+)
+def test_an_autoencoder_is_not_called_pretrained(name: str, shown: bool) -> None:
+    """It always starts from random weights; the field is the PatchCore backbone's."""
+    config = {**_ANOMALY, "model": {"name": name, "pretrained": True}}
+
+    card = _card("en", _run(config))
+
+    assert ("- **Pretrained:** True" in card) == shown

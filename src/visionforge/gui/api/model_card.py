@@ -104,9 +104,13 @@ def model_architecture(model: dict[str, Any]) -> str | None:
     return str(name) if name else None
 
 
-def _pretrained(model: dict[str, Any]) -> Any:
+def _pretrained(config: dict[str, Any], model: dict[str, Any]) -> Any:
     """``model.pretrained``, or None when the model built ignores the field."""
-    return None if model.get("custom_model") else model.get("pretrained")
+    # In anomaly detection the field is of the PatchCore backbone.
+    autoencoder = config.get("task") == "anomaly" and model.get("name") == "autoencoder"
+    if autoencoder or model.get("custom_model"):
+        return None
+    return model.get("pretrained")
 
 
 def _configuration_lines(config: dict[str, Any], data: dict[str, Any]) -> list[str]:
@@ -131,7 +135,7 @@ def _configuration_lines(config: dict[str, Any], data: dict[str, Any]) -> list[s
         ),
         ("num_classes", model_cfg.get("num_classes")),
         ("num_targets", model_cfg.get("num_targets")),
-        (tr_artifact("card.pretrained"), _pretrained(model_cfg)),
+        (tr_artifact("card.pretrained"), _pretrained(config, model_cfg)),
         (
             tr_artifact("card.task"),
             task_label or config.get("task") or data.get("task"),
