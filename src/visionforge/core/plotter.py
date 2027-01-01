@@ -580,6 +580,7 @@ class MetricsPlotter:
             # nowhere on the figure that is supposed to show it.
             grid = np.linspace(0.0, 1.0, 201)
             interpolated: list[np.ndarray] = []
+            areas: list[float] = []
             for i in range(n_classes):
                 y_bin = (y == i).astype(int)
                 if y_bin.sum() == 0:
@@ -593,6 +594,7 @@ class MetricsPlotter:
                 )
                 ax.plot(fpr, tpr, linewidth=1.6, label=f"{label} (AUC = {roc_auc:.3f})")
                 interpolated.append(np.interp(grid, fpr, tpr))
+                areas.append(roc_auc)
             if len(interpolated) > 1:
                 macro = np.mean(interpolated, axis=0)
                 ax.plot(
@@ -601,7 +603,9 @@ class MetricsPlotter:
                     linewidth=2.4,
                     color="#111827",
                     linestyle=":",
-                    label=f"macro (AUC = {auc(grid, macro):.3f})",
+                    # The mean of the areas, which is what `test_auc_roc` holds;
+                    # the area under the interpolated curve is an approximation.
+                    label=f"macro (AUC = {np.mean(areas):.3f})",
                 )
 
         ax.plot(

@@ -160,6 +160,7 @@ reasoning lives in [`docs/dev/DECISIONS.md`](docs/dev/DECISIONS.md).
 - README dos pacotes do GitHub e do DVC: a tabela de métricas finais parava na oitava coluna sem avisar, e numa execução de regressão ficavam de fora `test_rmse`, `test_mae` e `test_r2`. Agora ela traz todas. A tabela por época continua com as 8 primeiras colunas e passa a dizer quantas havia ([ADR-175](docs/dev/DECISIONS.md)).
 - Detecção de anomalias: o intervalo de 95% do F1 contava como 0 toda reamostra sem imagem anômala, em que o F1 não existe. Com poucos defeitos no teste, um detector sem erros saía com F1 1,0 e intervalo de 0 a 1. Essas reamostras agora são descartadas, como já eram na AUROC, e um teste só de imagens normais, em que o F1 já saía vazio, deixa de trazer o intervalo `0.0 [0.0, 0.0]` ([ADR-076](docs/dev/DECISIONS.md)).
 - Regressão: o R² de validação e o de teste eram somados em precisão simples, e com um alvo de média muito maior que a variação (um ano, por exemplo) saíam errados já na segunda ou terceira casa, diferentes do valor no centro do próprio intervalo de confiança. Agora a conta é em precisão dupla e os dois batem. Execuções já gravadas não mudam ([ADR-076](docs/dev/DECISIONS.md)).
+- Curva ROC com três classes ou mais: o AUC da linha **macro** na legenda era a área de uma curva aproximada, e num teste pequeno podia diferir do `test_auc_roc` na terceira casa. Agora a legenda mostra a média dos AUC por classe, que é esse número; a curva desenhada não muda ([ADR-098](docs/dev/DECISIONS.md)).
 
 ## [0.24.0] — 2026-12-24
 

@@ -3391,6 +3391,8 @@ rather than pixels, paired significance testing with Holm correction and an
 explicit underpowered flag. Recomputing a run's metrics from its checkpoint with
 plain sklearn reproduced accuracy, F1, precision and recall to the digit.
 
+**Update (2027-01-01):** the macro line's legend held the area under the curve interpolated on a 201-point grid, which on a small test split could differ from `test_auc_roc` in the third decimal. It is now the mean of the per-class areas, the reported number; the drawn curve is the same.
+
 ---
 
 ## ADR-099 — Accuracy 0.50 was not a weak result, it was a collapsed run

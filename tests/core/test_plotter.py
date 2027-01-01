@@ -1,8 +1,12 @@
 import warnings
 from pathlib import Path
 
+import numpy as np
+import pytest
 from PIL import Image
+from sklearn.metrics import roc_auc_score
 
+from visionforge.core import plotter
 from visionforge.core.plotter import MetricsPlotter, figure_graphic, figure_paths
 from visionforge.core.trainer import EpochResult
 
@@ -168,6 +172,31 @@ class TestROCCurve:
         )
         assert ok is True
         assert save_path.exists()
+
+    def test_macro_legend_is_the_reported_macro_auc(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Not the area under the interpolated curve, which is off by rounding."""
+        rng = np.random.default_rng(13)
+        y_true = rng.integers(0, 5, 40)
+        logits = rng.normal(size=(40, 5))
+        logits[np.arange(40), y_true] += 1
+        proba = np.exp(logits) / np.exp(logits).sum(1, keepdims=True)
+        legend: list[str] = []
+        monkeypatch.setattr(
+            plotter,
+            "save_figure",
+            lambda fig, *_a, **_k: legend.extend(
+                text.get_text() for text in fig.axes[0].get_legend().get_texts()
+            ),
+        )
+
+        MetricsPlotter.roc_curve_plot(
+            y_true.tolist(), proba.tolist(), list("abcde"), tmp_path / "roc.png"
+        )
+
+        reported = roc_auc_score(y_true, proba, multi_class="ovr", average="macro")
+        assert f"macro (AUC = {reported:.3f})" in legend
 
 
 class TestPrecisionRecallCurve:
