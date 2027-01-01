@@ -13,11 +13,15 @@ import pytest
 import torch
 import yaml
 from PIL import Image
+from torchvision.models import WeightsEnum, get_model
+from torchvision.ops import FrozenBatchNorm2d
 
-from visionforge.core import materialized_dataset
+from visionforge.core import detection_metrics, materialized_dataset
+from visionforge.core.detection_dataset import DetectionDataset
 from visionforge.gui.api import detection_testing
 from visionforge.gui.api.detection_testing import evaluate_detection_run
 from visionforge.gui.api.schemas import RunTestRequest
+from visionforge.models import detection_factory
 
 
 def _write_image(path: Path) -> None:
@@ -327,6 +331,160 @@ class TestUltralyticsDetectionTest:
         with patch("visionforge.core.detection_trainer.YOLO", None):
             with pytest.raises(RuntimeError, match="force-reinstall"):
                 evaluate_detection_run(run_dir, request, data)
+
+
+class TestLayoutOfTheTraining:
+    """The checkpoint is scored in the detector that trained it (ADR-027).
+
+    A state dict does not tell the kind of BatchNorm nor its eps, so a detector
+    of another layout loads it and answers with other scores.
+    """
+
+    @staticmethod
+    def _norms(model: torch.nn.Module) -> list[tuple[str, type, float]]:
+        return [
+            (name, type(module), module.eps)
+            for name, module in model.named_modules()
+            if isinstance(module, torch.nn.BatchNorm2d | FrozenBatchNorm2d)
+        ]
+
+    @staticmethod
+    def _trained(
+        name: str, pretrained: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> torch.nn.Module:
+        """What the trainer builds, with random values for the COCO weights."""
+
+        def coco(*_a: Any, **_k: Any) -> dict[str, torch.Tensor]:
+            model = get_model(name, weights=None, weights_backbone=None, num_classes=91)
+            state: dict[str, torch.Tensor] = model.state_dict()
+            return state
+
+        torch.manual_seed(0)
+        with monkeypatch.context() as download:
+            download.setattr(WeightsEnum, "get_state_dict", coco)
+            model = detection_factory.build_torchvision_detector(name, 2, pretrained)
+        for key, value in model.state_dict().items():
+            if key.endswith("running_var"):
+                # A channel that hardly varies is where eps weighs in.
+                value.fill_(1e-5)
+                break
+        if name == "retinanet_resnet50_fpn":
+            # It starts at a confidence of 0.01, below the score threshold.
+            bias = model.get_parameter("head.classification_head.cls_logits.bias")
+            torch.nn.init.zeros_(bias)
+        elif name == "fasterrcnn_resnet50_fpn":
+            # Random weights give it huge features, and boxes outside the image.
+            for value in model.get_submodule("backbone.fpn.layer_blocks").parameters():
+                value.data.mul_(1e-4)
+        return model.eval()
+
+    @pytest.mark.parametrize(
+        ("name", "pretrained", "kinds"),
+        [
+            ("fasterrcnn_resnet50_fpn", True, {(FrozenBatchNorm2d, 0.0)}),
+            ("retinanet_resnet50_fpn", True, {(FrozenBatchNorm2d, 0.0)}),
+            ("fasterrcnn_mobilenet_v3_large_fpn", True, {(FrozenBatchNorm2d, 1e-5)}),
+            ("ssdlite320_mobilenet_v3_large", True, {(torch.nn.BatchNorm2d, 1e-3)}),
+            ("ssd300_vgg16", True, set()),
+            ("fasterrcnn_resnet50_fpn", False, {(torch.nn.BatchNorm2d, 1e-5)}),
+            ("retinanet_resnet50_fpn", False, {(torch.nn.BatchNorm2d, 1e-5)}),
+        ],
+    )
+    def test_the_test_answers_as_the_trained_detector(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        pretrained: bool,
+        kinds: set[tuple[type, float]],
+    ) -> None:
+        self._assert_same_answer(tmp_path, monkeypatch, name, pretrained, kinds)
+
+    def test_a_run_that_started_from_a_checkpoint_has_the_same_layout(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """``weights_path`` only replaces the download (``pretrained`` decides)."""
+        start = tmp_path / "start.pt"
+        start.write_bytes(b"fake")
+        self._assert_same_answer(
+            tmp_path,
+            monkeypatch,
+            "fasterrcnn_resnet50_fpn",
+            True,
+            {(FrozenBatchNorm2d, 0.0)},
+            weights_path=str(start),
+        )
+
+    def _assert_same_answer(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+        pretrained: bool,
+        kinds: set[tuple[type, float]],
+        weights_path: str | None = None,
+    ) -> None:
+        ds = _make_yolo_val(tmp_path / "ds")
+        pixels = np.random.default_rng(0).integers(0, 256, (64, 64, 3), np.uint8)
+        Image.fromarray(pixels).save(ds / "images" / "val" / "img1.jpg")
+        image, _ = DetectionDataset(ds / "images" / "val", ds / "labels" / "val")[0]
+
+        trained = self._trained(name, pretrained, monkeypatch)
+        norms = self._norms(trained)
+        with torch.no_grad():
+            (expected,) = trained([image])
+        assert len(expected["scores"]) > 0
+        state = trained.state_dict()
+        del trained
+
+        # The weights stay in memory: the file of a real one has over 100 MB.
+        ckpt = tmp_path / "best.pt"
+        ckpt.write_bytes(b"fake")
+        monkeypatch.setattr(torch, "load", lambda *_a, **_k: state)
+        run_dir = tmp_path / "models" / "det" / "20260603_120000_000008"
+        data = _make_run_json(
+            run_dir,
+            backend="torchvision",
+            model_name=name,
+            num_classes=2,
+            checkpoint=str(ckpt),
+        )
+        data["config"]["model"] |= {
+            "pretrained": pretrained,
+            "weights_path": weights_path,
+        }
+
+        rebuilt: list[torch.nn.Module] = []
+        answers: list[dict[str, torch.Tensor]] = []
+        build = detection_factory.build_torchvision_detector
+        score = detection_metrics.mean_average_precision_50
+
+        def recorded_build(*args: Any, **kwargs: Any) -> torch.nn.Module:
+            rebuilt.append(build(*args, **kwargs))
+            return rebuilt[-1]
+
+        def recorded_score(preds: Any, gts: Any) -> Any:
+            answers.extend(preds)
+            return score(preds, gts)
+
+        monkeypatch.setattr(
+            detection_factory, "build_torchvision_detector", recorded_build
+        )
+        monkeypatch.setattr(
+            detection_metrics, "mean_average_precision_50", recorded_score
+        )
+        monkeypatch.setattr(
+            WeightsEnum, "get_state_dict", lambda *_a, **_k: pytest.fail("download")
+        )
+
+        evaluate_detection_run(run_dir, RunTestRequest(data_dir=str(ds)), data)
+
+        (model,) = rebuilt
+        assert self._norms(model) == norms
+        assert {(kind, eps) for _, kind, eps in norms} == kinds
+        answer = answers[0]
+        assert answer.keys() == expected.keys()
+        assert [k for k in expected if not torch.equal(answer[k], expected[k])] == []
 
 
 class TestTrainingFilters:
