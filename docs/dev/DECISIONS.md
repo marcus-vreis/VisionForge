@@ -1034,6 +1034,8 @@ Replicates is picked.
 
 **Amended 2026-11-25: repeated seeds are refused in the core.** The GUI and the CLI already refused `[42, 42, 7]`, but `run_replicates` and `run_replicated_comparison` did not: the aggregate counted one sample twice (n=3, a narrower interval by pseudo-replication) while `VariantResult.per_seed` kept one value per seed, so the same variant showed mean 0.84 in its aggregate and 0.86 in its paired test. Both now raise `ValueError` (`replicates.seeds_unique`, `compare.seeds_unique`, pt/en) before any training.
 
+**Update (2027-01-01):** the Classification tab sends `block: transfer_learning` when it is on, in Replicates and in the replicated comparison (ADR-193), and no longer locks the switch while one of them is picked: the replicate runner trains that block in each seed. A block that is several trainings (`cross_validation`, `grid_search`, `random_search`, `model_comparison`) still goes as `classification`, as the strategy step already did when Replicates was picked over it.
+
 ## ADR-057 — CUDA/cuDNN/GPU recorded in run.json environment
 
 **Date:** 2026-07

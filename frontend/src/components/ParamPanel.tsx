@@ -1976,7 +1976,7 @@ export function ParamPanel({
   const isClassification = task.key === "classification";
 
   const block = String(formData["block"] ?? "classification");
-  // The replicate set trains `block: "classification"` once per seed.
+  // The replicate set trains the form once per seed.
   const replicatesOn = strategy === REPLICATES && onReplicates !== undefined;
   // So does each (variant, seed) of the paired comparison.
   const comparisonOn =
@@ -2205,9 +2205,9 @@ export function ParamPanel({
   };
 
   const tlOn = block === "transfer_learning";
-  // The replicate runner trains each seed with the plain classification
-  // block, which has no frozen backbone: transfer learning waits too.
-  const tlLocked = guiStrategyOn || STRATEGY_BLOCKS.includes(block);
+  // Réplicas and the paired comparison train each seed with the form's block,
+  // transfer learning included (ADR-056): only a multi-run block locks it.
+  const tlLocked = STRATEGY_BLOCKS.includes(block);
 
   const changed = (paths: readonly string[]) =>
     countChanged(formData, defaults, paths);
@@ -2498,13 +2498,13 @@ export function ParamPanel({
                     : "simple",
               );
               setFormData((prev) =>
-                v === REPLICATES || v === REPLICATED_COMPARISON
-                  ? withBlock(prev, "classification")
-                  : // "Treino simples" already shows as active with transfer
-                    // learning on; picking it again must not switch that off.
-                    v === "classification" && prev["block"] === "transfer_learning"
+                v === REPLICATES || v === REPLICATED_COMPARISON || v === "classification"
+                  ? // A single training, per seed in the first two: transfer
+                    // learning is one as well, and stays on if it was.
+                    prev["block"] === "transfer_learning"
                     ? prev
-                    : withBlock(prev, v),
+                    : withBlock(prev, "classification")
+                  : withBlock(prev, v),
               );
             }}
           />
