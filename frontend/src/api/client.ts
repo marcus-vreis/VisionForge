@@ -70,6 +70,7 @@ import type {
   RunResult,
   RunStatus,
   RunSummary,
+  RunWarning,
 } from "../types/run";
 
 const BASE = "/api";
@@ -1448,6 +1449,8 @@ export interface RunDetail {
   group?: RunGroup | null;
   /** The datasets the server deleted once the run ended (ADR-249). */
   dataset_cleanup?: DatasetCleanup[];
+  /** What the run warned about (ADR-099). Absent on an older server. */
+  warnings?: RunWarning[];
   /** The task family: a built-in name, or `custom:<key>` for a researcher's own
    *  task. Absent from a server older than the comparison by task. */
   task?: string;
