@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import pytest
 import torch
 from torch import nn
@@ -411,3 +412,47 @@ class TestGenericTaskEngineLevel2:
         run_json = json.loads((result.run_dir / "run.json").read_text("utf-8"))
         assert run_json["task"] == "custom:freeform"
         assert run_json["metrics"]["score"] == 0.9
+
+
+class TestNumpyMetrics:
+    """scikit-learn and numpy hand metrics back as ``np.float32`` (or a tensor)."""
+
+    def test_level_1_records_them_as_plain_numbers(self, tmp_path: Path) -> None:
+        toy = _register_toy()
+
+        def compute_metrics(self: Any, model: Any, loader: Any, cfg: Any) -> Any:
+            return {"mae": np.float32(0.5), "count": np.int64(3), "t": torch.ones(1)}
+
+        toy.compute_metrics = compute_metrics
+        events: list[dict[str, Any]] = []
+
+        result = GenericTaskEngine(get_task("toyreg"), _config(tmp_path, epochs=2)).run(
+            events.append
+        )
+
+        json.dumps(events)  # what the page's event stream does
+        run_json = json.loads((result.run_dir / "run.json").read_text("utf-8"))
+        assert run_json["metrics"]["mae"] == 0.5
+        assert [row["val_mae"] for row in run_json["history"]] == [0.5, 0.5]
+        assert [row["val_count"] for row in run_json["history"]] == [3, 3]
+        assert [row["val_t"] for row in run_json["history"]] == [1.0, 1.0]
+
+    def test_level_2_records_them_and_leaves_the_rest_alone(
+        self, tmp_path: Path
+    ) -> None:
+        toy = _register_toy()
+        toy.run = lambda self, cfg, ctx: {
+            "mae": np.float32(0.5),
+            "missing": None,
+            "epochs": 7,
+            "per_class": [0.1, 0.2],
+        }
+
+        result = GenericTaskEngine(get_task("toyreg"), _config(tmp_path)).run()
+
+        run_json = json.loads((result.run_dir / "run.json").read_text("utf-8"))
+        recorded = run_json["metrics"]
+        assert recorded["mae"] == 0.5
+        assert recorded["missing"] is None
+        assert recorded["epochs"] == 7
+        assert recorded["per_class"] == [0.1, 0.2]

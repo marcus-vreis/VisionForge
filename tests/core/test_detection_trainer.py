@@ -633,6 +633,117 @@ class TestUltralyticsResume:
         # continuous rather than starting where the second attempt did.
         assert [h.epoch for h in second.history] == [1, 2]
 
+    @staticmethod
+    def _yolo_that_checkpoints() -> type:
+        """Fake loop over Ultralytics' own checkpoint handling.
+
+        ``last.pt`` is saved before the epoch's callback and stripped when the loop
+        ends, however it ended (``BaseTrainer.final_eval``). ``resume=True`` over a
+        stripped one trains from the first epoch again (``Model.train``).
+        """
+        from ultralytics.utils.torch_utils import strip_optimizer
+
+        class _CheckpointingYOLO:
+            def __init__(self, weights: str) -> None:
+                self.callbacks: list[Any] = []
+                self.ckpt: dict[str, Any] | None = None
+                if weights.endswith("last.pt"):
+                    self.ckpt = torch.load(weights, weights_only=False)
+
+            def add_callback(self, event: str, fn: Any) -> None:
+                if event == "on_fit_epoch_end":
+                    self.callbacks.append(fn)
+
+            def train(self, **kwargs: Any) -> object:
+                weights = Path(kwargs["project"]) / kwargs["name"] / "weights"
+                weights.mkdir(parents=True, exist_ok=True)
+                first = 0
+                if kwargs["resume"] and self.ckpt and self.ckpt["optimizer"]:
+                    first = self.ckpt["epoch"] + 1
+                for epoch in range(first, int(kwargs["epochs"])):
+                    trainer = _FakeUTrainer(epoch, int(kwargs["epochs"]))
+                    trainer.stop = False  # type: ignore[attr-defined]
+                    state = {"epoch": epoch, "optimizer": {"lr": 0.1}, "ema": None}
+                    for name in ("last.pt", "best.pt"):
+                        torch.save(state | {"model": nn.Linear(1, 1)}, weights / name)
+                    for fn in self.callbacks:
+                        fn(trainer)
+                    if trainer.stop:  # type: ignore[attr-defined]
+                        break
+                strip_optimizer(weights / "last.pt")
+                strip_optimizer(weights / "best.pt")
+                return object()
+
+        return _CheckpointingYOLO
+
+    @staticmethod
+    def _stopping_at(epoch: int) -> dict[str, Any]:
+        token = CancellationToken()
+
+        def stop(event: dict[str, Any]) -> None:
+            if event.get("event") == "epoch_end" and event.get("epoch") == epoch:
+                token.cancel()
+
+        return {"progress_callback": stop, "cancel_token": token}
+
+    def test_a_stopped_run_continues_from_the_epoch_it_reached(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_checkpoints())
+        cfg = _config(tmp_path)
+        cfg.training.epochs = 5
+        stopped = DetectionTrainer(cfg).fit(**self._stopping_at(3))
+        assert [h.epoch for h in stopped.history] == [1, 2, 3]
+
+        events: list[dict[str, Any]] = []
+        finished = DetectionTrainer(cfg).fit(events.append, resume_dir=stopped.run_dir)
+
+        trained = [e["epoch"] for e in events if e["event"] == "epoch_end"]
+        assert trained == [4, 5]
+        assert [h.epoch for h in finished.history] == [1, 2, 3, 4, 5]
+        # A finished run keeps the small checkpoint Ultralytics leaves.
+        last = finished.run_dir / "weights" / "last.pt"
+        assert torch.load(last, weights_only=False)["optimizer"] is None
+        assert sorted(p.name for p in last.parent.iterdir()) == ["best.pt", "last.pt"]
+
+    def test_a_checkpoint_without_training_state_is_refused(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Runs stopped by an earlier version hold one: never restart them silently."""
+        from ultralytics.utils.torch_utils import strip_optimizer
+
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_checkpoints())
+        cfg = _config(tmp_path)
+        cfg.training.epochs = 5
+        stopped = DetectionTrainer(cfg).fit(**self._stopping_at(3))
+        strip_optimizer(stopped.run_dir / "weights" / "last.pt")
+        before = (stopped.run_dir / "run.json").read_bytes()
+
+        with pytest.raises(ResumeStateError, match="no training state"):
+            DetectionTrainer(cfg).fit(resume_dir=stopped.run_dir)
+
+        assert (stopped.run_dir / "run.json").read_bytes() == before
+
+    def test_a_checkpoint_that_cannot_be_put_back_keeps_the_run(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(dt_mod, "YOLO", self._yolo_that_checkpoints())
+        cfg = _config(tmp_path)
+        cfg.training.epochs = 5
+        replace = Path.replace
+
+        def full_disk(self: Path, target: Any) -> Path:
+            if Path(target).name == "last.pt":
+                raise OSError(28, "No space left on device")
+            return replace(self, target)
+
+        monkeypatch.setattr(Path, "replace", full_disk)
+        stopped = DetectionTrainer(cfg).fit(**self._stopping_at(3))
+
+        assert (stopped.run_dir / "run.json").is_file()
+        names = sorted(p.name for p in (stopped.run_dir / "weights").iterdir())
+        assert names == ["best.pt", "last.pt"]
+
     def test_a_fresh_run_never_asks_to_resume(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

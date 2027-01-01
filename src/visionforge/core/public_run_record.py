@@ -40,15 +40,23 @@ _SHORT_USER = re.compile(
 )
 # The user every Git host shares over SSH: no secret, and the address needs it.
 _SHARED_GIT_USER = "git"
+# The rest of a path inside free text, up to the first space or quote. Only the folder
+# of an account, the one after Users or home, may hold spaces ("Ana Silva"): it must be
+# closed by a slash, so the text after a path that ends there is not taken for it.
+_ACCOUNT = r"[^\\/:;,=+*?'\"<>|\[\]\r\n]*[^\s\\/:;,=+*?'\"<>|\[\]](?=[\\/])"
+_PATH_REST = (
+    rf"(?:(?:[^\s'\"<>|]*[\\/])?(?i:Users|home)[\\/]+{_ACCOUNT})?" r"[^\s'\"<>|]*"
+)
 # A file: address (file:///home/..., file:///C:/..., file://server/...) names the
 # same folders as the path in it.
-_FILE_ADDRESS = re.compile(r"\bfile:[\\/][^\s'\"<>|]*", re.I)
-# A drive or UNC path inside free text, up to the first space or quote.
-_EMBEDDED_WINDOWS = re.compile(r"(?:\b[A-Za-z]:[\\/]|\\\\)[^\s'\"<>|]*")
+_FILE_ADDRESS = re.compile(rf"\bfile:[\\/]{_PATH_REST}", re.I)
+# A drive or UNC path inside free text.
+_EMBEDDED_WINDOWS = re.compile(rf"(?:\b[A-Za-z]:[\\/]|\\\\){_PATH_REST}")
 # The POSIX folders that hold accounts, mounts and notebooks (Colab's /content).
 _EMBEDDED_POSIX = re.compile(
-    r"(?<![\w.~/])/(?:home|Users|root|content|mnt|media|tmp|var|opt|srv|workspace)"
-    r"/[^\s'\"<>|]*"
+    r"(?<![\w.~/])/"
+    r"(?=(?:home|Users|root|content|mnt|media|tmp|var|opt|srv|workspace)/)"
+    rf"{_PATH_REST}"
 )
 # An approximate rate, ~ms/step, has the form of ~ana/x. Only a known unit per a
 # known unit, with no further folder or extension, is one.

@@ -40,7 +40,7 @@ _FLOOR = 64
 # ragged input silently pads.
 _STRIDE = 32
 
-_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tiff", ".webp"}
+_EXTENSIONS = {".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp"}
 
 
 def median_image_side(root: Path, *, sample: int = 200) -> int | None:

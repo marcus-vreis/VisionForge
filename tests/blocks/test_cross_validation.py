@@ -120,6 +120,36 @@ class TestSetup:
         block.setup(cv_config)
 
 
+# ── class count ───────────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(("task", "num_classes"), [("binary", 1), ("multiclass", 5)])
+def test_a_class_count_that_does_not_match_is_refused_before_any_fold(
+    cv_config: ExperimentConfig, cv_pool: Path, task: str, num_classes: int
+) -> None:
+    """The check a single training makes, before the time of K trainings."""
+    from visionforge.blocks.cross_validation import CrossValidationBlock
+
+    third = cv_pool / "pool" / "class_c"
+    third.mkdir(parents=True)
+    for name in ("class_a", "class_b"):
+        (cv_pool / name).rename(cv_pool / "pool" / name)
+    Image.new("RGB", (32, 32)).save(third / "img0.png")
+    raw = cv_config.model_dump(mode="json")
+    raw["task"] = task
+    raw["model"]["num_classes"] = num_classes
+    raw["data"]["train_dir"] = "pool"
+    block = CrossValidationBlock()
+    block.setup(ExperimentConfig.model_validate(raw))
+
+    with (
+        patch("visionforge.blocks.cross_validation.Trainer") as trainer,
+        pytest.raises(ValueError, match="class_c"),
+    ):
+        block.run()
+    trainer.assert_not_called()
+
+
 # ── fold splitting ────────────────────────────────────────────────────────────
 
 

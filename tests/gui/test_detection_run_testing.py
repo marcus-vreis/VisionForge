@@ -13,6 +13,7 @@ import pytest
 import torch
 from PIL import Image
 
+from visionforge.gui.api import detection_testing
 from visionforge.gui.api.detection_testing import evaluate_detection_run
 from visionforge.gui.api.schemas import RunTestRequest
 
@@ -165,6 +166,33 @@ class TestUltralyticsDetectionTest:
         fake_model.val.assert_called_once()
         on_disk = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         assert len(on_disk["tests"]) == 1
+
+    def test_a_test_written_during_the_evaluation_is_kept(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        run_dir = tmp_path / "models" / "det" / "20260603_120000_000004"
+        ckpt = tmp_path / "best.pt"
+        ckpt.write_bytes(b"fake")
+        data = _make_run_json(
+            run_dir,
+            backend="ultralytics",
+            model_name="yolo11n",
+            num_classes=2,
+            checkpoint=str(ckpt),
+        )
+
+        def evaluate(*args: Any) -> dict[str, float]:
+            other = {**data, "tests": [{"label": "quick"}]}
+            (run_dir / "run.json").write_text(json.dumps(other), encoding="utf-8")
+            return {"map50": 0.6}
+
+        monkeypatch.setattr(detection_testing, "_evaluate_ultralytics", evaluate)
+        evaluate_detection_run(
+            run_dir, RunTestRequest(data_dir=str(tmp_path), label="slow"), data
+        )
+
+        on_disk = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        assert [t["label"] for t in on_disk["tests"]] == ["quick", "slow"]
 
     def test_val_output_stays_inside_the_run_folder(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

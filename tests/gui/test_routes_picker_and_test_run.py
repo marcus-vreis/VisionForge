@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from unittest.mock import patch
 
 import numpy as np
@@ -242,6 +242,29 @@ class TestExecuteRunTest:
         data = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
         labels = [t["label"] for t in data["tests"]]
         assert labels == ["a", "b", "c"]
+
+    def test_a_test_that_ends_during_another_is_kept(
+        self, configured_run: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from visionforge.core.evaluator import Evaluator
+
+        run_dir, dataset_root = configured_run
+        real = Evaluator.evaluate
+        nested = iter([True])
+
+        def evaluate(self: Any, model: Any, loader: Any) -> Any:
+            if next(nested, False):  # a second test starts and ends during the first
+                _execute_run_test(run_dir, _request("quick"))
+            return real(self, model, loader)
+
+        def _request(label: str) -> RunTestRequest:
+            return RunTestRequest(data_dir=str(dataset_root / "test"), label=label)
+
+        monkeypatch.setattr(Evaluator, "evaluate", evaluate)
+        _execute_run_test(run_dir, _request("slow"))
+
+        data = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
+        assert [t["label"] for t in data["tests"]] == ["quick", "slow"]
 
     def test_a_run_with_no_checkpoint_says_so(
         self, configured_run: tuple[Path, Path]

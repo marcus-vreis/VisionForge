@@ -8,6 +8,7 @@ meaningless, but whether they are computed, recorded and validated is not.
 
 from __future__ import annotations
 
+import errno
 import json
 import math
 import shutil
@@ -17,6 +18,7 @@ from typing import Any
 import pytest
 import torch
 
+from visionforge.gui.api import evaluation_routes
 from visionforge.gui.api.evaluation_routes import _execute_run_test
 from visionforge.gui.api.schemas import RunTestRequest
 from visionforge.utils.selftest_data import (
@@ -220,6 +222,57 @@ class TestRegressionTestRun:
         request = RunTestRequest(data_dir=str(tmp_path / "ds" / "test.csv"))
         with pytest.raises(FileNotFoundError, match="checkpoint"):
             _execute_run_test(run_dir, request)
+
+
+def test_a_write_that_fails_does_not_lose_the_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir = _regression_run(tmp_path)
+    monkeypatch.setattr(
+        evaluation_routes, "_evaluate_regression_checkpoint", lambda *a: {"r2": 0.5}
+    )
+    before = (run_dir / "run.json").read_bytes()
+    real = Path.write_text
+
+    def disk_full(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
+        real(self, data[: len(data) // 2], *args, **kwargs)
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    request = RunTestRequest(data_dir=str(tmp_path / "ds" / "test.csv"))
+    monkeypatch.setattr(Path, "write_text", disk_full)
+
+    with pytest.raises(OSError, match="No space left"):
+        _execute_run_test(run_dir, request)
+
+    assert (run_dir / "run.json").read_bytes() == before
+
+
+def test_what_was_written_during_a_test_is_kept(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir = _regression_run(tmp_path)
+    run_json = run_dir / "run.json"
+
+    def request(label: str) -> RunTestRequest:
+        return RunTestRequest(data_dir=str(tmp_path / "ds" / "test.csv"), label=label)
+
+    def score(config: Any, checkpoint: Any, chosen: Any) -> dict[str, float]:
+        monkeypatch.setattr(
+            evaluation_routes, "_evaluate_regression_checkpoint", lambda *a: {"r2": 0.1}
+        )
+        # A second test ends, and the run is continued, while this one evaluates.
+        _execute_run_test(run_dir, request("quick"))
+        record = json.loads(run_json.read_text(encoding="utf-8"))
+        record["metrics"]["total_epochs"] = 10
+        run_json.write_text(json.dumps(record), encoding="utf-8")
+        return {"r2": 0.5}
+
+    monkeypatch.setattr(evaluation_routes, "_evaluate_regression_checkpoint", score)
+    _execute_run_test(run_dir, request("slow"))
+
+    record = json.loads(run_json.read_text(encoding="utf-8"))
+    assert [t["label"] for t in record["tests"]] == ["quick", "slow"]
+    assert record["metrics"]["total_epochs"] == 10
 
 
 class TestSegmentationTestRun:

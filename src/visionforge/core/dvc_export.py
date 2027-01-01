@@ -27,9 +27,10 @@ import io
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -230,7 +231,8 @@ def prepare_repository(repo: str, tools: Tools | None = None) -> dict[str, Any]:
     """Make ``repo`` a git repository with DVC, committing what ``dvc init`` wrote.
 
     A missing folder is created when its parent exists. A folder that is
-    already ready is left as it is.
+    already ready is left as it is, except for a commit of those files that an
+    earlier call could not make (git without an identity, a hook that refused).
     """
     tools = tools or find_tools()
     path = checked_repository(repo)
@@ -238,6 +240,10 @@ def prepare_repository(repo: str, tools: Tools | None = None) -> dict[str, Any]:
     if state == "not_dir":
         raise RepositoryNotReadyError("The path is a file, not a folder")
     if state == "ready":
+        if tools.git is not None:
+            pending = _uncommitted_init_files(tools, tools.git, path)
+            if pending:
+                _commit_init_files(tools, tools.git, path, pending)
         return describe_repository(repo, tools)
     git, dvc = _require(tools)
     if state == "missing":
@@ -247,15 +253,30 @@ def prepare_repository(repo: str, tools: Tools | None = None) -> dict[str, Any]:
     if not (path / ".git").exists():
         _run(tools, "git", [*git, "init", "-q"], path, "init")
     _run(tools, "dvc", [*dvc, "init", "-q"], path, "init")
+    _commit_init_files(tools, git, path, _INIT_FILES)
+    return describe_repository(repo, tools)
+
+
+def _uncommitted_init_files(tools: Tools, git: list[str], repo: Path) -> list[str]:
+    """The ``dvc init`` files staged in ``repo`` that its history does not have."""
+    added = ["diff", "--cached", "--name-only", "--diff-filter=A"]
+    done = _call(tools, [*git, *added, "--", *_INIT_FILES], repo)
+    if done is None or done.returncode != 0:
+        return []
+    return [name for name in _INIT_FILES if name in done.stdout.splitlines()]
+
+
+def _commit_init_files(
+    tools: Tools, git: list[str], repo: Path, files: Sequence[str]
+) -> None:
     message = "Initialize DVC for VisionForge runs"
     _run(
         tools,
         "git",
-        [*git, "commit", "-q", "-m", message, "--", *_INIT_FILES],
-        path,
+        [*git, "commit", "-q", "-m", message, "--", *files],
+        repo,
         "commit",
     )
-    return describe_repository(repo, tools)
 
 
 def export_run(
@@ -283,7 +304,7 @@ def export_run(
     folder = package.folder
     if package.weights is not None:
         weights = f"{folder}/{package.weights_name}"
-        shutil.copyfile(package.weights, target / str(package.weights_name))
+        _place_weights(package.weights, target / str(package.weights_name))
         _run(tools, "dvc", [*dvc, "add", "-q", weights], path, "add", _ADD_TIMEOUT_S)
     _run(tools, "git", [*git, "add", "--", folder], path, "add")
     commit = _commit(tools, git, path, folder)
@@ -417,6 +438,23 @@ def _write(repo: Path, package: _Package) -> Path:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(data)
     return target
+
+
+def _place_weights(source: Path, destination: Path) -> None:
+    """Copy the weights, never writing through a link into DVC's cache.
+
+    With DVC's ``cache.type`` set to hardlink or symlink, the weights of an
+    earlier export are a read-only link to the cache.
+    """
+    if destination.is_file() and _file_sha256(destination) == _file_sha256(source):
+        return
+    try:
+        destination.unlink(missing_ok=True)
+    except PermissionError:
+        # Windows refuses to delete a read-only file.
+        destination.chmod(stat.S_IWRITE | stat.S_IREAD)
+        destination.unlink()
+    shutil.copyfile(source, destination)
 
 
 def _commit(tools: Tools, git: list[str], repo: Path, folder: str) -> str | None:

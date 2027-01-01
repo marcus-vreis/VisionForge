@@ -12,8 +12,8 @@ from visionforge.core.data import DataModule
 from visionforge.core.evaluator import EvalResult, Evaluator, bootstrap_eval_cis
 from visionforge.core.metric_ci import MetricCI
 from visionforge.core.plotter import MetricsPlotter, figure_graphic
+from visionforge.core.run_record_file import write_run_record
 from visionforge.core.run_trackers import TrackerFactory
-from visionforge.core.strict_json import dumps_strict
 from visionforge.core.trainer import Trainer, TrainResult, seed_before_building
 from visionforge.models.factory import ModelFactory
 from visionforge.utils.config import ExperimentConfig
@@ -243,7 +243,7 @@ class ClassificationBlock(ExperimentBlock):
             }
         data["artifacts"]["graphics"] = [str(p) for p in graphics]
 
-        run_json_path.write_text(dumps_strict(data, indent=2), encoding="utf-8")
+        write_run_record(run_json_path, data)
 
 
 __all__ = ["ClassificationBlock"]

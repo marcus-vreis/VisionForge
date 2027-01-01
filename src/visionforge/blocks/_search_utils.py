@@ -78,7 +78,7 @@ def write_best_config_yaml(
     best_overrides: dict[str, Any],
     seed: int | None = None,
 ) -> None:
-    """Write the best trial's config as a YAML file.
+    """Write the best trial's config as a YAML file that trains that trial alone.
 
     ``seed`` is the one the best trial trained on. A sweep that moves the seed
     with the trial index (random search) leaves it unset and gets
@@ -91,6 +91,9 @@ def write_best_config_yaml(
     )
     for dot_key, val in best_overrides.items():
         set_nested(best_raw, dot_key, val)
+    # The winner is one training: with the sweep's block and search space left in,
+    # running this file would repeat the whole search.
+    best_raw.update(block="classification", grid_search=None, random_search=None)
     with yaml_path.open("w", encoding="utf-8") as f:
         yaml.dump(best_raw, f, default_flow_style=False, allow_unicode=True)
 

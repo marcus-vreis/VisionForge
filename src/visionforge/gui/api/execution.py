@@ -165,6 +165,19 @@ def _finish_job(job: QueuedJob) -> dict[str, Any] | None:
     return {**state.run, "profile": job.profile} if state is not None else None
 
 
+async def _fail_job(job: QueuedJob, error: Exception) -> None:
+    """Record as failed a run whose job raised before its executor could.
+
+    An executor imports its block outside its ``try``. Without this the run would
+    stay "running" and its event stream would never end.
+    """
+    state = _JOB_STATES.get(job.run_id)
+    if state is None or state.run.get("status") != "running":
+        return
+    state.run = _failed_run(job.run_id, error)
+    await state.log.put(None)
+
+
 async def _end_job(job: QueuedJob) -> None:
     """Delete the datasets sent to go after this job's run (ADR-249).
 
@@ -210,7 +223,9 @@ def latest_run_of(profile: str) -> str | None:
 
 
 def _new_lane() -> RunQueue:
-    return RunQueue(on_start=_begin_job, on_finish=_finish_job, on_end=_end_job)
+    return RunQueue(
+        on_start=_begin_job, on_finish=_finish_job, on_end=_end_job, on_error=_fail_job
+    )
 
 
 # The local lane keeps its name: it is the queue ADR-075 introduced.
@@ -414,7 +429,7 @@ async def _execute_experiment(
 ) -> None:
     """Run the experiment in a background thread."""
     # Imported before the try, as before the split: an import error is not a
-    # failed run of this config.
+    # failure of this config. The queue records it on the run (``_fail_job``).
     block_types = _block_types()
 
     state = _job_state(run_id)

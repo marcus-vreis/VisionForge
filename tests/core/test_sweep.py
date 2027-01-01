@@ -237,6 +237,46 @@ class TestGuards:
                 metric="score",
             )
 
+    @pytest.mark.parametrize("mode", ["random", "optuna"])
+    @pytest.mark.parametrize(
+        "spec",
+        [
+            0.1,
+            {"type": "uniform", "low": 0.1},
+            {"type": "uniform", "low": "a", "high": 1},
+            {"type": "uniform", "low": 0.1, "high": float("inf")},
+            {"type": "log_uniform", "low": 0, "high": 1},
+        ],
+    )
+    def test_a_bad_param_is_refused_by_name_before_any_trial(
+        self, mode: str, spec: Any
+    ) -> None:
+        runner = _FakeRunner()
+        base = _base()
+        with pytest.raises(ValueError, match="training.learning_rate"):
+            run_sweep(
+                runner,
+                base,
+                {"training.learning_rate": spec},
+                mode=mode,
+                metric="score",
+            )
+        assert runner.seen == []
+
+    def test_a_grid_axis_must_be_a_list(self) -> None:
+        # A text would be read as one value per character.
+        runner = _FakeRunner()
+        base = _base()
+        with pytest.raises(ValueError, match="training.learning_rate"):
+            run_sweep(
+                runner,
+                base,
+                {"training.learning_rate": "1e-5"},
+                mode="grid",
+                metric="score",
+            )
+        assert runner.seen == []
+
     def test_validate_sweep_space_rejects_unknown_path(self) -> None:
         base = _base()
         with pytest.raises(ValueError, match="Unknown sweep path"):

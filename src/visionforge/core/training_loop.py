@@ -28,8 +28,8 @@ from visionforge.core.resume import (
     save_resume_state,
 )
 from visionforge.core.resume_provenance import validate_resume_dataset
+from visionforge.core.run_record_file import write_run_record
 from visionforge.core.run_record_version import version_header
-from visionforge.core.strict_json import dumps_strict
 from visionforge.core.tracking import TensorBoardLogger
 from visionforge.core.training_health import HealthWarning, non_finite_metric
 from visionforge.core.user_code import config_user_code
@@ -531,7 +531,7 @@ def record_non_finite_failure(run_dir: Path, error: NonFiniteMetricError) -> Non
     data = json.loads(path.read_text(encoding="utf-8"))
     data["status"] = "failed"
     data["error"] = str(error)
-    path.write_text(dumps_strict(data, indent=2), encoding="utf-8")
+    write_run_record(path, data)
 
 
 def finish_checkpoint_writes(
@@ -1120,9 +1120,7 @@ def write_task_run_json(
         ],
         **run_json_tail(result),
     }
-    (run_dir / "run.json").write_text(
-        dumps_strict(run_json, indent=2), encoding="utf-8"
-    )
+    write_run_record(run_dir / "run.json", run_json)
 
 
 def training_warnings(
