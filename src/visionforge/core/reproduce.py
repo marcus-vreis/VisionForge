@@ -255,8 +255,8 @@ class ReproductionPlan:
     # base config; the variants train their own.
     config: dict[str, Any]
     # False when the bundle's recorded scores belong to another seed (a single
-    # run re-trained with --seed) or to a replicate that did not finish: then
-    # there is no recorded value or delta to report.
+    # run re-trained with --seed) or to a single run or replicate that did not
+    # finish: then there is no recorded value or delta to report.
     recorded_is_this_seed: bool = True
     # A paired comparison's variants, in the group's order (empty otherwise).
     variants: tuple[VariantPlan, ...] = ()

@@ -321,7 +321,7 @@ READS: dict[str, frozenset[str]] = {
     "zenodo": frozenset("* artifacts experiment record_version".split()),
     "trackers": frozenset("config history record_version status stopped task".split()),
     "bundle and reproduce": frozenset(
-        "artifacts block config group record_version task".split()
+        "artifacts block config group record_version run_dir stopped task".split()
     ),
 }
 # Readers the spy cannot observe (they open the file inside a request or a trainer);
